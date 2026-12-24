@@ -145,3 +145,7 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .decision-actions .quiet{padding-inline:9px;font-weight:650}
 .decision-actions .danger{background:#842d22}
 @media(min-width:360px){.shopping .edit-grid{grid-template-columns:auto minmax(0,1fr)}}
+
+.diagnostics{margin:12px auto 0;padding:0 8px;max-width:400px;text-align:center;color:var(--muted,#435d50);font-size:13px}
+.diagnostics summary{cursor:pointer;min-height:36px;align-content:center}
+.diagnostics p{margin:4px 0}

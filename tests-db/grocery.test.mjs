@@ -15,7 +15,7 @@ before(async () => {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated;
     create publication supabase_realtime;`);
-  for (const migration of ['20261224000100_shared_list.sql', '20261224000200_history_edit_units.sql']) {
+  for (const migration of ['20261224000100_shared_list.sql', '20261224000200_history_edit_units.sql', '20261224000300_diagnostics.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
   }
   ({ id: listId } = (await db.query('select id from public.grocery_lists')).rows[0]);
@@ -167,4 +167,36 @@ test('rename keeps purchases, historical edits set last metadata, and hard delet
     assert.deepEqual(obj(fresh, renamed).purchases, []);
   });
   assert.equal((await db.query('select * from supreme_private.purchases where name in ($1,$2)', [name, renamed])).rows.length, 0);
+});
+
+
+test('private diagnostics persist bounded, redacted client and commit events', async () => {
+  const operationId = randomUUID(), eventId = randomUUID();
+  const raw = 'private grocery payload';
+  const events = [{ id: eventId, operationId, time: new Date().toISOString(), event: 'list.write', action: 'add', outcome: 'applied',
+    email: 'not-a-real-address@example.invalid', note: raw, unexpected: raw },
+    { id: randomUUID(), time: new Date().toISOString(), event: raw },
+    { id: randomUUID(), time: new Date().toISOString(), event: 'list.write', errorCode: raw }];
+  const record = (batch, build = 'local') => db.query('select public.supreme_record_diagnostics($1::jsonb,$2)', [JSON.stringify(batch), build]);
+  await as(null, () => assert.rejects(() => record(events), { code: '42501' }));
+  await as(outsider, () => assert.rejects(() => record(events), { code: '42501' }));
+  await as(owner, async () => {
+    await assert.rejects(() => db.query('select * from supreme_private.diagnostic_events'), { code: '42501' });
+    await assert.rejects(() => record(Array(41).fill(events[0])), { code: '22023' });
+    await assert.rejects(() => record(events, raw), { code: '22023' });
+    await apply('add', 'לחם בדיקה', { id: operationId });
+    await apply('add', 'לחם בדיקה', { id: operationId });
+    await record(events);
+    await record(events);
+  });
+  const logs = (await db.query('select * from supreme_private.diagnostic_events where operation_id = $1 order by source', [operationId])).rows;
+  assert.equal(logs.length, 2);
+  assert.equal(logs.find(row => row.source === 'database').outcome, 'applied');
+  assert.equal(logs.find(row => row.source === 'client').action_kind, 'add');
+  for (const literal of [raw, 'לחם בדיקה', 'not-a-real-address@example.invalid']) assert.ok(!JSON.stringify(logs).includes(literal));
+  await db.exec("insert into supreme_private.diagnostic_events(source,event_id,event_kind,received_at) values('database',gen_random_uuid(),'expired',now() - interval '15 days');");
+  await db.exec("insert into supreme_private.diagnostic_events(source,event_id,event_kind) select 'database',gen_random_uuid(),'for-cap-test' from generate_series(1,4005);");
+  await as(owner, () => record([]));
+  const summary = (await db.query("select count(*)::int as count, count(*) filter(where event_kind='expired')::int as expired from supreme_private.diagnostic_events")).rows[0];
+  assert.deepEqual(summary, { count: 4000, expired: 0 });
 });

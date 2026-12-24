@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Action, Operation, Snapshot } from './list';
 import { project, toList, toOperation } from './list';
 import { applyCloud, client, readCloud } from './supabase';
+import { diag, diagnosticCode, flushDiagnostics } from './diagnostics';
 
 export type SyncStatus = 'loading' | 'synced' | 'syncing' | 'offline' | 'error' | 'denied';
 export type Notice = 'conflict' | 'rejected';
@@ -48,8 +49,12 @@ function createStore(userId: string) {
     queue = [...merged.values()].filter(entry => !acknowledged.has(entry.operation.id))
       .sort((a, b) => a.seq - b.seq || a.operation.id.localeCompare(b.operation.id));
   }
+  function storageFailed() {
+    if (!storageProblem) diag('sync.storage', { outcome: 'failed' });
+    storageProblem = true;
+  }
   function refreshDisk() {
-    try { readDisk(); } catch { storageProblem = true; }
+    try { readDisk(); } catch { storageFailed(); }
   }
   refreshDisk();
   function derive() {
@@ -67,24 +72,26 @@ function createStore(userId: string) {
       const saved = rawRead<Snapshot>(cacheKey);
       if (saved && saved.id === base.id && saved.revision > base.revision) base = saved;
       else if (!saved || saved.id !== base.id || saved.revision < base.revision) localStorage.setItem(cacheKey, JSON.stringify(base));
-    } catch { storageProblem = true; }
+    } catch { storageFailed(); }
   }
   function ack(entry: Queued) {
     const id = entry.operation.id;
     volatile.delete(id);
     try { localStorage.removeItem(opKey(id)); }
-    catch { storageProblem = true; acknowledged.add(id); }
+    catch { storageFailed(); acknowledged.add(id); }
     queue = queue.filter(item => item.operation.id !== id);
   }
   function deny() {
+    diag('list.snapshot', { outcome: 'denied' });
     base = projected = null;
     queue = [];
     status = 'denied';
     // Keep unsent actions isolated to this account, but never show its old
     // snapshot after the API explicitly says it is no longer a member.
-    try { localStorage.removeItem(cacheKey); } catch { storageProblem = true; }
+    try { localStorage.removeItem(cacheKey); } catch { storageFailed(); }
     publish();
   }
+  let lastSnapshotRevision: number | undefined;
   async function sync() {
     if (stopped) return;
     if (running) { rerun = true; return; }
@@ -96,14 +103,18 @@ function createStore(userId: string) {
       if (queue.length && status !== 'denied') { status = 'syncing'; publish(); }
       while (base && queue.length) {
         const entry = queue[0];
+        const meta = { operationId: entry.operation.id, action: entry.operation.kind, queueSize: queue.length };
+        diag('list.write', { ...meta, outcome: 'started', attempt: failures + 1 });
         try {
           const result = await applyCloud(entry.operation);
           if (stopped) return;
           accept(result.snapshot);
+          diag('list.write', { ...meta, outcome: result.applied ? 'applied' : 'noop', revision: result.snapshot.revision });
           if (!result.applied && entry.operation.kind !== 'add') notice = 'conflict';
         } catch (err) {
           if (stopped) return;
-          const code = (err as { code?: string }).code;
+          const code = (err as { code?: string } | null)?.code;
+          diag('list.write', { ...meta, outcome: code === '42501' ? 'denied' : 'failed', errorCode: diagnosticCode(err) });
           if (code === '42501') { deny(); return; }
           if (code !== '22023' && code !== '22P02' && code !== '22P05') throw err;
           notice = 'rejected';
@@ -116,13 +127,22 @@ function createStore(userId: string) {
       if (stopped) return;
       if (!snapshot) { deny(); return; }
       accept(snapshot);
+      if (snapshot.revision !== lastSnapshotRevision || failures) {
+        diag('list.snapshot', { outcome: 'ok', revision: snapshot.revision, queueSize: queue.length });
+        lastSnapshotRevision = snapshot.revision;
+      }
+      void flushDiagnostics(async (events, build) => {
+        const { error } = await client!.rpc('supreme_record_diagnostics', { p_events: events, p_build: build }).abortSignal(AbortSignal.timeout(5000));
+        return !error;
+      });
       refreshDisk();
       status = queue.length ? 'syncing' : 'synced';
       failures = 0;
       publish();
       if (queue.length) rerun = true;
-    } catch {
+    } catch (error) {
       if (stopped) return;
+      diag('sync.retry', { outcome: 'retry', attempt: failures + 1, queueSize: queue.length, errorCode: diagnosticCode(error) });
       status = navigator.onLine ? 'error' : 'offline';
       publish();
       retryTimer = setTimeout(() => void sync(), Math.min(15000, 1200 * 2 ** Math.min(failures++, 4)));
@@ -141,25 +161,29 @@ function createStore(userId: string) {
     void sync();
   }
   const onVisible = () => { if (document.visibilityState === 'visible') void sync(); };
-  const onConnection = () => { void sync(); };
+  const onConnection = () => { diag('sync.connection', { outcome: navigator.onLine ? 'online' : 'offline', queueSize: queue.length }); void sync(); };
   return {
     getSnapshot: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     dismissNotice() { notice = null; publish(); },
     dispatch(action: Action) {
-      if (stopped || !projected || status === 'denied') return;
+      if (stopped || !projected || status === 'denied') { diag('list.action', { outcome: 'skipped', action: action.kind }); return; }
       refreshDisk();
       const current = base ? queue.reduce((list, entry) => project(list, entry.operation), base) : null;
       const operation = current ? toOperation(current, action) : undefined;
       if (!operation) {
+        diag('list.action', { outcome: 'noop', action: action.kind });
         if (action.kind !== 'add') notice = 'conflict';
         publish();
         return;
       }
       const entry = { seq: Math.max(Date.now(), (queue.at(-1)?.seq ?? 0) + 1), operation };
+      let persisted = true;
       try { localStorage.setItem(opKey(operation.id), JSON.stringify(entry)); }
-      catch { volatile.set(operation.id, entry); storageProblem = true; }
+      catch { persisted = false; volatile.set(operation.id, entry); storageFailed(); }
+      const restored = operation.kind === 'add' && operation.generation !== null;
       queue.push(entry);
+      diag('list.action', { action: restored ? 'restore' : operation.kind, operationId: operation.id, outcome: persisted ? 'persistent' : 'memory', queueSize: queue.length });
       status = navigator.onLine ? 'syncing' : 'offline';
       publish();
       void sync();
@@ -167,8 +191,15 @@ function createStore(userId: string) {
     start() {
       stopped = false;
       const channel = client!.channel('grocery-list-revisions')
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'grocery_lists' }, () => void sync())
-        .subscribe(subscribeStatus => { if (subscribeStatus === 'SUBSCRIBED') void sync(); });
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'grocery_lists' }, (payload) => {
+          diag('sync.realtime', { outcome: 'ok', revision: typeof payload.new.revision === 'number' ? payload.new.revision : undefined });
+          void sync();
+        })
+        .subscribe(subscribeStatus => {
+          if (subscribeStatus === 'SUBSCRIBED') { diag('sync.realtime', { outcome: 'online' }); void sync(); }
+          else if (subscribeStatus === 'CHANNEL_ERROR' || subscribeStatus === 'TIMED_OUT') diag('sync.realtime', { outcome: 'failed' });
+          else if (subscribeStatus === 'CLOSED') diag('sync.realtime', { outcome: 'offline' });
+        });
       window.addEventListener('online', onConnection);
       window.addEventListener('offline', onConnection);
       window.addEventListener('storage', storageChanged);

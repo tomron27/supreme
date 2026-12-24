@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Operation, Snapshot } from './list';
 import { unitOf } from '../model';
+import { diag, diagnosticCode } from './diagnostics';
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -21,11 +22,14 @@ export function finishEmailLink() {
     for (const name of ['code', 'sb_flow_id', 'error', 'error_code', 'error_description']) at.searchParams.delete(name);
     if (['error', 'error_code', 'error_description'].some(name => hash.has(name))) at.hash = '';
     window.history.replaceState(window.history.state, '', at.toString());
-    if (!code || error) return false;
+    diag('auth.link_callback', { outcome: 'started' });
+    if (!code || error) { diag('auth.link_callback', { outcome: 'failed' }); return false; }
     try {
       const { data, error: exchangeError } = await client!.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
-      return !exchangeError && Boolean(data.session);
-    } catch { return false; }
+      const ok = !exchangeError && Boolean(data.session);
+      diag('auth.link_callback', { outcome: ok ? 'ok' : 'failed', errorCode: exchangeError ? diagnosticCode(exchangeError) : undefined });
+      return ok;
+    } catch (err) { diag('auth.link_callback', { outcome: 'failed', errorCode: diagnosticCode(err) }); return false; }
   })();
 }
 

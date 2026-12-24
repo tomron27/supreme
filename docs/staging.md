@@ -4,7 +4,7 @@ Staging is a separate HTTPS URL. Do not point any existing installation or share
 
 ## Deploy (owner-only initially)
 
-1. Under the owner's account, create a **Supabase Free** project dedicated to staging. Apply both numbered SQL files under `supabase/migrations/`, in filename order, once each through the owner dashboard SQL Editor (or with the linked Supabase migration CLI). The migration creates the one list and publishes its revision table. Do not apply it to an unrelated Supabase database.
+1. Under the owner's account, create a **Supabase Free** project dedicated to staging. Apply all numbered SQL files under `supabase/migrations/`, in filename order, once each through the owner dashboard SQL Editor (or with the linked Supabase migration CLI). The migration creates the one list and publishes its revision table. Do not apply it to an unrelated Supabase database.
 2. In Authentication, keep the Email provider enabled. Keep the default **Magic link or OTP** template as a one-time email link. Supabase Free requires custom SMTP to edit that template. Disable public user signups. In the dashboard's Authentication Users screen, create a **confirmed** user for the owner's exact approved email; do not create a housemate or send an invitation for the staging test. If the dashboard requires an initial password, use a new strong random credential, not a shared or reused password. The app sends a one-time email link; it must be opened in the same browser and on the same device that requested it.
 3. As the database owner, resolve the Auth user ID from the approved email. Confirm it returns exactly one user, and add only that Auth user to the singleton list. This is app membership, not Supabase organization membership:
 
@@ -29,6 +29,23 @@ Staging is a separate HTTPS URL. Do not point any existing installation or share
 - A short tap on a history row restores it, except for the pencil, which edits. Long-press opens the editor on either list. Rename preserves history. Ordinary removal keeps past purchases; confirmed deletion clears the record and past purchases. History rows are already off the active list.
 - After first sign-in and list load, the device keeps a local copy to work offline. It is tied to that account/browser, not intended as a backup; a shared browser profile or someone who can inspect its site data can read local copies. Sign-out removes the copy on this device; if operations are queued, sync before signing out. Revoking membership blocks future cloud access, but cannot remotely erase state already downloaded to an offline device.
 - Free Supabase projects can pause after a week of inactivity. If paused, use the owner dashboard to restore availability rather than upgrading or deliberately generating traffic. Confirm actual plan and terms at setup.
+
+## Diagnostics
+
+- On the staging app, open **יומן תקלות** and choose **הורדת יומן** to download the recent diagnostics as JSON. It keeps up to 160 events from the last 24 hours on this browser; it can use a temporary in-memory buffer when storage is unavailable. Exporting does not send the file to anyone. **ניקוי מהמכשיר** clears that browser's copy, not existing server records. This works from the sign-in screen too, so a sign-in failure can still be reported.
+- A signed-in list member's app sends bounded batches to `public.supreme_record_diagnostics` after successful sync. This records allowlisted app, sign-in, list action, snapshot, offline queue, storage, Realtime and retry events. The server records each new grocery operation's final committed `applied` or `noop` outcome in the same transaction as its receipt. Match the `operationId` in the export with `operation_id` in Postgres. No email, item name, quantity, note, URL, token, request body, or raw error text is written to the app diagnostics. Build hashes, random IDs, bounded counters, timestamps, and allowlisted error classes are retained. Failed sign-ins that never establish an authorized session and events not yet synced stay local.
+- In **Supabase → SQL Editor**, the project admin can read the private durable table. It isn't directly readable by app clients, including signed-in members. It keeps at most 4,000 live rows across client and DB events. Each subsequent write also removes records older than 14 days; an idle project can retain old rows until the next write or an admin runs `select supreme_private.prune_diagnostics();`.
+
+  ```sql
+  select received_at, client_at, source, event_kind, outcome, action_kind, error_code,
+         operation_id, queue_size, revision, attempt, app_build
+  from supreme_private.diagnostic_events
+  order by seq desc limit 100;
+  ```
+
+- For provider-side delivery, use **Supabase → Logs / Logs Explorer** and filter Auth for mail/login, PostgREST and Postgres for database request failures, and Realtime for connection/service failures. Provider logs can include service metadata, so don't copy them into a public bug report. Supabase Free currently lists one day of API/Database log retention. See [Supabase Logs](https://supabase.com/docs/guides/platform/logs) and [pricing](https://supabase.com/pricing).
+- In **Vercel → Deployments**, open the matching build and inspect **Build Logs**. Check its Git commit, outcome, Node version and build command. **Vercel → Logs** shows retained Vercel runtime requests/errors, currently one hour on Hobby; this is a static frontend, so app actions go to Supabase, not a Vercel function. Provider-native Vercel logs and Supabase logs aren't copied to the application diagnostics table. See [Vercel runtime logs](https://vercel.com/docs/logs/runtime) and [Vercel build logs](https://vercel.com/docs/deployments/logs).
+- Hobby limits automatic private-repo deploys to the connected owner's GitHub author. Use an owner-authored GitHub commit or an authenticated owner-managed CLI deployment; do not impersonate an author or grant the GitHub app access to other repos. See [Vercel private-repo commit restrictions](https://vercel.com/docs/deployments/troubleshoot-project-collaboration).
 
 ## Household entry: decide before enabling
 

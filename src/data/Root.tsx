@@ -3,15 +3,35 @@ import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
 import { Brand } from '../Brand';
 import { clearCloudCache, useCloudList } from './cloud';
+import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink } from './supabase';
 
 function Local() { return <App {...useLocalList()}/>; }
 
+function Diagnostics() {
+  const [cleared, setCleared] = useState(false);
+  function download() {
+    const objectUrl = URL.createObjectURL(new Blob([exportDiagnostics()], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = objectUrl; link.download = 'supreme-diagnostics.json'; link.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+  return <details className="diagnostics">
+    <summary>יומן תקלות</summary>
+    <p>היומן כולל פעולות ומצבי חיבור, בלי רשימת הקניות או כתובות מייל.</p>
+    <div className="signin-options">
+      <button className="quiet" type="button" onClick={download}>הורדת יומן</button>
+      <button className="quiet" type="button" onClick={() => { clearDiagnostics(); setCleared(true); }}>ניקוי מהמכשיר</button>
+    </div>
+    {cleared && <p role="status">היומן נוקה מהמכשיר.</p>}
+  </details>;
+}
+
 function Gate({ title, children }: { title: string; children?: ReactNode }) {
   return <main className="shell">
     <header className="topbar"><Brand/><div className="device"><span className="dot"/>רשימה משותפת</div></header>
-    <section className="signin" aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}</section>
+    <section className="signin" aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
   </main>;
 }
 
@@ -27,15 +47,17 @@ function Login({ linkFailed }: { linkFailed: boolean }) {
     if (busy) return;
     setErrorText(''); setBusy(true);
     try {
+      diag('auth.link_request', { outcome: 'started' });
       const address = email.trim();
       const { error } = await client!.auth.signInWithOtp({ email: address, options: {
         shouldCreateUser: false, emailRedirectTo: new URL('./', window.location.href).toString(),
       } });
+      diag('auth.link_request', { outcome: error ? 'failed' : 'ok', errorCode: error ? diagnosticCode(error) : undefined });
       if (error?.status === 429) { setErrorText('אי אפשר לשלוח קישור נוסף כרגע. אפשר לנסות שוב מאוחר יותר.'); return; }
       // Don't disclose whether a submitted address has an account.
       if (error && (error.status === 0 || (error.status ?? 0) >= 500)) throw error;
       setEmail(address); setSent(true);
-    } catch { setErrorText('לא הצלחנו לשלוח קישור עכשיו. כדאי לבדוק את החיבור ולנסות שוב.'); }
+    } catch (error) { diag('auth.link_request', { outcome: 'failed', errorCode: diagnosticCode(error) }); setErrorText('לא הצלחנו לשלוח קישור עכשיו. כדאי לבדוק את החיבור ולנסות שוב.'); }
     finally { setBusy(false); }
   }
 
@@ -75,11 +97,13 @@ function SharedList({ userId }: { userId: string }) {
     setExitError(false);
     setSigningOut(true);
     try {
+      diag('auth.signout', { outcome: 'started' });
       const { error } = await client!.auth.signOut({ scope: 'local' });
       // The SDK removes the local session before trying server revocation.
       if (error && (await client!.auth.getSession()).data.session) throw error;
       clearCloudCache(userId);
-    } catch { setExitError(true); }
+      diag('auth.signout', { outcome: 'ok' });
+    } catch (error) { diag('auth.signout', { outcome: 'failed', errorCode: diagnosticCode(error) }); setExitError(true); }
     finally { setSigningOut(false); }
   }
   const account = <footer className="account">
@@ -95,7 +119,7 @@ function SharedList({ userId }: { userId: string }) {
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} device={label[data.status]} account={account} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} device={label[data.status]} account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? 'אין כרגע סנכרון או שמירה במכשיר. כדאי להשאיר את הדף פתוח.'
       : 'אפשר להמשיך לקנות. השינויים יסתנכרנו כשהחיבור יחזור.'}</p> : null}
@@ -113,11 +137,18 @@ function CloudRoot() {
   const [linkReady, setLinkReady] = useState(false);
   useEffect(() => {
     let active = true;
+    diag('app.start', { outcome: navigator.onLine ? 'online' : 'offline' });
+    const noteError = () => diag('app.error', { outcome: 'failed' });
+    window.addEventListener('error', noteError);
+    window.addEventListener('unhandledrejection', noteError);
     void finishEmailLink().then(ok => {
       if (active) { setLinkFailed(!ok); setLinkReady(true); }
     });
     const { data } = client!.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? (event === 'INITIAL_SESSION' ? offlineOwner() : null);
+      if (event === 'INITIAL_SESSION' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
+        diag('auth.session', { outcome: id ? 'ok' : 'skipped' });
+      }
       if (session?.user.id || event === 'SIGNED_OUT') {
         try {
           if (id) localStorage.setItem(offlineOwnerKey, id);
@@ -127,7 +158,11 @@ function CloudRoot() {
       setUserId(id);
       setReady(true);
     });
-    return () => { active = false; data.subscription.unsubscribe(); };
+    return () => {
+      active = false; data.subscription.unsubscribe();
+      window.removeEventListener('error', noteError);
+      window.removeEventListener('unhandledrejection', noteError);
+    };
   }, []);
   if (!ready || !linkReady) return <Gate title="מתחבר לרשימה"><p role="status">רק רגע…</p></Gate>;
   return userId ? <SharedList key={userId} userId={userId}/> : <Login linkFailed={linkFailed}/>;

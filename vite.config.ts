@@ -10,5 +10,7 @@ export default defineConfig(({ mode }) => {
       throw new Error('Use only the Supabase publishable key (sb_publishable_…), never a secret key.');
     }
   }
-  return { base: './' };
+  const env = loadEnv(mode, '.', '');
+  const sha = env.VERCEL_GIT_COMMIT_SHA || env.SUPREME_BUILD_SHA;
+  return { base: './', define: { __SUPREME_BUILD__: JSON.stringify(sha && /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 12) : 'local') } };
 });

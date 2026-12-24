@@ -71,6 +71,7 @@ function server() {
           return reply(fakeSession(refresh_token.split(':')[1]));
         }
         case 'logout': return route.fulfill({ status: 204, headers: cors });
+        case 'supreme_record_diagnostics': return reply(null);
         case 'grocery_snapshot': return reply(member(user) ? snapshot : null);
         case 'grocery_apply': {
           if (!member(user)) return reply({ code: '42501', message: 'No membership' }, 403);
@@ -323,4 +324,34 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
   await expect(decision).not.toBeVisible();
   await expect(row(page, 'עגבניות שרי, כמות 1')).toBeVisible();
   await expect(row(page, 'עגבניות, כמות 1')).toBeVisible();
+});
+
+
+test('diagnostic export contains operation outcomes but not emails or grocery contents', async ({ page, context }) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  await expect(entry(page)).toBeVisible();
+  const name = 'פריט פרטי ליומן';
+  const note = 'הערה פרטית ליומן';
+  await add(page, name);
+  await expect(row(page, `${name}, כמות 1`)).toBeVisible();
+  await edit(page, name, '2', note);
+  await expect.poll(() => backend.snapshot.items[0]?.note).toBe(note);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('supreme-diagnostics:v1') ?? '{}').rows?.filter((row: { event: string, outcome: string }) => row.event === 'list.write' && row.outcome === 'applied').length)).toBe(2);
+  await page.getByText('יומן תקלות', { exact: true }).click();
+  const promise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'הורדת יומן' }).click();
+  const download = await promise;
+  expect(download.suggestedFilename()).toBe('supreme-diagnostics.json');
+  const stream = await download.createReadStream();
+  let json = '';
+  for await (const chunk of stream!) json += String(chunk);
+  for (const literal of [name, note, buyer, 'test-buyer', 'refresh:']) expect(json).not.toContain(literal);
+  expect(JSON.parse(json).events).toEqual(expect.arrayContaining([
+    expect.objectContaining({ event: 'auth.link_callback', outcome: 'ok' }),
+    expect.objectContaining({ event: 'list.write', outcome: 'applied', action: 'edit', operationId: expect.any(String) }),
+  ]));
+  await page.getByRole('button', { name: 'ניקוי מהמכשיר' }).click();
+  await expect(page.getByText('היומן נוקה מהמכשיר.')).toBeVisible();
 });
