@@ -16,12 +16,11 @@ type Undo = Extract<Action, { kind: 'undo' }>;
 
 type Editor = { name: string; generation?: string; scope: Scope };
 type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boolean } |
-  { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string } |
-  { kind: 'delete'; item: VisibleItem; scope: Scope };
+  { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string };
 
-function EditItem({ item, onSave, onCancel, onRemove, onDelete, existing, scope }: {
+function EditItem({ item, onSave, onCancel, existing }: {
   item: VisibleItem; onSave: (item: VisibleItem) => void; onCancel: () => void;
-  onRemove?: () => void; onDelete: () => void; existing: Set<string>; scope: Scope;
+  existing: Set<string>;
 }) {
   const { messages: t, direction } = useLocale();
   const [name, setName] = useState(item.name);
@@ -74,15 +73,15 @@ function EditItem({ item, onSave, onCancel, onRemove, onDelete, existing, scope 
     <div className="edit-actions">
       <button className="primary" type="submit" disabled={!valid}>{t.save}</button>
       <button className="quiet" type="button" onClick={onCancel}>{t.cancel}</button>
-      {scope === 'active' && <button className="quiet remove-item" type="button" onClick={onRemove}>{t.remove}</button>}
-      <button className="quiet delete" type="button" onClick={onDelete}>{t.delete}</button>
     </div>
   </form>;
 }
 
-function ItemRow({ scope, onLongPress, children }: { scope: Scope; onLongPress: () => void; children: ReactNode }) {
+function ItemRow({ scope, onLongPress, onTap, children }: { scope: Scope; onLongPress: () => void; onTap?: () => void; children: ReactNode }) {
   const gestures = useLongPress(onLongPress);
-  return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures}>{children}</div>;
+  return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures} onClick={event => {
+    if (event.target instanceof Element && !event.target.closest('button')) onTap?.();
+  }}>{children}</div>;
 }
 
 export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls, greeting }: {
@@ -247,10 +246,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   function editForm(item: VisibleItem, scope: Scope) {
-    return <EditItem item={item} scope={scope} existing={names} onCancel={() => closeEditor()}
-      onSave={updated => saveEdit(item, updated, scope)}
-      onRemove={scope === 'active' ? () => remove(item, false) : undefined}
-      onDelete={() => setDialog({ kind: 'delete', item, scope })}/>;
+    return <EditItem item={item} existing={names} onCancel={() => closeEditor()}
+      onSave={updated => saveEdit(item, updated, scope)}/>;
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
@@ -259,13 +256,26 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       onClick={() => { if (open) closeEditor(); else openEditor(item, scope); }}><Icon name={open ? 'close' : 'edit'} size={18}/></button>;
   }
 
-  function remove(item: VisibleItem, bought: boolean) {
+  function rowRemoveButton(item: VisibleItem, scope: Scope) {
+    return <button className="item-remove quiet" type="button" data-row-control title={t.remove}
+      aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/></button>;
+  }
+
+  function buy(item: VisibleItem) {
     if (editing?.name === item.name) setEditing(null);
     listHeading.current?.focus({ preventScroll: true });
-    if (bought) {
-      dispatch({ kind: 'buy', name: item.name, expected: item.generation });
-      setUndo(null);
-      setAnnouncement(() => (messages: Messages) => messages.itemBought(item.name));
+    dispatch({ kind: 'buy', name: item.name, expected: item.generation });
+    setUndo(null);
+    setAnnouncement(() => (messages: Messages) => messages.itemBought(item.name));
+  }
+
+  function remove(item: VisibleItem, scope: Scope) {
+    if (editing?.name === item.name) setEditing(null);
+    (scope === 'history' ? historyHeading : listHeading).current?.focus({ preventScroll: true });
+    if (scope === 'history') {
+      dispatch({ kind: 'delete', name: item.name, scope, expected: item.generation });
+      if (undo?.name === item.name) setUndo(null);
+      setAnnouncement(() => (messages: Messages) => messages.itemRemovedFromHistory(item.name));
       return;
     }
     const position = list.active.findIndex(row => row.name === item.name);
@@ -324,12 +334,15 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           <ul className={`active-list${list.active.length > 1 ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {list.active.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
-              <ItemRow scope="active" onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
-                <button className="check-button" type="button" aria-label={t.markBought(item.name)} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
-                <div className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</div>
-                {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
-                  <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
+              <ItemRow scope="active" onTap={() => buy(item)} onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
+                <button className="purchase-button" type="button" aria-label={t.markBought(item.name)} onClick={() => buy(item)}>
+                  <span className="check-button"><span className="checkbox"><Icon name="check" size={14}/></span></span>
+                  <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</span>
+                  {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
+                    <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
+                </button>
                 {rowEditButton(item, 'active')}
+                {rowRemoveButton(item, 'active')}
                 {list.active.length > 1 && <button type="button" className="sort-handle quiet" data-row-control aria-label={t.moveItem(item.name)} aria-describedby="sort-hint" {...reorder.handle(item)}>
                   <svg aria-hidden="true" viewBox="0 0 16 20" width="16" height="20" fill="currentColor"><circle cx="5" cy="4" r="1.4"/><circle cx="11" cy="4" r="1.4"/><circle cx="5" cy="10" r="1.4"/><circle cx="11" cy="10" r="1.4"/><circle cx="5" cy="16" r="1.4"/><circle cx="11" cy="16" r="1.4"/></svg>
                 </button>}
@@ -341,8 +354,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
 
       <section className="history" aria-labelledby="history-title">
         <div className="section-title history-title"><div className="history-icon"><Icon name="history" size={20}/></div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>{t.pastPurchases}</h2><span className="counter" dir="ltr">{reusable.length}</span></div>
-        <p className="history-hint">{t.historyHint}</p>
-        {reusable.length === 0 ? <p className="history-empty">{t.noHistory}</p> : <ul className="history-list" aria-label={t.restorableItems}>
+        {reusable.length > 0 && <p className="history-hint">{t.historyHint}</p>}
+        {reusable.length > 0 && <ul className="history-list" aria-label={t.restorableItems}>
           {(historyExpanded ? reusable : reusable.slice(0, 3)).map(record => {
             const item: VisibleItem = { ...restoreItem(record.name, record), generation: record.generation };
             return <li key={record.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
@@ -351,6 +364,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                   <bdi dir="auto">{item.name}</bdi><Icon name="plus" size={18}/>
                 </button>
                 {rowEditButton(item, 'history')}
+                {rowRemoveButton(item, 'history')}
               </ItemRow>
               {isEditing(item, 'history') && editForm(item, 'history')}
             </li>;
@@ -384,19 +398,6 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         <div className="decision-actions">
           <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.backToEditing}</button>
           <button className="primary" type="button" onClick={() => { closeDialog(); saveEdit(dialog.from, dialog.updated, dialog.scope, true); }}>{t.saveSeparate}</button>
-        </div>
-      </>}
-      {dialog?.kind === 'delete' && <>
-        <h2 id="decision-title">{t.confirmDelete}</h2>
-        <p id="decision-text">{t.deletePrompt(<bdi>{dialog.item.name}</bdi>)}</p>
-        <div className="decision-actions">
-          <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.cancel}</button>
-          <button className="primary danger" type="button" onClick={() => {
-            dispatch({ kind: 'delete', name: dialog.item.name, scope: dialog.scope, expected: dialog.item.generation });
-            closeDialog(); setEditing(null); setUndo(null);
-            (dialog.scope === 'history' ? historyHeading : listHeading).current?.focus();
-            setAnnouncement(() => (messages: Messages) => messages.itemDeleted(dialog.item.name));
-          }}>{t.permanentDelete}</button>
         </div>
       </>}
     </dialog>

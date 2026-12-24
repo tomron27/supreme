@@ -58,7 +58,7 @@ test('buy silently moves to history; restoring uses the newest quantity and note
   await expect(row(page, 'חלב, כמות 2')).toHaveCount(0);
   await expect(restoreMilk).toBeVisible();
   await expect(page.locator('.toast')).toHaveCount(0);
-  await expect(page.getByText('סומן כנקנה')).toHaveCount(0);
+  await expect(page.locator('.sr-only[role=status]')).toContainText('סומן כנקנה');
   await restoreMilk.click();
   await expect(row(page, 'חלב, כמות 2')).toContainText('3% שומן');
   await edit(page, 'חלב').click();
@@ -86,8 +86,7 @@ test('a saved edit for a previously purchased item survives removing it without 
   await page.getByLabel('כמות', { exact: true }).fill('4');
   await page.getByLabel('הערה', { exact: true }).fill('הערה אחרונה');
   await page.getByRole('button', { name: 'שמירה' }).click();
-  await edit(page, 'בננות').click();
-  await page.getByRole('button', { name: 'הסרה מהרשימה' }).click();
+  await page.getByRole('button', { name: 'הסר בננות', exact: true }).click();
   await page.reload();
   await restore.click();
   await expect(row(page, 'בננות, כמות 4')).toContainText('הערה אחרונה');
@@ -107,8 +106,7 @@ test('cancel edits; revise quantity and note; remove without recording purchase'
   await page.getByLabel('הערה', { exact: true }).fill('רק במבצע');
   await page.getByRole('button', { name: 'שמירה' }).click();
   await expect(row(page, 'פסטה, כמות 3')).toContainText('רק במבצע');
-  await edit(page, 'פסטה').click();
-  await page.getByRole('button', { name: 'הסרה מהרשימה' }).click();
+  await page.getByRole('button', { name: 'הסר פסטה', exact: true }).click();
   await expect(row(page, 'פסטה, כמות 3')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'החזרת פסטה לרשימה' })).toHaveCount(0);
   await page.locator('.toast').getByRole('button', { name: 'ביטול' }).click();
@@ -189,7 +187,7 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   expect(await x('.stepper')).toBeGreaterThan(await x('.note-field'));
   expect(await x('.stepper button:first-child')).toBeLessThan(await x('#edit-quantity'));
   expect(await x('#edit-quantity')).toBeLessThan(await x('.stepper button:last-child'));
-  expect(await x('.edit-actions .primary')).toBeGreaterThan(await x('.edit-actions .delete'));
+  expect(await x('.edit-actions .primary')).toBeGreaterThan(await x('.edit-actions .quiet'));
   const qty = page.getByLabel('כמות', { exact: true });
   await qty.fill('12');
   const note = page.getByLabel('הערה', { exact: true });
@@ -301,14 +299,11 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Mark Bananas as bought' }).click();
   await expect(page.getByRole('button', { name: 'Restore Bananas to the list' })).toBeVisible();
-  await editBananas.click();
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Delete permanently?' });
-  await expect(dialog).toContainText('Bananas and its purchase history will be deleted.');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: 'Restore Bananas to the list' }).click();
-  await editBananas.click();
-  await page.getByRole('button', { name: 'Remove from list' }).click();
+  const history = page.getByRole('region', { name: 'Bought', exact: true });
+  await expect(history.getByRole('button', { name: 'Remove Bananas', exact: true })).toBeVisible();
+  await history.getByRole('button', { name: 'Restore Bananas to the list' }).click();
+  await page.getByRole('region', { name: 'To buy', exact: true }).getByRole('button', { name: 'Remove Bananas', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const toast = page.locator('.toast');
   await expect(toast).toContainText('Bananas was removed from the list');
   await toast.getByRole('button', { name: 'Undo' }).click();
