@@ -353,9 +353,20 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       </section>
 
       <section className="history" aria-labelledby="history-title">
-        <div className="section-title history-title"><div className="history-icon"><Icon name="history" size={20}/></div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>{t.pastPurchases}</h2><span className="counter" dir="ltr">{reusable.length}</span></div>
+        <div className="section-title history-title">
+          <div className="history-icon"><Icon name="history" size={20}/></div>
+          <h2 id="history-title" ref={historyHeading} tabIndex={-1}>{t.pastPurchases}</h2>
+          <span className="counter" dir="ltr">{reusable.length}</span>
+          {reusable.length > 3 && <button className="history-toggle quiet" type="button"
+            aria-label={historyExpanded ? t.collapseHistory : t.expandHistory}
+            aria-expanded={historyExpanded} aria-controls="history-items" onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              if (historyExpanded && editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
+              setHistoryExpanded(!historyExpanded);
+            }}><Icon name="chevron" size={22}/></button>}
+        </div>
         {reusable.length > 0 && <p className="history-hint">{t.historyHint}</p>}
-        {reusable.length > 0 && <ul className="history-list" aria-label={t.restorableItems}>
+        {reusable.length > 0 && <ul id="history-items" className="history-list" aria-label={t.restorableItems}>
           {(historyExpanded ? reusable : reusable.slice(0, 3)).map(record => {
             const item: VisibleItem = { ...restoreItem(record.name, record), generation: record.generation };
             return <li key={record.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
@@ -370,13 +381,6 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
             </li>;
           })}
         </ul>}
-        {reusable.length > 3 && <button className="history-more quiet" type="button" aria-expanded={historyExpanded} onClick={() => {
-          setHistoryExpanded(!historyExpanded);
-          if (historyExpanded) {
-            if (editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
-            historyHeading.current?.focus({ preventScroll: true });
-          }
-        }}>{historyExpanded ? t.showFewer : t.showAll(reusable.length)} <Icon name="chevron" size={15}/></button>}
       </section>
     </div>
 

@@ -78,6 +78,40 @@ test('buy silently moves to history; restoring uses the newest quantity and note
   await expect(row(page, 'חלב, כמות 4').locator('.item-note')).toHaveCount(0);
 });
 
+test('purchase history expands and collapses with the same icon-only header button', async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  const history = page.getByRole('region', { name: 'נקנה', exact: true });
+  const toggle = history.getByRole('button', { name: 'פתיחת היסטוריית קניות', exact: true });
+  const collapse = history.getByRole('button', { name: 'סגירת היסטוריית קניות', exact: true });
+  const items = history.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  await expect(toggle).toHaveCount(0);
+  for (const name of ['חלב', 'פסטה', 'עגבניות שרי']) {
+    await page.getByRole('button', { name: `סימון ${name} כנקנה`, exact: true }).click();
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAttribute('aria-controls', 'history-items');
+  await expect(toggle).toHaveText('');
+  await expect(toggle.locator('svg')).toHaveCSS('transform', 'none');
+  const collapsedBox = (await toggle.boundingBox())!;
+  expect(collapsedBox.width).toBeGreaterThanOrEqual(44);
+  expect(collapsedBox.height).toBeGreaterThanOrEqual(44);
+  expect(collapsedBox.y + collapsedBox.height).toBeLessThan((await items.first().boundingBox())!.y);
+  await toggle.focus();
+  await toggle.press('Space');
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await expect(collapse).toBeFocused();
+  await expect(collapse).toHaveText('');
+  await expect(collapse.locator('svg')).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)');
+  await expect(items).toHaveCount(6);
+  await expect(history.getByRole('button', { name: /היסטוריית קניות/ })).toHaveCount(1);
+  await collapse.press('Enter');
+  await expect(toggle).toBeFocused();
+  await expect(items).toHaveCount(3);
+  await hasNoOverflow(page);
+});
+
 test('a saved edit for a previously purchased item survives removing it without recording a purchase', async ({ page }) => {
   await page.goto('/');
   const restore = page.getByRole('button', { name: 'החזרת בננות לרשימה' });
