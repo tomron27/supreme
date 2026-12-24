@@ -6,7 +6,7 @@ import { LocaleProvider, useLocale } from '../i18n/locale';
 import { clearCloudCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
-import { client, cloudMode, finishEmailLink, googleEnabled } from './supabase';
+import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
 import { captureInvitation, clearListDirectory, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import type { ListSummary } from './lists';
 
@@ -39,28 +39,28 @@ function Gate({ title, children, login = false }: { title: string; children?: Re
   </main>;
 }
 
-function Login({ linkFailed, invitation }: { linkFailed: boolean; invitation: string | null }) {
+function Login({ callback, invitation }: { callback: SignInCallback; invitation: string | null }) {
   const { messages: t } = useLocale();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(linkFailed ? 'invalidLink' : null);
+  const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(callback === 'email_error' ? 'invalidLink' : null);
   const [sent, setSent] = useState(false);
-  const [googleFailure, setGoogleFailure] = useState(false);
+  const [googleFailure, setGoogleFailure] = useState(callback === 'google_error');
 
   async function loginWithGoogle() {
     if (busy) return;
-    setBusy(true); setGoogleFailure(false);
+    setBusy(true); setGoogleFailure(false); rememberGoogleAttempt(true);
     try {
       const redirectTo = new URL('./', window.location.href).toString();
       const { error } = await client!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
       if (error) throw error;
-    } catch { setBusy(false); setGoogleFailure(true); }
+    } catch { rememberGoogleAttempt(false); setBusy(false); setGoogleFailure(true); }
   }
 
   async function sendLink(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    setError(null); setBusy(true);
+    setError(null); setBusy(true); rememberGoogleAttempt(false);
     try {
       diag('auth.link_request', { outcome: 'started' });
       const address = email.trim();
@@ -236,7 +236,7 @@ function CloudRoot() {
   const initial = offlineOwner();
   const [userId, setUserId] = useState<string | null>(initial);
   const [ready, setReady] = useState(Boolean(initial));
-  const [linkFailed, setLinkFailed] = useState(false);
+  const [callback, setCallback] = useState<SignInCallback>('ok');
   const [linkReady, setLinkReady] = useState(false);
   const [invitation, setInvitation] = useState(captureInvitation);
   function clearInvitation() { forgetInvitation(); setInvitation(null); }
@@ -251,8 +251,8 @@ function CloudRoot() {
     const noteError = () => diag('app.error', { outcome: 'failed' });
     window.addEventListener('error', noteError);
     window.addEventListener('unhandledrejection', noteError);
-    void finishEmailLink().then(ok => {
-      if (active) { setLinkFailed(!ok); setLinkReady(true); }
+    void finishEmailLink().then(result => {
+      if (active) { setCallback(result); setLinkReady(true); }
     });
     const { data } = client!.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? (event === 'INITIAL_SESSION' ? offlineOwner() : null);
@@ -276,7 +276,7 @@ function CloudRoot() {
   }, []);
   if (!ready || !linkReady) return <Gate title={t.connecting}><p role="status">{t.wait}</p></Gate>;
   return userId ? <Workspace key={userId} userId={userId} invitation={invitation} clearInvitation={clearInvitation}/> :
-    <Login linkFailed={linkFailed} invitation={invitation}/>;
+    <Login callback={callback} invitation={invitation}/>;
 }
 
 function AppMode() {

@@ -11,26 +11,42 @@ export const client = cloudMode && url && key ? createClient(url, key, {
   auth: { flowType: 'pkce', detectSessionInUrl: false },
 }) : null;
 
-let emailCallback: Promise<boolean> | undefined;
+const googleAttemptKey = 'supreme:google-attempt:v1';
+export function rememberGoogleAttempt(active: boolean) {
+  try {
+    if (active) sessionStorage.setItem(googleAttemptKey, String(Date.now()));
+    else sessionStorage.removeItem(googleAttemptKey);
+  } catch { /* Sign-in can proceed without storing the UI hint. */ }
+}
+function consumeGoogleAttempt() {
+  try {
+    const ago = Date.now() - Number(sessionStorage.getItem(googleAttemptKey));
+    sessionStorage.removeItem(googleAttemptKey);
+    return ago >= 0 && ago < 15 * 60 * 1000;
+  } catch { return false; }
+}
+export type SignInCallback = 'ok' | 'email_error' | 'google_error';
+let emailCallback: Promise<SignInCallback> | undefined;
 export function finishEmailLink() {
-  return emailCallback ??= (async () => {
+  return emailCallback ??= (async (): Promise<SignInCallback> => {
     const at = new URL(window.location.href);
     const hash = new URLSearchParams(at.hash.slice(1));
     const code = at.searchParams.get('code');
     const error = ['error', 'error_code', 'error_description'].some(name => at.searchParams.has(name) || hash.has(name));
-    if (!code && !error) return true;
+    if (!code && !error) return 'ok';
+    const failure = consumeGoogleAttempt() ? 'google_error' : 'email_error';
     const flowId = at.searchParams.get('sb_flow_id');
     for (const name of ['code', 'sb_flow_id', 'error', 'error_code', 'error_description']) at.searchParams.delete(name);
     if (['error', 'error_code', 'error_description'].some(name => hash.has(name))) at.hash = '';
     window.history.replaceState(window.history.state, '', at.toString());
     diag('auth.link_callback', { outcome: 'started' });
-    if (!code || error) { diag('auth.link_callback', { outcome: 'failed' }); return false; }
+    if (!code || error) { diag('auth.link_callback', { outcome: 'failed' }); return failure; }
     try {
       const { data, error: exchangeError } = await client!.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
       const ok = !exchangeError && Boolean(data.session);
       diag('auth.link_callback', { outcome: ok ? 'ok' : 'failed', errorCode: exchangeError ? diagnosticCode(exchangeError) : undefined });
-      return ok;
-    } catch (err) { diag('auth.link_callback', { outcome: 'failed', errorCode: diagnosticCode(err) }); return false; }
+      return ok ? 'ok' : failure;
+    } catch (err) { diag('auth.link_callback', { outcome: 'failed', errorCode: diagnosticCode(err) }); return failure; }
   })();
 }
 

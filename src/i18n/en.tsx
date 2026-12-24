@@ -22,7 +22,7 @@ export const en = {
   listsCannotUpdate: "We couldn't update your lists. Check your connection and try again.",
   listsOffline: "Go online to create a list or use an invitation.",
   continueGoogle: "Continue with Google",
-  googleFailed: "Couldn't sign in with Google. Check your invitation or try again.",
+  googleFailed: "Google sign-in didn't complete. New users need an invitation and must use the invited email.",
   emailAlternative: "Or sign in by email",
   sortHint: "To reorder, drag a handle or focus it and use the up and down arrows. Changes sync to people on this list.",
   moveItem: (name: string) => `Move ${name}`,

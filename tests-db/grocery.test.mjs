@@ -312,3 +312,46 @@ test('manual order appends new items and is shared within one list, not across l
     assert.ok(!(await snapshot()).items.some(i=>i.name==='Rice'));
   });
 });
+
+test('registration capacity is enforced at actual Auth insertion; admin and onboarding are separate', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224000500_registration_capacity.sql', import.meta.url), 'utf8'));
+  await db.query('insert into supreme_private.app_admins(email,may_onboard) values ($1,true),($2,false)', [emails.get(owner),emails.get(otherMember)]);
+  const capacity = () => scalar('select public.supreme_registration_status() data');
+  const newEmail = 'future-member@example.invalid';
+  let adminList, ownerList;
+  await as(otherMember, async () => {
+    assert.deepEqual(await capacity(), {limit:10,registered:4,mayOnboard:false});
+    adminList = await create('Admin private list');
+    await assert.rejects(() => invite(adminList,newEmail), {code:'42501'});
+    assert.ok(await invite(adminList,emails.get(outsider)));
+    await assert.rejects(() => db.query('select * from supreme_private.account_capacity'), {code:'42501'});
+  });
+  await as(owner, async () => {
+    assert.deepEqual(await capacity(), {limit:10,registered:4,mayOnboard:true});
+    assert.equal(await snapFor(adminList),null);
+    ownerList=await create('Onboarding list');
+    assert.ok(await invite(ownerList,newEmail));
+  });
+  await as(outsider, async () => {
+    assert.equal(await capacity(),null);
+    await assert.rejects(() => invite(ownerList,newEmail), {code:'42501'});
+  });
+  assert.deepEqual(await hook(newEmail,'google'), {});
+  assert.equal((await hook(newEmail,'email')).error.http_code,403);
+  assert.equal((await hook('outsider@example.invalid','google')).error.http_code,403);
+  await db.query("insert into auth.users values ($1,$2,now()) on conflict do nothing", [owner,emails.get(owner)]);
+  await as(owner, async () => assert.equal((await capacity()).registered,4));
+  const filler=[];
+  for (let i=0;i<6;i++) {
+    const id=randomUUID(); filler.push(id);
+    await db.query('insert into auth.users values ($1,$2,now())',[id,`slot${i}@example.invalid`]);
+  }
+  await as(otherMember, async () => assert.equal((await capacity()).registered,10));
+  assert.equal((await hook(newEmail,'google')).error.http_code,403);
+  await assert.rejects(() => db.query('insert into auth.users values ($1,$2,now())',[randomUUID(),newEmail]), {code:'23514'});
+  assert.equal(await scalar('select count(*)::int data from auth.users'),10);
+  await db.query('delete from auth.users where id=$1',[filler[0]]);
+  assert.deepEqual(await hook(newEmail,'google'),{});
+  await db.query('insert into auth.users values ($1,$2,now())',[randomUUID(),newEmail]);
+  await as(owner, async () => assert.equal((await capacity()).registered,10));
+});

@@ -14,6 +14,8 @@ Deploy to a separate staging project. Do not repoint, import, or replace any exi
     values ('<original-list-id>', '<confirmed-owner-auth-user-id>', 'owner');
   ```
 
+On a deployment with the registration-capacity migration, provision the two approved app-admin emails directly into `supreme_private.app_admins` using the owner-only SQL connection, never Git. Exactly one can have `may_onboard=true`. New Google accounts need a pending invitation from that person and an available account slot. The cap counts all ten Auth accounts, including admins. Other list owners can share only with confirmed, already-registered accounts. App-admin status does not grant list access or permission to edit roles. Set the roles immediately after applying the migration and verify them before allowing signups. The existing email-login flow cannot create an account.
+
 ## 2. Google sign-in, without open signup
 
 1. In an owner-managed [Google Cloud project](https://console.cloud.google.com/), open Google Auth Platform. Set the app name and support/developer contacts in Branding. Choose **External** in Audience and leave it in Testing initially. Use only `openid`, `userinfo.email`, and `userinfo.profile` in Data Access. Do not request Gmail, Drive, or other scopes. Google's basic identity-scope exception can allow OAuth for non-test users; **the Supabase signup hook is the gate**, not the Google test-user list.
