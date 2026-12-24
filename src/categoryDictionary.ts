@@ -1,6 +1,7 @@
 // Exact product aliases and tightly scoped packaging variants. Personal choices always win.
 import { hebrewCategoryTerms } from './categoryTerms.he.ts';
 import { buildHebrewTypoMatcher } from './categoryTypo.ts';
+import { matchNaturalShoppingPhrase } from './categoryNatural.he.ts';
 export const departments = {
   produce: ['פירות וירקות', 'Fruit & veg'], bakery: ['לחם ומאפים', 'Bakery'], dairy: ['חלב, גבינות וביצים', 'Dairy & eggs'],
   meat: ['בשר, עוף ודגים', 'Meat, poultry & fish'], pantry: ['מזווה ובישול', 'Pantry'], frozen: ['קפואים', 'Frozen'],
@@ -45,21 +46,6 @@ for (const category of departmentOrder) if (category !== 'unknown') {
 }
 export const dictionarySize = base.size;
 const matchTypo = buildHebrewTypoMatcher(base);
-// Hebrew has no capitalization to distinguish names from words. Recognize a
-// small generic name list in this one product pattern, not arbitrary suffixes.
-const recipientNames = new Set('אביב אביגיל אגם אדם אדר אוהד אורי אורן אורית אופיר אופק אילה איתי אלון אליה אלעד אמיר אריאל אסף בארי בן בר בתיה גאיה גולן גיל גל גלי גפן דביר דנה הדר הודיה הילה הראל זוהר טל טלי יהב יובל יואב יונתן יערה ישראל ליאור ליאה ליבי ליה לירן מאיה מאיר מיכל מעיין נדב נוגה נועם נועה נטע ניב ניר נעמי עדי עידו עמית עומר עופרי עידית רון רוני רותם שחר שי שירה שלו שני שרון תהל תום תמר'.split(' '));
-const diaperStem = '(?:חיתול(?:ים|י)?|טיטול(?:ים)?)';
-const diaperSize = '(?: מידה (?:[0-8]\\+?|nb|xs|s|m|l|xl|xxl))?';
-const recipientPrefix = '(?:ל|(?:בשביל|עבור|של) ה?)';
-const diaperPet = new RegExp(`^${diaperStem} ${recipientPrefix}(?:כלב(?:ים|ה|ות)?|חתול(?:ים|ה|ות)?|גור(?:ים)?|גורת כלבים|חיות מחמד)${diaperSize}$`,'u');
-const diaperChild = new RegExp(`^${diaperStem} ל(?:ילד(?:ה)?|תינוק(?:ת)?)(?: שלי| שלנו)${diaperSize}$`,'u');
-const diaperRecipient = new RegExp(`^${diaperStem} (?:ל|(?:בשביל|עבור|של) )([א-ת]+)${diaperSize}$`,'u');
-function matchDiaperRecipient(product: string): Department | undefined {
-  if (diaperPet.test(product)) return 'pets';
-  if (diaperChild.test(product)) return 'care';
-  const givenName = diaperRecipient.exec(product)?.[1];
-  return givenName && recipientNames.has(givenName) ? 'care' : undefined;
-}
 // Strip only a trailing numeric pack size with a recognized unit. Never strip a word
 // simply because it follows a known product: it may change the department entirely.
 const packageSize = /(?:[,，] ?| )\d+(?:[.,]\d+)? ?(?:קג|קילו(?:גרם)?|גרם|גר|ג|מל|מיליליטר|ליטר|יח(?:ידות)?|kg|g|ml|l|pcs)(?:[.)])?$/u;
@@ -83,7 +69,7 @@ export function categorize(name: string, personal?: ReadonlyMap<string,Override>
   if (exact) return { category: exact, source: 'base' };
   const variant = modifiers.find(([pattern]) => pattern.test(unpacked));
   if (variant) return { category: variant[1], source: 'base' };
-  const flexible = matchDiaperRecipient(unpacked) ?? matchTypo(unpacked);
+  const flexible = matchNaturalShoppingPhrase(unpacked) ?? matchTypo(unpacked);
   if (flexible) return { category: flexible, source: 'flexible' };
   return { category: 'unknown', source: 'unknown' };
 }

@@ -1112,3 +1112,45 @@ test('category overrides follow one user to another browser without changing a s
     expect(backend.snapshot.revision).toBe(revision);
   } finally { await other.close();await same.close(); }
 });
+
+test('already saved rows classify without writes and a persisted override still wins', async ({browser,context,page,isMobile},testInfo) => {
+  const backend=server();
+  const prepared=[
+    ['סבון גוף לנשים','לעור רגיש','care'],['סבון גוף לגברים','בקבוק קטן','care'],
+    ['חיתולים לרונה','מידה 4','care'],['סקוצ׳ים','לשטיפת כלים','cleaning'],
+    ['חיתולים לכלבים','','pets'],['חיתולים למחסן','','unknown'],
+  ];
+  backend.snapshot.revision=31;
+  backend.snapshot.items=prepared.map(([name,note],i)=>({name,note,quantity:1,unit:'each',active:true,removed:false,generation:`old-row-${i}`,rank:100-i,lastBought:null,purchases:[]}));
+  const saved=structuredClone(backend.snapshot);
+  const second=await browser.newContext({ viewport:{width:isMobile?390:1280,height:850} });
+  await backend.connect(context);await backend.connect(second);
+  if(isMobile) await page.setViewportSize({width:390,height:850});
+  const icon=(tab:Page,name:string)=>row(tab,`${name}, כמות 1`).locator('svg[data-category]');
+  const check=async(tab:Page,personal=false)=>{
+    for(const [name,note,department] of prepared){
+      await expect(icon(tab,name)).toHaveAttribute('data-category',personal&&name===prepared[0][0]?'unknown':department);
+      if(note) await expect(row(tab,`${name}, כמות 1`).locator('.item-note')).toHaveText(note);
+    }
+    expect(backend.snapshot).toEqual(saved);
+  };
+  try {
+    await login(page,buyer);await check(page);
+    await sortMenu(page).click();await page.getByRole('button',{name:'לפי קטגוריות',exact:true}).click();
+    const names=page.locator('.active-list .item-name');
+    await expect(names).toHaveText([prepared[3],prepared[0],prepared[1],prepared[2],prepared[4],prepared[5]].map(([name])=>name));
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:testInfo.outputPath('existing-rows.png'),animations:'disabled'});
+    await page.reload();await check(page);
+    await topMenu(page).click();await page.getByRole('button',{name:'קטגוריות',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'קטגוריות',exact:true});
+    await dialog.getByLabel('שם הפריט',{exact:true}).fill(prepared[0][0]);
+    await dialog.getByLabel('קטגוריה אישית',{exact:true}).selectOption('unknown');
+    await dialog.getByRole('button',{name:'שמירת שיוך אישי',exact:true}).click();
+    await expect(dialog.locator('.category-result')).toHaveAttribute('data-source','personal');
+    await dialog.getByRole('button',{name:'סגירה',exact:true}).click();
+    await check(page,true);
+    const fresh=await second.newPage();await login(fresh,buyer);await check(fresh,true);
+    await fresh.reload();await check(fresh,true);
+  } finally {await second.close();}
+});

@@ -48,3 +48,13 @@ test('only one edit may win, and a close two-edit runner-up can still block it',
   assert.equal(buildHebrewTypoMatcher(close)(name),undefined);
   assert.equal(buildHebrewTypoMatcher(new Map([['גבינת אגיזים מובחסת','b']]))(name),undefined);
 });
+
+test('known personal wash products, recipient variants and scrubbers retain context', () => {
+  const phrases = {
+    care: ['סבון גוף לאישה','סבון גוף לגבר','סבון גוף לנשים','סבון גוף לגברים','סבון גוף לגבר 500 מ״ל','סבון גוף לילדים ללא בישום','סבון רחצה לכל המשפחה','ג׳ל רחצה ללא בישום לנשים','תחליב רחצה לעור רגיש לגברים','חיתולים לרונה','טיטולים לנעם','חיתולי שחייה לתאיר מידה 4+','חיתולי בד לפעוטה שלי'],
+    pets: ['חיתולים לכלבים','חיתולי שחייה לכלב','חיתולים לחתולה מידה 4'],
+    cleaning: ['סקוצים','סקוצ׳ים','סקוץ׳ לשטיפת כלים','סקוטש לניקוי סירים','סקוצ׳ים למחבתות'],
+    unknown: ['סבון גוף לכלב','סבון גוף לשטיפת כלים','סבון גוף לבגדים','סקוצ׳ים לנעליים','סקוצ׳ים לתפירה','סקוטש לווילון','חיתולים לבובה','חיתולים לתרומה','חיתולים למסיבה','חיתולים לרכבת'],
+  };
+  for(const [department,names] of Object.entries(phrases)) for (const name of names) assert.equal(categorize(name).category,department,name);
+});
