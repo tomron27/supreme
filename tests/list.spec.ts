@@ -584,3 +584,32 @@ test('local demo allows saving an exact bought name only after confirmation', as
   const oldPurchase = await page.evaluate(() => JSON.parse(localStorage.getItem('sofrim:list:v1')!).history.some((item: { name: string }) => item.name === 'בננות'));
   expect(oldPurchase).toBe(false);
 });
+
+test('preview: newest on top and a restored item returns to its previous slot', async ({ page, isMobile }, testInfo) => {
+  if (isMobile) await page.setViewportSize({width:390,height:844});
+  await page.goto('/');
+  await page.evaluate(async () => { await document.fonts.ready; await document.querySelector<HTMLImageElement>('img.brand-icon')?.decode(); });
+  const active = page.locator('.active-list .item-name');
+  const history = page.locator('.history-list .item-name');
+  const tap = (target: ReturnType<Page['locator']>) => isMobile ? target.tap() : target.click();
+  const capture = (state: string) => page.screenshot({ path: testInfo.outputPath(`${state}-${isMobile?'touch':'desktop'}.png`), fullPage:true, animations:'disabled' });
+  await expect(active).toHaveText(['עגבניות שרי','חלב','פסטה','לחם מחמצת']);
+  await capture('01-before');
+  await tap(page.getByRole('button',{name:'סימון חלב כנקנה',exact:true}));
+  await expect(history.first()).toHaveText('חלב');
+  await entry(page).fill('אבוקדו'); await entry(page).press('Enter');
+  await expect(active).toHaveText(['אבוקדו','עגבניות שרי','פסטה','לחם מחמצת']);
+  await capture('02-bought');
+  await tap(page.getByRole('button',{name:'החזרת חלב לרשימה',exact:true}));
+  const restored = ['אבוקדו','עגבניות שרי','חלב','פסטה','לחם מחמצת'];
+  await expect(active).toHaveText(restored);
+  await expect(row(page,'חלב, כמות 2')).toBeFocused();
+  await expect(page.locator('.history-sort,.history .sort-handle,.history .reorder-done')).toHaveCount(0);
+  await capture('03-restored');
+  await page.reload();
+  await expect(active).toHaveText(restored);
+  await tap(page.getByRole('button',{name:'סימון פסטה כנקנה',exact:true}));
+  await tap(page.getByRole('button',{name:'סימון חלב כנקנה',exact:true}));
+  await expect(history).toHaveText(['חלב','פסטה','בננות']);
+  await hasNoOverflow(page);
+});

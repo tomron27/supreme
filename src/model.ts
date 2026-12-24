@@ -13,7 +13,7 @@ export const validQuantity = (quantity: number, unit: Unit) => Number.isFinite(q
 );
 export type Item = Purchase & { name: string };
 export type History = { name: string; purchases: Purchase[]; latest?: Purchase };
-export type List = { active: Item[]; history: History[] };
+export type List = { active: Item[]; history: History[]; manualOrder?: string[] };
 
 // The entered name identifies the item. Only edge spaces and equivalent Unicode
 // encodings are ignored. The more permissive search key never defines identity.
@@ -26,6 +26,7 @@ export const newItem = (name: string): Item => ({ name: nameKey(name), quantity:
 export function markBought(list: List, item: Item): List {
   const previous = list.history.find(entry => entry.name === item.name);
   return {
+    ...list,
     active: list.active.filter(entry => entry.name !== item.name),
     history: [
       { name: item.name, purchases: [detailsOf(item), ...(previous?.purchases ?? [])].slice(0, 20) },
@@ -43,6 +44,7 @@ export function restoreItem(name: string, history?: History): Item {
 
 export function updateItem(list: List, item: Item): List {
   return {
+    ...list,
     active: list.active.map(old => old.name === item.name ? item : old),
     // Keep edits for previously purchased items even if a later removal isn't a purchase.
     history: list.history.map(entry => entry.name === item.name ?
@@ -62,8 +64,8 @@ function isName(value: unknown): value is string {
 }
 function isList(value: unknown): value is List {
   if (!isRecord(value)) return false;
-  const { active, history } = value;
-  return Array.isArray(active) && Array.isArray(history) &&
+  const { active, history, manualOrder } = value;
+  return (manualOrder === undefined || (Array.isArray(manualOrder) && manualOrder.every(isName))) && Array.isArray(active) && Array.isArray(history) &&
     active.every(item => isRecord(item) && isName(item.name) && isPurchase(item)) &&
     history.every(entry => isRecord(entry) && isName(entry.name) && Array.isArray(entry.purchases) && entry.purchases.every(isPurchase) && (entry.latest === undefined || isPurchase(entry.latest))) &&
     new Set(active.map(item => item.name)).size === active.length &&

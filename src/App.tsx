@@ -107,19 +107,18 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
   const [alphabetical, setAlphabetical] = useState(false);
-  const [reorderMode, setReorderMode] = useState<Scope | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
   const settings = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const displayed = alphabetical ? list.active.slice().sort((a, b) => alphabet[language].compare(a.name, b.name)) : list.active;
   const activeList = useRef<HTMLUListElement>(null);
-  const historyList = useRef<HTMLUListElement>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
+  const revealRestored = useRef<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const shoppingTitle = useRef<HTMLDivElement>(null);
-  const boughtTitle = useRef<HTMLDivElement>(null);
-  const focusSortControl = useRef<Scope | null>(null);
+  const focusSortControl = useRef(false);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const focusAfterEdit = useRef<Editor | null>(null);
   const focusNewEditor = useRef(false);
@@ -129,17 +128,11 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const activeNames = new Set(list.active.map(item => item.name));
   const reusable = list.history.filter(entry => !activeNames.has(entry.name));
   const bought = reusable.map(record => ({ ...restoreItem(record.name, record), generation: record.generation }));
-  const canReorder = reorderMode === 'active' && !alphabetical && list.active.length > 1;
-  const canReorderBought = reorderMode === 'history' && bought.length > 1;
-  const showAllBought = historyExpanded || canReorderBought;
-  const reorder = useListReorder(list.active, newOrder('active'), canReorder, activeList);
-  const reorderBought = useListReorder(bought, newOrder('history'), canReorderBought, historyList);
-  function newOrder(scope: Scope) {
-    return (item: VisibleItem, before: VisibleItem | null) => {
-      dispatch({ kind: 'move', scope, name: item.name, expected: item.generation, before: before?.name ?? null, beforeExpected: before?.generation });
-      setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
-    };
-  }
+  const canReorder = reorderMode && !alphabetical && list.active.length > 1;
+  const reorder = useListReorder(list.active, (item, before) => {
+    dispatch({ kind: 'move', name: item.name, expected: item.generation, before: before?.name ?? null, beforeExpected: before?.generation });
+    setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
+  }, canReorder, activeList);
   const names = new Set([...activeNames, ...reusable.map(entry => entry.name)]);
   const choices: Choice[] = queryName ? [
     activeMatch ? { type: 'active', name: activeMatch.name, quantity: activeMatch.quantity } :
@@ -191,6 +184,16 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     }
   }, [editing]);
 
+  useEffect(() => {
+    const name = revealRestored.current;
+    if (!name) return;
+    const row = rows.current.get(`active:${name}`);
+    if (!row) return;
+    revealRestored.current = null;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+  }, [list.active]);
+
   function choose(choice: Choice, fromHistory = false, allowSeparate = false) {
     const name = choice.name;
     if (choice.type === 'new' && !allowSeparate && !names.has(name)) {
@@ -211,11 +214,10 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       setAnnouncement(() => (messages: Messages) => messages.alreadyAdded(name));
       return;
     }
+    if (fromHistory) revealRestored.current = name;
     dispatch({ kind: 'add', name });
     setAnnouncement(() => (messages: Messages) => choice.type === 'history' ? messages.itemRestored(name) : messages.itemAdded(name));
     if (fromHistory) {
-      listHeading.current?.focus({ preventScroll: true });
-      listHeading.current?.scrollIntoView({ block: 'nearest' });
       setHighlight(name);
     } else {
       input.current?.focus({ preventScroll: true });
@@ -328,28 +330,24 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   useEffect(() => {
-    if ((reorderMode === 'active' && list.active.length < 2) || (reorderMode === 'history' && bought.length < 2)) setReorderMode(null);
-  }, [reorderMode, list.active.length, bought.length]);
+    if (reorderMode && list.active.length < 2) setReorderMode(false);
+  }, [reorderMode, list.active.length]);
 
   useEffect(() => {
-    const scope = focusSortControl.current;
-    if (!scope) return;
-    focusSortControl.current = null;
-    const section = scope === 'active' ? shoppingTitle.current : boughtTitle.current;
-    const selector = reorderMode === scope ? '.reorder-done' : scope === 'active' ? '.list-menu-trigger' : '.history-sort';
-    section?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
-  }, [reorderMode]);
+    if (!focusSortControl.current) return;
+    focusSortControl.current = false;
+    shoppingTitle.current?.querySelector<HTMLButtonElement>(canReorder ? '.reorder-done' : '.list-menu-trigger')?.focus({ preventScroll: true });
+  }, [canReorder]);
 
-  function startReorder(scope: Scope, focus = false) {
-    focusSortControl.current = focus ? scope : null;
-    if (scope === 'active') setAlphabetical(false);
-    setReorderMode(scope);
+  function startReorder(focus = false) {
+    focusSortControl.current = focus;
+    setAlphabetical(false);
+    setReorderMode(true);
   }
 
-  function finishReorder(scope: Scope) {
-    focusSortControl.current = scope;
-    if (scope === 'history' && !historyExpanded && editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
-    setReorderMode(null);
+  function finishReorder() {
+    focusSortControl.current = true;
+    setReorderMode(false);
   }
 
   function focusListMenu() { shell.current?.querySelector<HTMLButtonElement>('.compact-top-menu .list-menu-trigger')?.focus({ preventScroll: true }); }
@@ -397,11 +395,11 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
           <span className="counter" dir="ltr">{list.active.length}</span>
           <div className="shopping-tools">
-            {canReorder ? <button type="button" className="primary reorder-done" onClick={() => finishReorder('active')}>{t.reorderDone}</button> :
+            {canReorder ? <button type="button" className="primary reorder-done" onClick={finishReorder}>{t.reorderDone}</button> :
             <ListMenu className="compact-sort" label={t.sortTitle} icon={<><Icon name="sort" size={17}/>{t.sortTitle}{alphabetical && <span className="sort-state">{t.sortAlphabet}</span>}</>}>
               <button type="button" className="quiet" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
               <button type="button" className="quiet" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => setAlphabetical(true)}>{t.sortAlphabet}</button>
-              {list.active.length > 1 && <button type="button" className="quiet" onClick={() => startReorder('active', true)}>{t.reorderStart}</button>}
+              {list.active.length > 1 && <button type="button" className="quiet" onClick={() => startReorder(true)}>{t.reorderStart}</button>}
             </ListMenu>}
           </div>
         </div>
@@ -411,7 +409,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
             {displayed.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow scope="active" onEdit={() => openEditor(item, 'active')}
-                onLongPress={() => { if (!canReorder && !editing && list.active.length > 1) startReorder('active'); }}>
+                onLongPress={() => { if (!canReorder && !editing && list.active.length > 1) startReorder(); }}>
                 <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} onClick={() => buy(item)}>
                   <span className="checkbox"><Icon name="check" size={14}/></span>
                 </button>
@@ -424,35 +422,29 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       </section>
 
       <section className="history" aria-labelledby="history-title">
-        <div className={`section-title history-title${canReorderBought ? ' reordering' : ''}`} ref={boughtTitle}>
+        <div className="section-title history-title">
           <div className="history-icon"><Icon name="history" size={20}/></div>
           <h2 id="history-title" ref={historyHeading} tabIndex={-1}>{t.pastPurchases}</h2>
           <span className="counter" dir="ltr">{reusable.length}</span>
           <div className="history-tools">
-            {canReorderBought ? <button type="button" className="primary reorder-done" onClick={() => finishReorder('history')}>{t.reorderDone}</button> : <>
-              {reusable.length > 1 && <button type="button" className="history-sort quiet" title={t.reorderBought} aria-label={t.reorderBought} onClick={() => startReorder('history', true)}><Icon name="sort" size={17}/></button>}
-              {reusable.length > 3 && <button className="history-toggle quiet" type="button"
-                aria-label={historyExpanded ? t.collapseHistory : t.expandHistory}
-                aria-expanded={historyExpanded} aria-controls="history-items" onClick={event => {
-                  event.currentTarget.focus({ preventScroll: true });
-                  if (historyExpanded && editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
-                  setHistoryExpanded(!historyExpanded);
-                }}><Icon name="chevron" size={22}/></button>}
-            </>}
+            {reusable.length > 3 && <button className="history-toggle quiet" type="button"
+              aria-label={historyExpanded ? t.collapseHistory : t.expandHistory}
+              aria-expanded={historyExpanded} aria-controls="history-items" onClick={event => {
+                event.currentTarget.focus({ preventScroll: true });
+                if (historyExpanded && editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
+                setHistoryExpanded(!historyExpanded);
+              }}><Icon name="chevron" size={22}/></button>}
           </div>
         </div>
         {reusable.length > 0 && <p className="sr-only">{t.historyHint}</p>}
-        {reusable.length > 0 && <ul id="history-items" ref={historyList} className={`history-list${canReorderBought ? ' sortable-list' : ''}${reorderBought.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.restorableItems}>
-          {(showAllBought ? bought : bought.slice(0, 3)).map(item =>
-            <li key={item.name} data-sort-item={item.name} className={`${reorderBought.preview?.name === item.name ? ' moving-item' : ''}${reorderBought.preview?.before === item.name ? ' drop-before' : ''}`}
-              ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
-              <ItemRow scope="history" onEdit={() => openEditor(item, 'history')}
-                onLongPress={() => { if (!canReorderBought && !editing && bought.length > 1) startReorder('history'); }}>
+        {reusable.length > 0 && <ul id="history-items" className="history-list" aria-label={t.restorableItems}>
+          {(historyExpanded ? bought : bought.slice(0, 3)).map(item =>
+            <li key={item.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
+              <ItemRow scope="history" onEdit={() => openEditor(item, 'history')} onLongPress={() => {}}>
                 <button className="reuse quiet" type="button" data-row-control aria-label={t.restoreItem(item.name)} onClick={() => choose({ type: 'history', name: item.name }, true)}>
                   <Icon name="plus" size={19}/>
                 </button>
                 {rowEditButton(item, 'history')}{rowRemoveButton(item, 'history')}
-                {canReorderBought && dragHandle(item, reorderBought)}
               </ItemRow>
               {isEditing(item, 'history') && editForm(item, 'history')}
             </li>)}

@@ -26,6 +26,7 @@ before(async () => {
   await db.query('insert into public.grocery_members(list_id,user_id) values ($1,$2)',[listId,otherMember]);
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001400_confirm_bought_replacement.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001500_bought_reorder.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001600_keep_to_buy_slot.sql', import.meta.url), 'utf8'));
 });
 after(() => db.close());
 
@@ -279,14 +280,14 @@ test('invite-only accounts and sharing are separate, email-bound and owner-contr
   });
 });
 
-test('manual order appends new items and is shared within one list, not across lists', async () => {
+test('manual order prepends new items and is shared within one list, not across lists', async () => {
   let isolated;
   await as(owner, async () => {
     isolated = await create('Aisles');
-    await writeFor(isolated,'add','Milk');
     await writeFor(isolated,'add','Fruit');
+    await writeFor(isolated,'add','Milk');
     const initial = (await writeFor(isolated,'add','Rice')).snapshot;
-    assert.deepEqual(order(initial),['Milk','Fruit','Rice']);
+    assert.deepEqual(order(initial),['Rice','Milk','Fruit']);
     const milk = initial.items.find(i => i.name === 'Milk');
     const rice = initial.items.find(i => i.name === 'Rice');
     const opts = {id:randomUUID(),generation:rice.generation,before:'Milk',beforeGeneration:milk.generation};
@@ -659,6 +660,7 @@ test('agent setup grants once, inherits only existing scopes, and revokes as a c
 
 test('export import previews, combines final states, safely resumes, and has a separate budget',async()=>{
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001300_agent_import.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001700_import_to_buy_at_top.sql',import.meta.url),'utf8'));
   const importer=randomUUID(),importOther=randomUUID();
   await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())',[importer,'fresh-import@example.invalid',importOther,'fresh-import-other@example.invalid']);
   const list=randomUUID(),other=randomUUID();
@@ -694,6 +696,7 @@ test('export import previews, combines final states, safely resumes, and has a s
   assert.equal(find('Apples').active,false);assert.equal(find('Apples').purchases.length,1);
   assert.equal(find('Green Tea').active,true);assert.equal(find('Green Tea').purchases.length,1);
   assert.deepEqual(find('milk'),before.items[0]);
+  assert.deepEqual(order(saved),['Green Tea','milk']);
   const replay=await imp(w,list,b,false,valid);assert.deepEqual(replay.data,{...committed.data,replayed:true});
   assert.deepEqual(await snap(),saved);
   assert.equal((await imp(w,list,b,false,valid.slice(1))).error,'batch_conflict');
@@ -749,37 +752,33 @@ test('confirmed replacement is atomic, guarded by both generations, and idempote
   });
 });
 
-test('bought reorder is shared, independent, and does not rewrite purchase history', async () => {
-  const list = await as(owner, () => create('Synthetic bought reorder'));
-  const apple = randomUUID(), pear = randomUUID(), bread = randomUUID();
-  const appleBought = randomUUID(), pearBought = randomUUID(), breadBought = randomUUID(), op = randomUUID();
-  const move = (name, generation, before, anchor, id = randomUUID()) => scalar(
-    'select public.grocery_move_bought_for($1,$2,$3,$4,$5,$6) data', [list,id,name,generation,before,anchor]);
-  const orderedBought = snap => snap.items.filter(row => !row.active && row.lastBought != null)
-    .sort((a,b) => (b.historyRank ?? b.lastBought) - (a.historyRank ?? a.lastBought)).map(row => row.name);
-  let baseline;
+test('bought stays chronological; restoring keeps the parked slot after new items and visible moves', async () => {
+  const list = await as(owner, () => create('Synthetic parked order'));
+  const write = (kind, name, options) => writeFor(list,kind,name,options);
+  const bought = snap => snap.items.filter(row => !row.active && row.lastBought != null)
+    .sort((a,b) => b.lastBought-a.lastBought).map(row => row.name);
+  const moveBought = (name,gen,before,anchor) => scalar('select public.grocery_move_bought_for($1,$2,$3,$4,$5,$6) data',
+    [list,randomUUID(),name,gen,before,anchor]);
   await as(owner, async () => {
-    for (const [name,id] of [['Apples',apple],['Pears',pear],['Bread',bread]]) await writeFor(list,'add',name,{id});
-    await writeFor(list,'buy','Apples',{id:appleBought,generation:apple});
-    await writeFor(list,'buy','Pears',{id:pearBought,generation:pear});
-    baseline = await snapFor(list);
-    assert.deepEqual(orderedBought(baseline), ['Pears','Apples']);
-    assert.equal((await move('Apples',appleBought,'Pears',randomUUID())).applied,false);
-    assert.equal((await move('Bread',bread,null,null)).applied,false);
-    const applied = await move('Apples',appleBought,'Pears',pearBought,op);
-    assert.equal(applied.applied,true);
-    assert.equal(applied.snapshot.revision,baseline.revision+1);
-    assert.deepEqual(await move('Apples',appleBought,'Pears',pearBought,op),applied);
-    assert.deepEqual(order(applied.snapshot), ['Bread']);
-    assert.deepEqual(orderedBought(applied.snapshot), ['Apples','Pears']);
-    assert.deepEqual(applied.snapshot.items.map(({historyRank,...row})=>row),baseline.items.map(({historyRank,...row})=>row));
-    await writeFor(list,'buy','Bread',{id:breadBought,generation:bread});
-    assert.deepEqual(orderedBought(await snapFor(list)), ['Bread','Apples','Pears']);
-    const restored = randomUUID();
-    await writeFor(list,'add','Pears',{id:restored,generation:pearBought});
-    await writeFor(list,'buy','Pears',{generation:restored});
-    assert.deepEqual(orderedBought(await snapFor(list)), ['Pears','Bread','Apples']);
+    const ids = Object.fromEntries(['Dates','Cheese','Bread','Apples'].map(name=>[name,randomUUID()]));
+    for (const name of Object.keys(ids)) await write('add',name,{id:ids[name]});
+    assert.deepEqual(order(await snapFor(list)),['Apples','Bread','Cheese','Dates']);
+    const breadBought = randomUUID(), cheeseBought = randomUUID();
+    await write('buy','Bread',{id:breadBought,generation:ids.Bread});
+    await write('buy','Cheese',{id:cheeseBought,generation:ids.Cheese});
+    const recent = await snapFor(list);
+    assert.deepEqual(bought(recent),['Cheese','Bread']);
+    assert.equal((await moveBought('Bread',breadBought,'Cheese',cheeseBought)).applied,false);
+    assert.deepEqual(await snapFor(list),recent);
+    await write('add','Eggs');
+    await write('move','Dates',{generation:ids.Dates,before:'Apples',beforeGeneration:ids.Apples});
+    const restoredCheese = await write('add','Cheese',{generation:cheeseBought});
+    assert.deepEqual(order(restoredCheese.snapshot),['Eggs','Dates','Apples','Cheese']);
+    const restoredBread = await write('add','Bread',{generation:breadBought});
+    assert.deepEqual(order(restoredBread.snapshot),['Eggs','Dates','Apples','Bread','Cheese']);
+    assert.equal(restoredBread.snapshot.items.find(item=>item.name==='Bread')?.purchases.length,1);
+    assert.equal((await write('buy','Bread',{generation:ids.Bread})).applied,false);
   });
-  await as(outsider, () => assert.rejects(() => move('Apples',appleBought,null,null), {code:'42501'}));
-  await as(null, () => assert.rejects(() => move('Apples',appleBought,null,null), {code:'42501'}));
+  await as(outsider, () => assert.rejects(() => moveBought('Bread',randomUUID(),null,null), {code:'42501'}));
+  await as(null, () => assert.rejects(() => moveBought('Bread',randomUUID(),null,null), {code:'42501'}));
 });

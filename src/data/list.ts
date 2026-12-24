@@ -9,45 +9,57 @@ export type Scope = 'active' | 'history';
 export type Action =
   | { kind: 'add'; name: string }
   | { kind: 'buy'; name: string; expected?: string }
-  | { kind: 'move'; scope?: Scope; name: string; expected?: string; before: string | null; beforeExpected?: string }
+  | { kind: 'move'; name: string; expected?: string; before: string | null; beforeExpected?: string }
   | { kind: 'remove'; name: string; id: string; expected?: string }
   | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; details?: Item; replaceBoughtGeneration?: string | null }
   | { kind: 'undo'; name: string; removal: string; item: Item; position: number };
 
+// Keep one order for visible and temporarily parked names. Removing from the
+// active view never orders history, and a legacy local list gets known names only.
+function localOrder(list: List) {
+  return [...new Set([...(list.manualOrder ?? []), ...list.active.map(item => item.name), ...list.history.map(row => row.name)])];
+}
+
+function withOrder(list: List, order: string[]): List {
+  const active = new Map(list.active.map(item => [item.name, item]));
+  return { ...list, manualOrder: order, active: order.flatMap(name => { const item = active.get(name); return item ? [item] : []; }) };
+}
+
 export function reduceLocal(list: List, action: Action): List {
   const existing = list.active.find(item => item.name === action.name);
   const past = list.history.find(item => item.name === action.name);
+  const order = localOrder(list);
   switch (action.kind) {
-    case 'add': return existing ? list : { ...list, active: [...list.active, restoreItem(action.name, past)] };
+    case 'add': {
+      if (existing) return list;
+      const next = past ? order : [action.name, ...order.filter(name => name !== action.name)];
+      return withOrder({ ...list, active: [...list.active, restoreItem(action.name, past)] }, next);
+    }
     case 'move':
-      if (action.scope === 'history') {
-        const restorable = list.history.filter(row => !list.active.some(current => current.name === row.name));
-        return past && !existing && (action.before === null || restorable.some(row => row.name === action.before)) ?
-          { ...list, history: placeBefore(restorable, past, action.before).concat(list.history.filter(row => !restorable.includes(row))) } : list;
-      }
-      return existing ? { ...list, active: placeBefore(list.active, existing, action.before) } : list;
-    case 'buy': return existing ? markBought(list, existing) : list;
-    case 'remove': return existing ? { ...list, active: list.active.filter(item => item.name !== action.name) } : list;
+      return existing && (action.before === null || list.active.some(row => row.name === action.before)) ?
+        withOrder(list, placeBefore(order.map(name => ({ name })), existing, action.before).map(row => row.name)) : list;
+    case 'buy': return existing ? withOrder(markBought(list, existing), order) : list;
     case 'edit': {
       const details = action.details;
       const target = details?.name !== action.name ? list.history.find(item => item.name === details?.name) : undefined;
       if (action.replaceBoughtGeneration !== undefined && !target) return list;
       if (!details || (action.scope === 'active' ? !existing : existing || !past) ||
           (details.name !== action.name && (list.active.some(item => item.name === details.name) || (target && action.replaceBoughtGeneration === undefined)))) return list;
-      return {
+      const nextOrder = details.name === action.name ? order : order.filter(name => name !== details.name).map(name => name === action.name ? details.name : name);
+      return withOrder({
         active: list.active.map(item => item.name === action.name ? details : item),
-        history: list.history.filter(item => item !== target).map(item => item.name === action.name ? { ...item, name: details.name, latest: detailsOf(details) } : item),
-      };
+        history: list.history.filter(entry => entry !== target).map(entry => entry.name === action.name ? { ...entry, name: details.name, latest: detailsOf(details) } : entry),
+      }, nextOrder);
     }
     case 'delete': {
       if (action.scope === 'active' ? !existing : existing || !past) return list;
-      return { active: list.active.filter(item => item.name !== action.name), history: list.history.filter(item => item.name !== action.name) };
+      return withOrder({ active: list.active.filter(item => item.name !== action.name), history: list.history.filter(entry => entry.name !== action.name) }, order.filter(name => name !== action.name));
     }
+    case 'remove': return existing ? { ...list, manualOrder: order, active: list.active.filter(item => item.name !== action.name) } : list;
     case 'undo': {
       if (existing) return list;
-      const active = list.active.slice();
-      active.splice(action.position, 0, action.item);
-      return { ...list, active };
+      if (!order.includes(action.name)) order.splice(action.position, 0, action.name);
+      return withOrder({ ...list, active: [...list.active, action.item] }, order);
     }
   }
 }
@@ -59,7 +71,7 @@ function placeBefore<T extends { name: string }>(ordered: T[], item: T, before: 
   next.splice(position, 0, item);
   return next;
 }
-const byHistoryRank = (a: RecordItem, b: RecordItem) => (b.historyRank ?? b.lastBought!) - (a.historyRank ?? a.lastBought!);
+const byHistoryDate = (a: RecordItem, b: RecordItem) => b.lastBought! - a.lastBought!;
 const byRank = (a: RecordItem, b: RecordItem) => b.rank - a.rank;
 
 export type RecordItem = Item & {
@@ -83,7 +95,7 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
   const replacement = 'replaceBoughtGeneration' in action ? action.replaceBoughtGeneration : undefined;
   if (replacement !== undefined && (action.kind !== 'edit' || !replacement || !action.details || action.details.name === action.name ||
       !snapshot.items.some(target => target.name === action.details!.name && !target.active && target.lastBought !== null && target.generation === replacement))) return;
-  const anchor = action.kind === 'move' && action.before !== null ? snapshot.items.find(row => row.name === action.before && (action.scope === 'history' ? !row.active && row.lastBought !== null : row.active)) : undefined;
+  const anchor = action.kind === 'move' && action.before !== null ? snapshot.items.find(row => row.name === action.before && row.active) : undefined;
   if (action.kind === 'move' && (action.before === action.name || (action.before !== null && (!anchor ||
       (action.beforeExpected !== undefined && anchor.generation !== action.beforeExpected))))) return;
   const kind = 'scope' in action && action.scope === 'history' ? (`${action.kind}_history` as const) : action.kind;
@@ -108,24 +120,18 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
     next = {
       name: operation.name, quantity: 1, note: '', unit: 'each', purchases: [], lastBought: null,
       ...item, ...(item?.lastBought ? {} : { quantity: 1, note: '', unit: 'each' }),
-      active: true, removed: false, generation: id, rank: (snapshot.items.length ? snapshot.items.reduce((min, row) => Math.min(min, row.rank), Infinity) : 0) - 1,
+      active: true, removed: false, generation: id, rank: item?.lastBought != null ? item.rank : snapshot.items.reduce((max, row) => Math.max(max, row.rank), 0) + 1,
     };
   } else {
-    if (!item || item.generation !== generation) return snapshot;
+    if (!item || item.generation !== generation || kind === 'move_history') return snapshot;
     if (kind === 'move') {
-      const ordered = snapshot.items.filter(row => row.active).sort(byRank);
+      const ordered = snapshot.items.slice().sort(byRank);
       const before = operation.before ?? null;
-      if (!item.active || before === item.name || (before !== null && !ordered.some(row => row.name === before && row.generation === operation.beforeGeneration))) return snapshot;
+      if (!item.active || before === item.name || (before !== null && !ordered.some(row => row.name === before && row.active && row.generation === operation.beforeGeneration))) return snapshot;
       const next = placeBefore(ordered, item, before);
       const max = snapshot.items.length ? snapshot.items.reduce((rank, row) => Math.max(rank, row.rank), -Infinity) : 0;
       const ranks = new Map(next.map((row, index) => [row.name, max + next.length - index]));
-      return { ...snapshot, revision, items: snapshot.items.map(row => row.active ? { ...row, rank: ranks.get(row.name)! } : row) };
-    } else if (kind === 'move_history') {
-      const ordered = snapshot.items.filter(row => !row.active && row.lastBought !== null).sort(byHistoryRank);
-      const before = operation.before ?? null;
-      if (item.active || item.lastBought === null || before === item.name || (before !== null && !ordered.some(row => row.name === before && row.generation === operation.beforeGeneration))) return snapshot;
-      const ranks = new Map(placeBefore(ordered, item, before).map((row, index) => [row.name, -1 - index]));
-      return { ...snapshot, revision, items: snapshot.items.map(row => ranks.has(row.name) ? { ...row, historyRank: ranks.get(row.name)! } : row) };
+      return { ...snapshot, revision, items: snapshot.items.map(row => ({ ...row, rank: ranks.get(row.name)! })) };
     } else if (kind === 'undo') {
       if (!item.removed) return snapshot;
       next = { ...item, active: true, removed: false, generation: id };
@@ -161,7 +167,7 @@ export function toList(snapshot: Snapshot): VisibleList {
   return {
     active: snapshot.items.filter(item => item.active).sort(byRank)
       .map(item => ({ name: item.name, generation: item.generation, ...detailsOf(item) })),
-    history: snapshot.items.filter(item => item.lastBought !== null).sort(byHistoryRank)
+    history: snapshot.items.filter(item => item.lastBought !== null).sort(byHistoryDate)
       .map(item => ({ name: item.name, purchases: item.purchases, latest: detailsOf(item), generation: item.generation })),
   };
 }

@@ -88,7 +88,6 @@ export const he: Messages = {
   rowActions: (name: string) => `פעולות עבור ${name}`,
   accountSettings: "הגדרות חשבון",
   reorderStart: "סידור ידני",
-  reorderBought: "סידור ידני של נקנה",
   reorderDone: "סיום",
   compactAdd: "הוספת פריט",
   sortTitle: "מיון",

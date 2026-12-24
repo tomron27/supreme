@@ -870,7 +870,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     const friend = await second.newPage();
     await login(page, buyer);
     await login(friend, partner);
-    for (const name of ['Apples','Bread','Cheese']) await add(page, name);
+    for (const name of ['Cheese','Bread','Apples']) await add(page, name);
     const active = (tab: Page) => tab.locator('.active-list .item-name');
     await expect(active(friend)).toHaveText(['Apples','Bread','Cheese']);
     const done = page.getByRole('button', { name: 'סיום', exact: true });
@@ -923,7 +923,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await context.setOffline(false);
     await expect(active(friend)).toHaveText(['Bread','Cheese','Apples']);
     await add(friend,'Dates');
-    await expect(active(page)).toHaveText(['Bread','Cheese','Apples','Dates']);
+    await expect(active(page)).toHaveText(['Dates','Bread','Cheese','Apples']);
     await page.getByRole('button', {name:'סימון Apples כנקנה',exact:true}).click();
     await page.getByRole('button', {name:'סימון Cheese כנקנה',exact:true}).click();
     await expect(page.locator('.history-list .item-name')).toHaveText(['Cheese','Apples']);
@@ -1051,59 +1051,38 @@ test('rename to exact bought name can be canceled or confirmed without keeping t
   await expect.poll(() => backend.snapshot.items[0]?.purchases).toEqual([{ quantity: 3, note: 'הערה חדשה' }]);
 });
 
-test('bought and to-buy reorder independently with native long holds and keep their shared order', async ({ page, context, browser, isMobile }) => {
+test('bought is newest first; separate browsers preserve parked To Buy slots through restore and reload', async ({ page, context, browser }) => {
   const backend = server();
   await backend.connect(context);
   const second = await browser.newContext();
-  const cdp = isMobile ? await context.newCDPSession(page) : null;
-  const holdRow = async (button: ReturnType<Page['locator']>, done: ReturnType<Page['locator']>) => {
-    await button.scrollIntoViewIfNeeded();
-    const box = (await button.boundingBox())!;
-    const p = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
-    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
-    else { await page.mouse.move(p.x, p.y); await page.mouse.down(); }
-    try { await expect(done).toBeVisible(); }
-    finally { if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.mouse.up(); }
-  };
-  const dragToTop = async (handle: ReturnType<Page['locator']>, row: ReturnType<Page['locator']>) => {
-    if (!cdp) { await handle.press('Home'); return; }
-    const src = (await handle.boundingBox())!, target = (await row.boundingBox())!;
-    const x = Math.round(src.x + src.width / 2), y = Math.round(src.y + src.height / 2), end = Math.round(target.y + target.height / 4);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{x,y}] });
-    for (let i=1; i<=5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{x,y:Math.round(y+(end-y)*i/5)}] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  };
   try {
     await backend.connect(second);
     const peer = await second.newPage();
     await login(page,buyer); await login(peer,partner);
-    for (const name of ['Apples','Bread','Cheese','Dates','Eggs','Figs']) await add(page,name);
-    for (const name of ['Dates','Eggs','Figs']) await buy(page,name).click();
+    for (const name of ['Dates','Cheese','Bread','Apples']) await add(page,name);
     const active = (tab: Page) => tab.locator('.active-list .item-name');
     const bought = (tab: Page) => tab.locator('.history-list .item-name');
-    await expect(active(peer)).toHaveText(['Apples','Bread','Cheese']);
-    await expect(bought(peer)).toHaveText(['Figs','Eggs','Dates']);
-    const activeDone = page.locator('.shopping .reorder-done'), boughtDone = page.locator('.history .reorder-done');
-    await holdRow(editTarget(page,'Dates'), boughtDone);
-    await expect(activeDone).toHaveCount(0);
-    await expect(page.locator('.editor')).toHaveCount(0);
-    await dragToTop(page.getByRole('button',{name:'הזזת Dates',exact:true}),page.locator('.history-list li').first());
-    await expect(bought(peer)).toHaveText(['Dates','Figs','Eggs']);
-    await expect(active(peer)).toHaveText(['Apples','Bread','Cheese']);
-    await boughtDone.click();
-    await holdRow(editTarget(page,'Cheese'),activeDone);
-    await expect(boughtDone).toHaveCount(0);
-    await dragToTop(page.getByRole('button',{name:'הזזת Cheese',exact:true}),page.locator('.active-list li').first());
-    await activeDone.click();
-    await expect(active(peer)).toHaveText(['Cheese','Apples','Bread']);
-    await peer.reload();
-    await expect(active(peer)).toHaveText(['Cheese','Apples','Bread']);
-    await expect(bought(peer)).toHaveText(['Dates','Figs','Eggs']);
+    await expect(active(peer)).toHaveText(['Apples','Bread','Cheese','Dates']);
+    await buy(page,'Bread').click();
+    await buy(page,'Cheese').click();
+    await expect(bought(peer)).toHaveText(['Cheese','Bread']);
+    await expect(page.locator('.history .sort-handle,.history .reorder-done,.history-sort')).toHaveCount(0);
+    await add(peer,'Eggs');
+    await expect(active(page)).toHaveText(['Eggs','Apples','Dates']);
+    await sortMenu(page).click();
+    await page.getByRole('button',{name:'סידור ידני',exact:true}).click();
+    await page.getByRole('button',{name:'הזזת Dates',exact:true}).press('ArrowUp');
+    await page.getByRole('button',{name:'סיום',exact:true}).click();
+    await expect(active(peer)).toHaveText(['Eggs','Dates','Apples']);
+    await peer.getByRole('button',{name:'החזרת Cheese לרשימה',exact:true}).click();
+    await expect(active(page)).toHaveText(['Eggs','Dates','Apples','Cheese']);
+    await context.setOffline(true);
+    await page.getByRole('button',{name:'החזרת Bread לרשימה',exact:true}).click();
+    await expect(active(page)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);
     await page.reload();
-    await expect(bought(page)).toHaveText(['Dates','Figs','Eggs']);
-    await page.getByRole('button',{name:'סידור ידני של נקנה',exact:true}).press('Enter');
-    await expect(boughtDone).toBeFocused();
-    await boughtDone.press('Enter');
-    await expect(boughtDone).toHaveCount(0);
-  } finally { if (cdp) await cdp.detach(); await second.close(); }
+    await expect(active(page)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);
+    await context.setOffline(false);
+    await expect(active(peer)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);
+    await expect(bought(peer)).toHaveText([]);
+  } finally { await second.close(); }
 });

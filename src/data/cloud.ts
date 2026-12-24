@@ -136,7 +136,7 @@ function createStore(userId: string, listId: string, legacy: boolean) {
           if (stopped) return;
           accept(result.snapshot);
           diag('list.write', { ...meta, outcome: result.applied ? 'applied' : 'noop', revision: result.snapshot.revision });
-          if (!result.applied && entry.operation.kind !== 'add') notice = 'conflict';
+          if (!result.applied && !['add', 'move_history'].includes(entry.operation.kind)) notice = 'conflict';
         } catch (err) {
           if (stopped) return;
           const code = (err as { code?: string } | null)?.code;
