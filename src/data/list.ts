@@ -11,7 +11,7 @@ export type Action =
   | { kind: 'buy'; name: string; expected?: string }
   | { kind: 'move'; name: string; expected?: string; before: string | null; beforeExpected?: string }
   | { kind: 'remove'; name: string; id: string; expected?: string }
-  | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; details?: Item }
+  | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; details?: Item; replaceBoughtGeneration?: string | null }
   | { kind: 'undo'; name: string; removal: string; item: Item; position: number };
 
 export function reduceLocal(list: List, action: Action): List {
@@ -24,11 +24,13 @@ export function reduceLocal(list: List, action: Action): List {
     case 'remove': return existing ? { ...list, active: list.active.filter(item => item.name !== action.name) } : list;
     case 'edit': {
       const details = action.details;
+      const target = details?.name !== action.name ? list.history.find(item => item.name === details?.name) : undefined;
+      if (action.replaceBoughtGeneration !== undefined && !target) return list;
       if (!details || (action.scope === 'active' ? !existing : existing || !past) ||
-          (details.name !== action.name && (list.active.some(item => item.name === details.name) || list.history.some(item => item.name === details.name)))) return list;
+          (details.name !== action.name && (list.active.some(item => item.name === details.name) || (target && action.replaceBoughtGeneration === undefined)))) return list;
       return {
         active: list.active.map(item => item.name === action.name ? details : item),
-        history: list.history.map(item => item.name === action.name ? { ...item, name: details.name, latest: detailsOf(details) } : item),
+        history: list.history.filter(item => item !== target).map(item => item.name === action.name ? { ...item, name: details.name, latest: detailsOf(details) } : item),
       };
     }
     case 'delete': {
@@ -59,7 +61,7 @@ export type RecordItem = Item & {
 export type Snapshot = { id: string; revision: number; items: RecordItem[] };
 export type Operation = {
   id: string; kind: Action['kind'] | 'edit_history' | 'delete_history'; name: string; generation: string | null;
-  details?: Purchase; newName?: string; before?: string | null; beforeGeneration?: string | null;
+  details?: Purchase; newName?: string; before?: string | null; beforeGeneration?: string | null; replaceBoughtGeneration?: string;
 };
 
 export function toOperation(snapshot: Snapshot, action: Action): Operation | undefined {
@@ -71,6 +73,9 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
   } else if ('scope' in action && action.scope === 'history') {
     if (!item || item.active || item.lastBought === null || (action.expected !== undefined && item.generation !== action.expected)) return;
   } else if (!item?.active || (action.expected !== undefined && item.generation !== action.expected)) return;
+  const replacement = 'replaceBoughtGeneration' in action ? action.replaceBoughtGeneration : undefined;
+  if (replacement !== undefined && (action.kind !== 'edit' || !replacement || !action.details || action.details.name === action.name ||
+      !snapshot.items.some(target => target.name === action.details!.name && !target.active && target.lastBought !== null && target.generation === replacement))) return;
   const anchor = action.kind === 'move' && action.before !== null ? snapshot.items.find(row => row.name === action.before && row.active) : undefined;
   if (action.kind === 'move' && (action.before === action.name || (action.before !== null && (!anchor ||
       (action.beforeExpected !== undefined && anchor.generation !== action.beforeExpected))))) return;
@@ -78,6 +83,7 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
   return {
     id: action.kind === 'remove' ? action.id : crypto.randomUUID(),
     kind, name: action.name, generation: item?.generation ?? null,
+    ...(replacement ? { replaceBoughtGeneration: replacement } : {}),
     ...(action.kind === 'move' ? { before: action.before, beforeGeneration: anchor?.generation ?? null } : {}),
     ...('details' in action && action.details ? { details: detailsOf(action.details), newName: action.details.name } : {}),
   };
@@ -120,7 +126,8 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
       const name = operation.newName ?? item.name;
       if (name !== item.name) {
         const collision = snapshot.items.find(entry => entry.name === name);
-        if (collision && (collision.active || collision.lastBought !== null)) return snapshot;
+        if (operation.replaceBoughtGeneration ? (!collision || collision.active || collision.lastBought === null ||
+          collision.generation !== operation.replaceBoughtGeneration) : (collision && (collision.active || collision.lastBought !== null))) return snapshot;
         discard = [item.name, name];
       }
       next = { ...item, ...operation.details, unit: unitOf(operation.details), name, generation: name === item.name ? item.generation : id };

@@ -484,3 +484,26 @@ test('export previews the current view, copies text, downloads a file and prints
   await expect(dialog).toHaveCount(0);
   await hasNoOverflow(page);
 });
+
+test('local demo allows saving an exact bought name only after confirmation', async ({ page }) => {
+  await page.goto('/');
+  const history = page.getByRole('region', { name: 'נקנה', exact: true });
+  await edit(page, 'פסטה').click();
+  const editor = page.getByRole('form', { name: 'עריכת פסטה' });
+  await editor.getByLabel('שם הפריט', { exact: true }).fill('בננות');
+  const save = editor.getByRole('button', { name: 'שמירה', exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'החלפת פריט שנקנה' });
+  await expect(dialog).toContainText('קיים פריט בשם "בננות" ברשימת ה"נקנה" - להחליף בפריט הנוכחי?');
+  await dialog.getByRole('button', { name: 'ביטול', exact: true }).click();
+  await expect(history.getByRole('button', { name: 'החזרת בננות לרשימה' })).toBeVisible();
+  await save.click();
+  await dialog.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(row(page, 'בננות, כמות 1')).toBeVisible();
+  await page.reload();
+  await expect(row(page, 'בננות, כמות 1')).toBeVisible();
+  await expect(row(page, 'פסטה, כמות 1')).toHaveCount(0);
+  const oldPurchase = await page.evaluate(() => JSON.parse(localStorage.getItem('sofrim:list:v1')!).history.some((item: { name: string }) => item.name === 'בננות'));
+  expect(oldPurchase).toBe(false);
+});

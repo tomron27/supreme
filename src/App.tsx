@@ -19,7 +19,8 @@ type Undo = Extract<Action, { kind: 'undo' }>;
 
 type Editor = { name: string; generation?: string; scope: Scope };
 type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boolean } |
-  { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string };
+  { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string } |
+  { kind: 'replaceBought'; from: VisibleItem; updated: VisibleItem; scope: Scope; generation: string | null };
 
 function EditItem({ item, onSave, onCancel, existing }: {
   item: VisibleItem; onSave: (item: VisibleItem) => void; onCancel: () => void;
@@ -241,19 +242,24 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     setEditing({ name: item.name, generation: item.generation, scope });
   }
 
-  function saveEdit(from: VisibleItem, updated: VisibleItem, scope: Scope, allowSeparate = false) {
+  function saveEdit(from: VisibleItem, updated: VisibleItem, scope: Scope, allowSeparate = false, replaceBoughtGeneration?: string | null) {
     if (!isEditing(from, scope)) return;
     if (from.name !== updated.name && !allowSeparate) {
+      const target = reusable.find(entry => entry.name === updated.name);
+      if (target) {
+        setDialog({ kind: 'replaceBought', from, updated, scope, generation: target.generation ?? null });
+        return;
+      }
       const near = likelyDuplicate(updated.name, [...names].filter(name => name !== from.name));
       if (near) { setDialog({ kind: 'rename', from, updated, scope, existing: near }); return; }
     }
-    dispatch({ kind: 'edit', name: from.name, scope, details: updated, expected: from.generation });
+    dispatch({ kind: 'edit', name: from.name, scope, details: updated, expected: from.generation, replaceBoughtGeneration });
     closeEditor(updated.name);
     setAnnouncement(() => (messages: Messages) => messages.itemSaved(updated.name));
   }
 
   function editForm(item: VisibleItem, scope: Scope) {
-    return <EditItem item={item} existing={names} onCancel={() => closeEditor()}
+    return <EditItem item={item} existing={activeNames} onCancel={() => closeEditor()}
       onSave={updated => saveEdit(item, updated, scope)}/>;
   }
 
@@ -411,6 +417,16 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           }}>{dialog.inHistory ? t.restoreExisting : t.jumpToItem}</button>
           <button className="quiet decision-secondary" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true); }}>{t.addSeparate}</button>
           <button className="quiet decision-cancel" type="button" onClick={closeDialog}>{t.cancel}</button>
+        </div>
+      </>}
+      {dialog?.kind === 'replaceBought' && <>
+        <h2 id="decision-title">{t.replaceBoughtTitle}</h2>
+        <p id="decision-text">{t.replaceBoughtPrompt(<bdi dir="auto">{dialog.updated.name}</bdi>)}</p>
+        <div className="decision-actions">
+          <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.cancel}</button>
+          <button className="primary" type="button" onClick={() => {
+            closeDialog(); saveEdit(dialog.from, dialog.updated, dialog.scope, true, dialog.generation);
+          }}>{t.replaceBoughtConfirm}</button>
         </div>
       </>}
       {dialog?.kind === 'rename' && <>

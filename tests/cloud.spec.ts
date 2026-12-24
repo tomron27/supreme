@@ -227,6 +227,7 @@ function server() {
           const list = req.postDataJSON().p_list;
           return reply(member(list,user) ? snapshots.get(list) : null);
         }
+        case 'grocery_replace_bought_for':
         case 'grocery_apply_for': {
           const data = req.postDataJSON();
           const list: string = data.p_list;
@@ -234,7 +235,7 @@ function server() {
           let snapshot = snapshots.get(list)!;
           const op: Operation = {
             id: data.p_operation_id, kind: data.p_kind, name: data.p_name, generation: data.p_generation,
-            before: data.p_before, beforeGeneration: data.p_before_generation,
+            before: data.p_before, beforeGeneration: data.p_before_generation, replaceBoughtGeneration: data.p_bought_generation,
             ...(data.p_quantity !== null ? { details: { quantity: data.p_quantity, note: data.p_note, unit: data.p_unit }, newName: data.p_new_name ?? undefined } : {}),
           };
           const key = `${list}:${user}:${op.id}`;
@@ -981,4 +982,39 @@ for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) te
     else {await expect(friend.getByText('Only with a list invite')).toBeVisible();await expect(friend.getByRole('button',{name:'הצטרפות לרשימה'})).toHaveCount(0);}
     expect(otp).toBe(0);
   } finally { await friendContext.close(); }
+});
+
+test('rename to exact bought name can be canceled or confirmed without keeping the overwritten history', async ({ context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  await add(page, 'טחינה');
+  await edit(page, 'טחינה', '5', 'הערה ישנה');
+  await buy(page, 'טחינה').click();
+  await add(page, 'קישואים');
+  await expect.poll(() => backend.snapshot.items.length).toBe(2);
+  await page.getByRole('button', { name: 'עריכת קישואים', exact: true }).click();
+  const editor = page.getByRole('form', { name: 'עריכת קישואים' });
+  await editor.getByLabel('שם הפריט', { exact: true }).fill('טחינה');
+  await editor.getByLabel('כמות', { exact: true }).fill('3');
+  await editor.getByLabel('הערה', { exact: true }).fill('הערה חדשה');
+  const save = editor.getByRole('button', { name: 'שמירה', exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'החלפת פריט שנקנה' });
+  await expect(dialog).toContainText('קיים פריט בשם "טחינה" ברשימת ה"נקנה" - להחליף בפריט הנוכחי?');
+  await page.evaluate(() => document.fonts.ready);
+  await dialog.screenshot({ path: testInfo.outputPath(isMobile ? 'replace-bought-mobile.png' : 'replace-bought-desktop.png') });
+  const original = structuredClone(backend.snapshot);
+  await dialog.getByRole('button', { name: 'ביטול', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(editor.getByLabel('שם הפריט', { exact: true })).toHaveValue('טחינה');
+  expect(backend.snapshot).toEqual(original);
+  await save.click();
+  await dialog.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(row(page, 'טחינה, כמות 3')).toContainText('הערה חדשה');
+  await expect.poll(() => backend.snapshot.items.length).toBe(1);
+  expect(backend.snapshot.items[0]).toMatchObject({ name: 'טחינה', active: true, quantity: 3, note: 'הערה חדשה', purchases: [], lastBought: null });
+  await buy(page, 'טחינה').click();
+  await expect.poll(() => backend.snapshot.items[0]?.purchases).toEqual([{ quantity: 3, note: 'הערה חדשה' }]);
 });

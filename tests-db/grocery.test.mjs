@@ -24,6 +24,7 @@ before(async () => {
   await db.query('insert into public.grocery_members values ($1, $2)', [listId, owner]);
   await db.exec(await readFile(new URL('../supabase/migrations/20261224000400_invite_only_lists.sql', import.meta.url), 'utf8'));
   await db.query('insert into public.grocery_members(list_id,user_id) values ($1,$2)',[listId,otherMember]);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001400_confirm_bought_replacement.sql', import.meta.url), 'utf8'));
 });
 after(() => db.close());
 
@@ -709,4 +710,40 @@ test('export import previews, combines final states, safely resumes, and has a s
   assert.equal(cap.error,'item_limit');assert.equal((await snap()).items.length,499);
   await as(importer,()=>scalar('select public.supreme_revoke_api_token($1) data',[w.id]));
   assert.equal((await imp(w,list,b,false,valid)).status,401);
+});
+
+test('confirmed replacement is atomic, guarded by both generations, and idempotent', async () => {
+  const source = 'Synthetic rename source', target = 'Synthetic bought target';
+  const sourceId = randomUUID(), targetId = randomUUID(), buyId = randomUUID(), replaceId = randomUUID();
+  const replace = async (kind = 'edit', generation = sourceId, bought = buyId, qty = 3, id = replaceId) => (await db.query(
+    'select public.grocery_replace_bought_for($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as data',
+    [listId, id, kind, source, generation, qty, 'new note', target, 'each', bought],
+  )).rows[0].data;
+  await as(owner, async () => {
+    await apply('add', source, { id: sourceId });
+    await apply('add', target, { id: targetId });
+    await apply('buy', target, { generation: targetId, id: buyId });
+    const before = await snapshot();
+    assert.equal((await apply('edit', source, { generation: sourceId, newName: target, quantity: 3, note: '' })).applied, false);
+    assert.equal((await replace('edit', randomUUID())).applied, false);
+    assert.equal((await replace('edit', sourceId, randomUUID())).applied, false);
+    await assert.rejects(() => replace('edit', sourceId, buyId, 0), { code: '22023' });
+    assert.deepEqual(await snapshot(), before);
+  });
+  await as(outsider, async () => await assert.rejects(() => replace(), { code: '42501' }));
+  await as(null, async () => await assert.rejects(() => replace(), { code: '42501' }));
+  await as(otherMember, async () => {
+    const before = await snapshot();
+    const result = await replace();
+    assert.equal(result.applied, true);
+    assert.equal(result.snapshot.revision, before.revision + 1);
+    assert.equal(result.snapshot.items.some(i => i.name === source), false);
+    const after = result.snapshot.items.find(i => i.name === target);
+    assert.equal(after.active, true);
+    assert.equal(after.quantity, 3);
+    assert.equal(after.note, 'new note');
+    assert.equal(after.rank, before.items.find(i => i.name === source).rank);
+    assert.deepEqual(after.purchases, []);
+    assert.deepEqual(await replace(), result);
+  });
 });
