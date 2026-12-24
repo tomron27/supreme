@@ -1,6 +1,7 @@
 export const MAX_NAME = 80;
 export const MAX_NOTE = 160;
 export const MAX_QUANTITY = 999;
+// Preserve the storage key so a rename does not reset an existing list.
 export const STORAGE_KEY = 'sofrim:list:v1';
 
 export type Purchase = { quantity: number; note: string };

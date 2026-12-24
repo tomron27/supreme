@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 const root = new URL('../dist/', import.meta.url);
-const output = resolve(process.argv[2] ?? 'test-results/sofrim-demo.html');
+const output = resolve(process.argv[2] ?? 'test-results/supreme-demo.html');
 const fromBuild = value => new URL(value, root);
 const text = value => readFile(fromBuild(value), 'utf8');
 const dataUri = async (type, url) => `data:${type};base64,${(await readFile(url)).toString('base64')}`;

@@ -11,6 +11,7 @@ for (const path of paths) hash.update(path).update(await readFile(new URL(path, 
 hash.update(await readFile(new URL(import.meta.url)));
 const version = hash.digest('hex').slice(0, 12);
 await writeFile(new URL('sw.js', root), `
+// Keep the cache namespace so an upgrade cleans up pre-rename caches.
 const prefix = 'sofrim-' + self.registration.scope + '-';
 const cacheName = prefix + '${version}';
 const assets = ${JSON.stringify(paths)};
@@ -36,4 +37,4 @@ self.addEventListener('fetch', event => {
   }
 });
 `);
-console.log(`Precached ${paths.length} files for Sofrim ${version}`);
+console.log(`Precached ${paths.length} files for Supreme ${version}`);

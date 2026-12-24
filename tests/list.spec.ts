@@ -139,7 +139,7 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   const x = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'he');
-  await expect(page.locator('.brand-wordmark')).toHaveText('SOFRIM');
+  await expect(page.locator('.brand-wordmark')).toHaveText('SUPREME');
   await expect(page.locator('.brand-wordmark')).toHaveCSS('direction', 'ltr');
   expect(await x('.brand-icon')).toBeGreaterThan(await x('.brand-wordmark'));
   expect(await x('.brand-wordmark')).toBeGreaterThan(await x('.device'));

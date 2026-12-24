@@ -14,19 +14,19 @@ try {
     await page.goto(baseUrl);
     await page.getByRole('heading', { name: 'רשימת הקניות' }).waitFor();
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: `${out}/sofrim-${label}.png`, fullPage: label !== 'android' });
+    await page.screenshot({ path: `${out}/supreme-${label}.png`, fullPage: label !== 'android' });
   }
   for (const [label, page] of [['android', mobile], ['narrow', narrow], ['desktop', desktop]]) {
     const entry = page.getByRole('combobox');
     await entry.fill('חלב');
     await page.getByRole('option', { name: /כבר ברשימה/ }).waitFor();
-    await page.screenshot({ path: `${out}/sofrim-${label}-duplicate.png` });
+    await page.screenshot({ path: `${out}/supreme-${label}-duplicate.png` });
     await entry.press('Escape');
     await page.getByRole('button', { name: 'החזרת בננות לרשימה' }).click();
     await page.getByRole('button', { name: 'עריכת בננות' }).click();
     await page.getByLabel('כמות', { exact: true }).fill('12');
     await page.getByLabel('הערה', { exact: true }).fill('רק אם יש Oatly (1L)');
-    await page.screenshot({ path: `${out}/sofrim-${label}-edit.png` });
+    await page.screenshot({ path: `${out}/supreme-${label}-edit.png` });
   }
 } finally {
   await browser.close();

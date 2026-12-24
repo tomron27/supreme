@@ -4,7 +4,7 @@ import { chromium } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const mark = await readFile(new URL('../src/sofrim-mark.svg', import.meta.url), 'utf8');
+const mark = await readFile(new URL('../src/supreme-mark.svg', import.meta.url), 'utf8');
 const asset = name => new URL(`../public/${name}`, import.meta.url);
 await writeFile(asset('icon.svg'), mark);
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
