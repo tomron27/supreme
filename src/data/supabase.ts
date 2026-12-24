@@ -25,7 +25,7 @@ function consumeGoogleAttempt() {
     return ago >= 0 && ago < 15 * 60 * 1000;
   } catch { return false; }
 }
-export type SignInCallback = 'ok' | 'email_error' | 'google_error';
+export type SignInCallback = 'ok' | 'email_error' | 'google_error' | 'invitation_needed';
 let emailCallback: Promise<SignInCallback> | undefined;
 export function finishEmailLink() {
   return emailCallback ??= (async (): Promise<SignInCallback> => {
@@ -34,7 +34,11 @@ export function finishEmailLink() {
     const code = at.searchParams.get('code');
     const error = ['error', 'error_code', 'error_description'].some(name => at.searchParams.has(name) || hash.has(name));
     if (!code && !error) return 'ok';
-    const failure = consumeGoogleAttempt() ? 'google_error' : 'email_error';
+    const google = consumeGoogleAttempt();
+    const description = at.searchParams.get('error_description') ?? hash.get('error_description') ?? '';
+    // Only affect the message shown; signup still depends on the server hook.
+    const inviteRequired = error && description.replace(/\s+/gu, ' ').trim() === 'This app requires an invitation and an available account slot.';
+    const failure = google ? (inviteRequired ? 'invitation_needed' : 'google_error') : 'email_error';
     const flowId = at.searchParams.get('sb_flow_id');
     for (const name of ['code', 'sb_flow_id', 'error', 'error_code', 'error_description']) at.searchParams.delete(name);
     if (['error', 'error_code', 'error_description'].some(name => hash.has(name))) at.hash = '';

@@ -63,13 +63,14 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(callback === 'email_error' ? 'invalidLink' : null);
   const [sent, setSent] = useState(false);
   const [googleFailure, setGoogleFailure] = useState(callback === 'google_error');
+  const [needsInvitation, setNeedsInvitation] = useState(callback === 'invitation_needed');
   const [signupOpen, setSignupOpen] = useState(false);
   const [signupEmail, setSignupEmail] = useState('');
   const [signupFailure, setSignupFailure] = useState(false);
 
   async function loginWithGoogle(prepare = false) {
     if (busy) return;
-    setBusy(true); setGoogleFailure(false); setSignupFailure(false);
+    setBusy(true); setGoogleFailure(false); setSignupFailure(false); setNeedsInvitation(false);
     try {
       if (prepare && (!invitation || !(await prepareShareSignup(invitation,signupEmail.trim())))) {
         setSignupFailure(true); setBusy(false); return;
@@ -101,6 +102,7 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   }
 
   return <Gate title={t.signInTitle} login>
+    <p className="signin-audience">{t.signInInviteOnly}</p>
     {invitation && <p className="invite-note">{t.inviteSignIn}</p>}
     {googleEnabled && <button type="button" className="google-login" disabled={busy} onClick={() => void loginWithGoogle()}>
       <img src="/brand/google-g.png" width="20" height="20" alt=""/>
@@ -115,8 +117,9 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
             dir="ltr" autoComplete="email" autoCapitalize="none" spellCheck={false}/>
           <button type="submit" className="primary" disabled={busy}>{t.shareSignupContinue}</button>
         </form>}
-      {signupFailure && <p role="alert" className="signin-error">{t.shareSignupUnavailable}</p>}
+      {signupFailure && <p role="status" className="signup-status">{t.shareSignupUnavailable}</p>}
     </div>}
+    {needsInvitation && <p className="signup-status" role="status">{invitation ? t.inviteSignupNext : t.inviteLinkNeeded}</p>}
     {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
     {!sent ? <>
       {googleEnabled && <p className="signin-divider"><span>{t.emailAlternative}</span></p>}

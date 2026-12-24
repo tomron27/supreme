@@ -282,6 +282,26 @@ test('one-time email link gate, no shared data for nonmembers, sign-out hides an
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('supreme:')))).toEqual([]);
 });
 
+test('login makes invitation-only access clear and treats an expected signup denial as guidance', async ({page,context,isMobile},testInfo)=>{
+  const backend=server();
+  await backend.connect(context);
+  if(isMobile) await page.setViewportSize({width:320,height:780});
+  await page.goto(site);
+  await expect(page.getByText('הכניסה למוזמנים בלבד.',{exact:true})).toBeVisible();
+  await page.locator('.signin-login').screenshot({path:testInfo.outputPath(isMobile?'invite-only-start-android.png':'invite-only-start-desktop.png')});
+  await page.evaluate(()=>sessionStorage.setItem('supreme:google-attempt:v1',String(Date.now())));
+  const params=new URLSearchParams({error:'server_error',error_description:'This app requires an invitation and an available account slot.'});
+  await page.goto(`${site}/?${params}`);
+  await expect(page.getByRole('status')).toContainText('כדי להצטרף, פותחים את קישור ההזמנה.');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(()=>new URL(page.url()).search).toBe('');
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+  await page.locator('.signin-login').screenshot({path:testInfo.outputPath(isMobile?'invite-only-denied-android.png':'invite-only-denied-desktop.png')});
+  await page.evaluate(()=>sessionStorage.setItem('supreme:google-attempt:v1',String(Date.now())));
+  await page.goto(`${site}/?error=server_error&error_description=another+temporary+failure`);
+  await expect(page.getByRole('alert')).toContainText('אפשר לנסות שוב.');
+});
+
 test('independent signed-in browsers sync quantity, notes and history over realtime', async ({ browser, context, page, isMobile }) => {
   const backend = server();
   await backend.connect(context);
