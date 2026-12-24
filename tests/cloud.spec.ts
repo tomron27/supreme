@@ -355,3 +355,27 @@ test('diagnostic export contains operation outcomes but not emails or grocery co
   await page.getByRole('button', { name: 'ניקוי מהמכשיר' }).click();
   await expect(page.getByText('היומן נוקה מהמכשיר.')).toBeVisible();
 });
+
+test('English covers sign-in, diagnostics, list status and sign-out without losing the preference', async ({ context, page }) => {
+  const backend = server();
+  await backend.connect(context);
+  await page.goto(site);
+  await page.getByRole('button', { name: 'Switch to English' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await page.getByText('Diagnostics', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Download log' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear from device' }).click();
+  await expect(page.getByRole('status')).toHaveText('The log was cleared from this device.');
+  await page.getByLabel('Email address').fill(buyer);
+  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await expect(page.getByText(/Open it on the same device and in the same browser/)).toBeVisible();
+  await page.goto(`${site}/?code=test-${buyer}`);
+  await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
+  await expect(page.locator('.device')).toHaveText('Shared list');
+  await expect(page.getByText('Your list is empty')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});

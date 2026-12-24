@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { GroceryArt, Icon } from './art';
-import { Brand } from './Brand';
+import { TopBar } from './TopBar';
+import { useLocale } from './i18n/locale';
+import type { Messages } from './i18n/en';
 import { MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, restoreItem, unitOf, validQuantity } from './model';
 import type { Unit } from './model';
 import type { Action, Scope, VisibleItem, VisibleList } from './data/list';
@@ -20,6 +22,7 @@ function EditItem({ item, onSave, onCancel, onRemove, onDelete, existing, scope 
   item: VisibleItem; onSave: (item: VisibleItem) => void; onCancel: () => void;
   onRemove?: () => void; onDelete: () => void; existing: Set<string>; scope: Scope;
 }) {
+  const { messages: t, direction } = useLocale();
   const [name, setName] = useState(item.name);
   const [quantity, setQuantity] = useState(String(item.quantity));
   const [note, setNote] = useState(item.note);
@@ -37,41 +40,41 @@ function EditItem({ item, onSave, onCancel, onRemove, onDelete, existing, scope 
   }
   return <form className="editor" onSubmit={save} onKeyDown={event => {
     if (event.key === 'Escape') onCancel();
-  }} aria-label={`עריכת ${item.name}`}>
+  }} aria-label={t.editItem(item.name)}>
     <div className="edit-name">
-      <label htmlFor="edit-name">שם הפריט</label>
+      <label htmlFor="edit-name">{t.itemName}</label>
       <input id="edit-name" maxLength={MAX_NAME} required dir="auto" value={name} aria-invalid={duplicate}
         aria-describedby={duplicate ? 'edit-name-error' : undefined} onChange={event => setName(event.target.value)}/>
-      {duplicate && <p className="edit-error" id="edit-name-error">כבר יש פריט בשם הזה.</p>}
+      {duplicate && <p className="edit-error" id="edit-name-error">{t.duplicateName}</p>}
     </div>
     <div className="edit-grid">
       <div>
-        <label htmlFor="edit-quantity">כמות</label>
+        <label htmlFor="edit-quantity">{t.quantity}</label>
         <div className="measure-controls">
           <div className={`stepper ${unit === 'kg' ? 'weight-stepper' : ''}`} dir="ltr">
-            <button type="button" className="quiet" aria-label="הפחתת כמות" disabled={!quantityValid || n <= min} onClick={() => adjust(unit === 'kg' ? -.1 : -1)}><Icon name="minus" size={15}/></button>
+            <button type="button" className="quiet" aria-label={t.decreaseQuantity} disabled={!quantityValid || n <= min} onClick={() => adjust(unit === 'kg' ? -.1 : -1)}><Icon name="minus" size={15}/></button>
             <input id="edit-quantity" dir="ltr" type="text" inputMode={unit === 'kg' ? 'decimal' : 'numeric'} maxLength={unit === 'kg' || quantity.includes('.') ? 7 : 3} required value={quantity}
               aria-describedby={!quantityValid && quantity ? 'edit-quantity-error' : undefined}
               onChange={event => setQuantity(event.target.value.replace(/,/g, '.').replace(unit === 'kg' ? /[^0-9.]/g : /[^0-9]/g, ''))}/>
-            <button type="button" className="quiet" aria-label="הגדלת כמות" disabled={!quantityValid || n >= MAX_QUANTITY} onClick={() => adjust(unit === 'kg' ? .1 : 1)}><Icon name="plus" size={15}/></button>
+            <button type="button" className="quiet" aria-label={t.increaseQuantity} disabled={!quantityValid || n >= MAX_QUANTITY} onClick={() => adjust(unit === 'kg' ? .1 : 1)}><Icon name="plus" size={15}/></button>
           </div>
-          <div className="unit-toggle" role="group" aria-label="יחידת מידה">
-            <button type="button" aria-pressed={unit === 'each'} onClick={() => setUnit('each')}>יח׳</button>
-            <button type="button" aria-pressed={unit === 'kg'} onClick={() => setUnit('kg')}>ק״ג</button>
+          <div className="unit-toggle" role="group" aria-label={t.unit}>
+            <button type="button" aria-pressed={unit === 'each'} onClick={() => setUnit('each')}>{t.each}</button>
+            <button type="button" aria-pressed={unit === 'kg'} onClick={() => setUnit('kg')}>{t.kg}</button>
           </div>
         </div>
-        {!quantityValid && quantity && <p className="edit-error" id="edit-quantity-error">{unit === 'kg' ? 'יש להזין משקל בין 0.001 ל־999.' : 'יש להזין מספר שלם בין 1 ל־999.'}</p>}
+        {!quantityValid && quantity && <p className="edit-error" id="edit-quantity-error">{unit === 'kg' ? t.badWeight : t.badQuantity}</p>}
       </div>
       <div className="note-field">
-        <label htmlFor="edit-note">הערה</label>
-        <input id="edit-note" maxLength={MAX_NOTE} placeholder="למשל: רק אם יש במבצע" dir={note ? 'auto' : 'rtl'} value={note} onChange={event => setNote(event.target.value)}/>
+        <label htmlFor="edit-note">{t.note}</label>
+        <input id="edit-note" maxLength={MAX_NOTE} placeholder={t.notePlaceholder} dir={note ? 'auto' : direction} value={note} onChange={event => setNote(event.target.value)}/>
       </div>
     </div>
     <div className="edit-actions">
-      <button className="primary" type="submit" disabled={!valid}>שמירה</button>
-      <button className="quiet" type="button" onClick={onCancel}>ביטול</button>
-      {scope === 'active' && <button className="quiet remove-item" type="button" onClick={onRemove}>הסרה מהרשימה</button>}
-      <button className="quiet delete" type="button" onClick={onDelete}>מחיקה</button>
+      <button className="primary" type="submit" disabled={!valid}>{t.save}</button>
+      <button className="quiet" type="button" onClick={onCancel}>{t.cancel}</button>
+      {scope === 'active' && <button className="quiet remove-item" type="button" onClick={onRemove}>{t.remove}</button>}
+      <button className="quiet delete" type="button" onClick={onDelete}>{t.delete}</button>
     </div>
   </form>;
 }
@@ -81,9 +84,10 @@ function ItemRow({ scope, onLongPress, children }: { scope: Scope; onLongPress: 
   return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures}>{children}</div>;
 }
 
-export default function App({ list, dispatch, storageProblem, device, message, account }: {
-  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; device?: string; message?: ReactNode; account?: ReactNode;
+export default function App({ list, dispatch, storageProblem, device, message, account, preserveDemo }: {
+  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; device?: string; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
 }) {
+  const { messages: t, direction } = useLocale();
   const [query, setQuery] = useState('');
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
@@ -93,7 +97,7 @@ export default function App({ list, dispatch, storageProblem, device, message, a
   const [highlight, setHighlight] = useState('');
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const input = useRef<HTMLInputElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -173,11 +177,11 @@ export default function App({ list, dispatch, storageProblem, device, message, a
       row?.focus({ preventScroll: true });
       row?.scrollIntoView({ block: 'nearest' });
       setHighlight(name);
-      setAnnouncement(`${name} כבר ברשימה`);
+      setAnnouncement(() => (messages: Messages) => messages.alreadyAdded(name));
       return;
     }
     dispatch({ kind: 'add', name });
-    setAnnouncement(choice.type === 'history' ? `${name} חזר לרשימה` : `${name} נוסף לרשימה`);
+    setAnnouncement(() => (messages: Messages) => choice.type === 'history' ? messages.itemRestored(name) : messages.itemAdded(name));
     if (fromHistory) {
       listHeading.current?.focus({ preventScroll: true });
       listHeading.current?.scrollIntoView({ block: 'nearest' });
@@ -220,6 +224,7 @@ export default function App({ list, dispatch, storageProblem, device, message, a
   }
 
   function openEditor(item: VisibleItem, scope: Scope) {
+    preserveDemo?.();
     focusNewEditor.current = true;
     setEditing({ name: item.name, generation: item.generation, scope });
   }
@@ -232,7 +237,7 @@ export default function App({ list, dispatch, storageProblem, device, message, a
     }
     dispatch({ kind: 'edit', name: from.name, scope, details: updated, expected: from.generation });
     closeEditor(updated.name);
-    setAnnouncement(`השינויים בפריט ${updated.name} נשמרו`);
+    setAnnouncement(() => (messages: Messages) => messages.itemSaved(updated.name));
   }
 
   function editForm(item: VisibleItem, scope: Scope) {
@@ -244,7 +249,7 @@ export default function App({ list, dispatch, storageProblem, device, message, a
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
     const open = isEditing(item, scope);
-    return <button className="item-edit quiet" type="button" data-row-control aria-label={`עריכת ${item.name}`} aria-expanded={open}
+    return <button className="item-edit quiet" type="button" data-row-control aria-label={t.editItem(item.name)} aria-expanded={open}
       onClick={() => { if (open) closeEditor(); else openEditor(item, scope); }}><Icon name={open ? 'close' : 'edit'} size={18}/></button>;
   }
 
@@ -254,32 +259,29 @@ export default function App({ list, dispatch, storageProblem, device, message, a
     if (bought) {
       dispatch({ kind: 'buy', name: item.name, expected: item.generation });
       setUndo(null);
-      setAnnouncement(`${item.name} הועבר לקניות קודמות`);
+      setAnnouncement(() => (messages: Messages) => messages.itemBought(item.name));
       return;
     }
     const position = list.active.findIndex(row => row.name === item.name);
     const removal = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
     dispatch({ kind: 'remove', name: item.name, id: removal, expected: item.generation });
-    setAnnouncement(`${item.name}: הוסר מהרשימה`);
+    setAnnouncement(() => (messages: Messages) => messages.itemRemoved(item.name));
     setUndo({ kind: 'undo', name: item.name, removal, position, item });
   }
 
   return <main className="shell">
-    <header className="topbar">
-      <Brand/>
-      <div className="device"><span className="dot"/>{device ?? 'אב־טיפוס מקומי'}</div>
-    </header>
+    <TopBar device={device ?? t.localDevice}/>
 
     <section className="hero" aria-labelledby="title">
       <div className="hero-copy">
-        <div className="hero-kicker"><span/> {device ? 'הרשימה שלנו' : 'הרשימה שלי'}</div>
-        <h1 id="title">רשימת הקניות</h1>
-        <p>{list.active.length === 0 ? 'אין פריטים לקנייה' : list.active.length === 1 ? 'פריט אחד לקנייה' : <><bdi dir="ltr">{list.active.length}</bdi> פריטים לקנייה</>}</p>
+        <div className="hero-kicker"><span/> {device ? t.ourList : t.myList}</div>
+        <h1 id="title">{t.shoppingList}</h1>
+        <p>{list.active.length === 0 ? t.noItems : list.active.length === 1 ? t.oneItem : t.itemsToBuy(<bdi dir="ltr">{list.active.length}</bdi>)}</p>
       </div>
       <GroceryArt/>
     </section>
 
-    {storageProblem && <p className="storage-warning" role="status">לא הצלחנו לשמור במכשיר. שינויים בדף הזה עלולים להיעלם בסגירה.</p>}
+    {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}
     {message}
     <div className="workspace">
       <section className="shopping" aria-labelledby="active-title">
@@ -287,37 +289,37 @@ export default function App({ list, dispatch, storageProblem, device, message, a
           <form className="composer" onSubmit={submit} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) { setShowChoices(false); setChoiceIndex(-1); }
           }}>
-            <label className="sr-only" htmlFor="item-entry">שם פריט</label>
+            <label className="sr-only" htmlFor="item-entry">{t.entryName}</label>
             <input id="item-entry" ref={input} className="add-input" role="combobox" aria-autocomplete="list"
               aria-expanded={dropdown} aria-controls={dropdown ? 'item-matches' : undefined}
               aria-activedescendant={dropdown && choiceIndex >= 0 ? `choice-${choiceIndex}` : undefined}
-              type="text" dir={query ? 'auto' : 'rtl'} autoComplete="off" enterKeyHint="go" maxLength={MAX_NAME}
-              placeholder="מה צריך לקנות?" value={query} onFocus={() => setShowChoices(true)} onKeyDown={inputKeys}
+              type="text" dir={query ? 'auto' : direction} autoComplete="off" enterKeyHint="go" maxLength={MAX_NAME}
+              placeholder={t.entryPlaceholder} value={query} onFocus={() => setShowChoices(true)} onKeyDown={inputKeys}
               onChange={event => { setQuery(event.target.value); setShowChoices(true); setChoiceIndex(-1); }}/>
-            <button className="primary add-button" type="submit" aria-label={activeMatch ? 'מעבר לפריט הקיים' : historyMatch ? 'החזרה לרשימה' : 'הוספת פריט'}>
+            <button className="primary add-button" type="submit" aria-label={activeMatch ? t.jumpToItem : historyMatch ? t.restoreToList : t.addItem}>
               <Icon name={activeMatch ? 'arrow' : historyMatch ? 'history' : 'plus'} size={20}/>
-              <span>{activeMatch ? 'מעבר' : historyMatch ? 'החזרה' : 'הוספה'}</span>
+              <span>{activeMatch ? t.jump : historyMatch ? t.restore : t.add}</span>
             </button>
-            {dropdown && <ul id="item-matches" className="choices" role="listbox" aria-label="הצעות לפריטים">
+            {dropdown && <ul id="item-matches" className="choices" role="listbox" aria-label={t.suggestions}>
               {choices.map((choice, index) => <li key={`${choice.type}:${choice.name}`} id={`choice-${index}`} role="option"
                 aria-selected={index === choiceIndex} onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)}>
                 <span className="choice-icon"><Icon name={choice.type === 'active' ? 'arrow' : choice.type === 'history' ? 'history' : 'plus'} size={18}/></span>
-                <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? <>כבר ברשימה · כמות <bdi dir="ltr">{choice.quantity}</bdi></> : choice.type === 'history' ? 'נקנה בעבר · החזרה לרשימה' : 'הוספת פריט חדש'}</small></span>
+                <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? t.activeSuggestion(<bdi dir="ltr">{choice.quantity}</bdi>) : choice.type === 'history' ? t.pastSuggestion : t.newSuggestion}</small></span>
               </li>)}
             </ul>}
           </form>
         </div>
 
-        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>לקנייה</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
-        {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>הרשימה ריקה</strong><span>אפשר להוסיף פריט חדש למעלה או להחזיר פריט מקנייה קודמת.</span></div> :
-          <ul className="active-list" aria-label="פריטים לקנייה">
+        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
+        {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
+          <ul className="active-list" aria-label={t.activeItems}>
             {list.active.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
-              tabIndex={-1} className={`item ${highlight === item.name ? 'highlight' : ''}`} aria-label={`${item.name}, כמות ${item.quantity}${unitOf(item) === 'kg' ? ' ק״ג' : ''}`}>
+              tabIndex={-1} className={`item ${highlight === item.name ? 'highlight' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow scope="active" onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
-                <button className="check-button" type="button" aria-label={`סימון ${item.name} כנקנה`} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
+                <button className="check-button" type="button" aria-label={t.markBought(item.name)} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
                 <div className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</div>
-                {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={`כמות ${item.quantity} ק״ג`}><bdi dir="ltr">{item.quantity}</bdi> ק״ג</span> :
-                  <bdi className="quantity" aria-label={`כמות ${item.quantity}`}>×{item.quantity}</bdi>}
+                {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
+                  <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
                 {rowEditButton(item, 'active')}
               </ItemRow>
               {isEditing(item, 'active') && editForm(item, 'active')}
@@ -326,14 +328,14 @@ export default function App({ list, dispatch, storageProblem, device, message, a
       </section>
 
       <section className="history" aria-labelledby="history-title">
-        <div className="section-title history-title"><div className="history-icon"><Icon name="history" size={20}/></div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>נקנו בעבר</h2><span className="counter" dir="ltr">{reusable.length}</span></div>
-        <p className="history-hint">אפשר להחזיר לרשימה בלחיצה.</p>
-        {reusable.length === 0 ? <p className="history-empty">אין כרגע פריטים להחזרה.</p> : <ul className="history-list" aria-label="פריטים שאפשר להחזיר">
+        <div className="section-title history-title"><div className="history-icon"><Icon name="history" size={20}/></div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>{t.pastPurchases}</h2><span className="counter" dir="ltr">{reusable.length}</span></div>
+        <p className="history-hint">{t.historyHint}</p>
+        {reusable.length === 0 ? <p className="history-empty">{t.noHistory}</p> : <ul className="history-list" aria-label={t.restorableItems}>
           {(historyExpanded ? reusable : reusable.slice(0, 3)).map(record => {
             const item: VisibleItem = { ...restoreItem(record.name, record), generation: record.generation };
             return <li key={record.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
               <ItemRow scope="history" onLongPress={() => { if (!isEditing(item, 'history')) openEditor(item, 'history'); }}>
-                <button className="reuse quiet" type="button" aria-label={`החזרת ${item.name} לרשימה`} onClick={() => choose({ type: 'history', name: item.name }, true)}>
+                <button className="reuse quiet" type="button" aria-label={t.restoreItem(item.name)} onClick={() => choose({ type: 'history', name: item.name }, true)}>
                   <bdi dir="auto">{item.name}</bdi><Icon name="plus" size={18}/>
                 </button>
                 {rowEditButton(item, 'history')}
@@ -348,51 +350,51 @@ export default function App({ list, dispatch, storageProblem, device, message, a
             if (editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
             historyHeading.current?.focus({ preventScroll: true });
           }
-        }}>{historyExpanded ? 'הצגת פחות פריטים' : `הצגת כל ${reusable.length} הפריטים`} <Icon name="chevron" size={15}/></button>}
+        }}>{historyExpanded ? t.showFewer : t.showAll(reusable.length)} <Icon name="chevron" size={15}/></button>}
       </section>
     </div>
 
     <dialog className="decision-dialog" ref={dialogElement} aria-labelledby="decision-title" aria-describedby="decision-text" onCancel={event => { event.preventDefault(); closeDialog(); }}>
       {dialog?.kind === 'near' && <>
-        <h2 id="decision-title">פריט דומה</h2>
-        <p id="decision-text">{dialog.inHistory ? 'נקנה בעבר פריט בשם' : 'כבר יש ברשימה פריט בשם'} <bdi>{dialog.existing}</bdi>. להוסיף את <bdi>{dialog.choice.name}</bdi> כפריט נפרד?</p>
+        <h2 id="decision-title">{t.similarItem}</h2>
+        <p id="decision-text">{t.similarPrompt(dialog.inHistory, <bdi>{dialog.existing}</bdi>, <bdi>{dialog.choice.name}</bdi>)}</p>
         <div className="decision-actions">
           <button className="primary initial-dialog-action" type="button" onClick={() => {
             closeDialog(); choose({ type: dialog.inHistory ? 'history' : 'active', name: dialog.existing }, dialog.inHistory, true);
-          }}>{dialog.inHistory ? 'החזרת הפריט הקיים' : 'מעבר לפריט הקיים'}</button>
-          <button className="quiet" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true); }}>הוספת פריט נפרד</button>
-          <button className="quiet" type="button" onClick={closeDialog}>ביטול</button>
+          }}>{dialog.inHistory ? t.restoreExisting : t.jumpToItem}</button>
+          <button className="quiet" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true); }}>{t.addSeparate}</button>
+          <button className="quiet" type="button" onClick={closeDialog}>{t.cancel}</button>
         </div>
       </>}
       {dialog?.kind === 'rename' && <>
-        <h2 id="decision-title">שם דומה</h2>
-        <p id="decision-text">יש כבר פריט בשם <bdi>{dialog.existing}</bdi>. לשמור את השם <bdi>{dialog.updated.name}</bdi> בכל זאת?</p>
+        <h2 id="decision-title">{t.similarName}</h2>
+        <p id="decision-text">{t.renamePrompt(<bdi>{dialog.existing}</bdi>, <bdi>{dialog.updated.name}</bdi>)}</p>
         <div className="decision-actions">
-          <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>חזרה לעריכה</button>
-          <button className="primary" type="button" onClick={() => { closeDialog(); saveEdit(dialog.from, dialog.updated, dialog.scope, true); }}>שמירה בשם נפרד</button>
+          <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.backToEditing}</button>
+          <button className="primary" type="button" onClick={() => { closeDialog(); saveEdit(dialog.from, dialog.updated, dialog.scope, true); }}>{t.saveSeparate}</button>
         </div>
       </>}
       {dialog?.kind === 'delete' && <>
-        <h2 id="decision-title">מחיקה לצמיתות?</h2>
-        <p id="decision-text">הפריט <bdi>{dialog.item.name}</bdi> וכל הקניות הקודמות שלו יימחקו. אי אפשר לבטל.</p>
+        <h2 id="decision-title">{t.confirmDelete}</h2>
+        <p id="decision-text">{t.deletePrompt(<bdi>{dialog.item.name}</bdi>)}</p>
         <div className="decision-actions">
-          <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>ביטול</button>
+          <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.cancel}</button>
           <button className="primary danger" type="button" onClick={() => {
             dispatch({ kind: 'delete', name: dialog.item.name, scope: dialog.scope, expected: dialog.item.generation });
             closeDialog(); setEditing(null); setUndo(null);
             (dialog.scope === 'history' ? historyHeading : listHeading).current?.focus();
-            setAnnouncement(`${dialog.item.name} נמחק לצמיתות`);
-          }}>מחיקה לצמיתות</button>
+            setAnnouncement(() => (messages: Messages) => messages.itemDeleted(dialog.item.name));
+          }}>{t.permanentDelete}</button>
         </div>
       </>}
     </dialog>
-    {account ?? <footer><Icon name="local" size={17}/> הנתונים נשמרים בדפדפן הזה בלבד.</footer>}
-    <p className="sr-only" role="status">{announcement}</p>
-    {undo && <div className="toast"><span><bdi>{undo.name}</bdi>: הוסר מהרשימה</span><button type="button" onClick={() => {
-      if (list.active.some(item => item.name === undo.name)) setAnnouncement('הפריט כבר נמצא ברשימה');
-      else { dispatch(undo); setAnnouncement('הפעולה בוטלה'); }
+    {account ?? <footer><Icon name="local" size={17}/> {t.localFooter}</footer>}
+    <p className="sr-only" role="status">{announcement?.(t)}</p>
+    {undo && <div className="toast"><span>{t.removedToast(<bdi>{undo.name}</bdi>)}</span><button type="button" onClick={() => {
+      if (list.active.some(item => item.name === undo.name)) setAnnouncement(() => (messages: Messages) => messages.alreadyOnList);
+      else { dispatch(undo); setAnnouncement(() => (messages: Messages) => messages.undone); }
       setUndo(null);
       listHeading.current?.focus({ preventScroll: true });
-    }}>ביטול</button></div>}
+    }}>{t.undo}</button></div>}
   </main>;
 }

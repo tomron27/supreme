@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
-import { Brand } from '../Brand';
+import { TopBar } from '../TopBar';
+import { LocaleProvider, useLocale } from '../i18n/locale';
 import { clearCloudCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
@@ -10,6 +11,7 @@ import { client, cloudMode, finishEmailLink } from './supabase';
 function Local() { return <App {...useLocalList()}/>; }
 
 function Diagnostics() {
+  const { messages: t } = useLocale();
   const [cleared, setCleared] = useState(false);
   function download() {
     const objectUrl = URL.createObjectURL(new Blob([exportDiagnostics()], { type: 'application/json' }));
@@ -18,34 +20,35 @@ function Diagnostics() {
     setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
   return <details className="diagnostics">
-    <summary>יומן תקלות</summary>
-    <p>היומן כולל פעולות ומצבי חיבור, בלי רשימת הקניות או כתובות מייל.</p>
+    <summary>{t.diagnostics}</summary>
+    <p>{t.diagnosticsHint}</p>
     <div className="signin-options">
-      <button className="quiet" type="button" onClick={download}>הורדת יומן</button>
-      <button className="quiet" type="button" onClick={() => { clearDiagnostics(); setCleared(true); }}>ניקוי מהמכשיר</button>
+      <button className="quiet" type="button" onClick={download}>{t.downloadLog}</button>
+      <button className="quiet" type="button" onClick={() => { clearDiagnostics(); setCleared(true); }}>{t.clearLog}</button>
     </div>
-    {cleared && <p role="status">היומן נוקה מהמכשיר.</p>}
+    {cleared && <p role="status">{t.logCleared}</p>}
   </details>;
 }
 
 function Gate({ title, children }: { title: string; children?: ReactNode }) {
+  const { messages: t } = useLocale();
   return <main className="shell">
-    <header className="topbar"><Brand/><div className="device"><span className="dot"/>רשימה משותפת</div></header>
+    <TopBar device={t.shared}/>
     <section className="signin" aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
   </main>;
 }
 
 function Login({ linkFailed }: { linkFailed: boolean }) {
+  const { messages: t } = useLocale();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [errorText, setErrorText] = useState(linkFailed
-    ? 'קישור הכניסה כבר לא תקף או נפתח בדפדפן אחר. אפשר לבקש קישור חדש.' : '');
+  const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(linkFailed ? 'invalidLink' : null);
   const [sent, setSent] = useState(false);
 
   async function sendLink(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    setErrorText(''); setBusy(true);
+    setError(null); setBusy(true);
     try {
       diag('auth.link_request', { outcome: 'started' });
       const address = email.trim();
@@ -53,30 +56,30 @@ function Login({ linkFailed }: { linkFailed: boolean }) {
         shouldCreateUser: false, emailRedirectTo: new URL('./', window.location.href).toString(),
       } });
       diag('auth.link_request', { outcome: error ? 'failed' : 'ok', errorCode: error ? diagnosticCode(error) : undefined });
-      if (error?.status === 429) { setErrorText('אי אפשר לשלוח קישור נוסף כרגע. אפשר לנסות שוב מאוחר יותר.'); return; }
+      if (error?.status === 429) { setError('rateLimited'); return; }
       // Don't disclose whether a submitted address has an account.
       if (error && (error.status === 0 || (error.status ?? 0) >= 500)) throw error;
       setEmail(address); setSent(true);
-    } catch (error) { diag('auth.link_request', { outcome: 'failed', errorCode: diagnosticCode(error) }); setErrorText('לא הצלחנו לשלוח קישור עכשיו. כדאי לבדוק את החיבור ולנסות שוב.'); }
+    } catch (error) { diag('auth.link_request', { outcome: 'failed', errorCode: diagnosticCode(error) }); setError('linkSendFailed'); }
     finally { setBusy(false); }
   }
 
-  return <Gate title="כניסה לרשימת הקניות">
+  return <Gate title={t.signInTitle}>
     {!sent ? <>
-      <p>נשלח קישור כניסה חד-פעמי לכתובת המייל שהוגדרה לרשימה. לא צריך סיסמה.</p>
+      <p>{t.signInHint}</p>
       <form onSubmit={sendLink}>
-        <label htmlFor="auth-email">כתובת מייל</label>
+        <label htmlFor="auth-email">{t.email}</label>
         <input id="auth-email" type="email" maxLength={254} autoComplete="email" autoCapitalize="none" spellCheck={false} dir="ltr" required value={email} onChange={event => setEmail(event.target.value)}/>
-        <button className="primary" disabled={busy} type="submit">שליחת קישור כניסה</button>
+        <button className="primary" disabled={busy} type="submit">{t.sendLink}</button>
       </form>
     </> : <>
-      <p role="status">אם הכתובת <bdi>{email}</bdi> מורשית, יגיע אליה קישור כניסה. פתחו אותו באותו מכשיר ובאותו דפדפן.</p>
+      <p role="status">{t.linkSent(<bdi>{email}</bdi>)}</p>
       <div className="signin-options">
-        <button className="quiet" disabled={busy} type="button" onClick={sendLink}>שליחת קישור מחדש</button>
-        <button className="quiet" disabled={busy} type="button" onClick={() => { setErrorText(''); setSent(false); }}>שינוי כתובת מייל</button>
+        <button className="quiet" disabled={busy} type="button" onClick={sendLink}>{t.resendLink}</button>
+        <button className="quiet" disabled={busy} type="button" onClick={() => { setError(null); setSent(false); }}>{t.changeEmail}</button>
       </div>
     </>}
-    {errorText && <p className="signin-error" role="alert">{errorText}</p>}
+    {error && <p className="signin-error" role="alert">{t[error]}</p>}
   </Gate>;
 }
 
@@ -85,9 +88,10 @@ function offlineOwner() {
   if (navigator.onLine) return null;
   try { return localStorage.getItem(offlineOwnerKey); } catch { return null; }
 }
-const label = { loading: 'מתחבר לרשימה', synced: 'רשימה משותפת', syncing: 'מסנכרן שינויים', offline: 'ללא חיבור', error: 'ממתין לסנכרון', denied: 'אין גישה לרשימה' };
 
 function SharedList({ userId }: { userId: string }) {
+  const { messages: t } = useLocale();
+  const labels = { loading: t.connecting, synced: t.shared, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
   const data = useCloudList(userId);
   const [exitError, setExitError] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -107,29 +111,30 @@ function SharedList({ userId }: { userId: string }) {
     finally { setSigningOut(false); }
   }
   const account = <footer className="account">
-    {data.ready && <span>רשימה משותפת</span>}
-    <button type="button" className="quiet" disabled={!canSignOut} onClick={signOut}>יציאה</button>
-    {data.pending > 0 && <span>אפשר לצאת אחרי שהשינויים יסתנכרנו.</span>}
-    {exitError && <span role="alert">לא הצלחנו לצאת. אפשר לנסות שוב.</span>}
+    {data.ready && <span>{t.shared}</span>}
+    <button type="button" className="quiet" disabled={!canSignOut} onClick={signOut}>{t.signOut}</button>
+    {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
+    {exitError && <span role="alert">{t.signOutFailed}</span>}
   </footer>;
-  if (!data.ready) return <Gate title={label[data.status]}>
-    <p role="status">{data.status === 'denied' ? 'חשבון זה לא מורשה לרשימה. אפשר לצאת ולהיכנס עם כתובת שאושרה.' :
-      data.status === 'offline' ? 'בכניסה הראשונה צריך חיבור לאינטרנט.' :
-      data.status === 'error' ? 'לא הצלחנו לטעון את הרשימה. ננסה שוב כשהחיבור יחזור.' : 'טוען את רשימת הקניות…'}</p>
+  if (!data.ready) return <Gate title={labels[data.status]}>
+    <p role="status">{data.status === 'denied' ? t.notAuthorized :
+      data.status === 'offline' ? t.firstSignInOffline :
+      data.status === 'error' ? t.loadFailed : t.loadingList}</p>
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} device={label[data.status]} account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} device={labels[data.status]} account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
-      ? 'אין כרגע סנכרון או שמירה במכשיר. כדאי להשאיר את הדף פתוח.'
-      : 'אפשר להמשיך לקנות. השינויים יסתנכרנו כשהחיבור יחזור.'}</p> : null}
+      ? t.noSyncOrStorage
+      : t.offlineContinue}</p> : null}
     {data.notice && <div className="sync-notice"><p>{data.notice === 'conflict'
-      ? 'פריט השתנה במכשיר אחר. שינוי אחד לא הוחל; הרשימה מעודכנת.'
-      : 'שינוי אחד לא התקבל. אפשר לבדוק את הפריט ולנסות שוב.'}</p><button className="quiet" type="button" onClick={data.dismissNotice}>סגירה</button></div>}
+      ? t.conflict
+      : t.rejected}</p><button className="quiet" type="button" onClick={data.dismissNotice}>{t.close}</button></div>}
   </div> : undefined}/>;
 }
 
 function CloudRoot() {
+  const { messages: t } = useLocale();
   const initial = offlineOwner();
   const [userId, setUserId] = useState<string | null>(initial);
   const [ready, setReady] = useState(Boolean(initial));
@@ -164,12 +169,17 @@ function CloudRoot() {
       window.removeEventListener('unhandledrejection', noteError);
     };
   }, []);
-  if (!ready || !linkReady) return <Gate title="מתחבר לרשימה"><p role="status">רק רגע…</p></Gate>;
+  if (!ready || !linkReady) return <Gate title={t.connecting}><p role="status">{t.wait}</p></Gate>;
   return userId ? <SharedList key={userId} userId={userId}/> : <Login linkFailed={linkFailed}/>;
 }
 
-export default function Root() {
+function AppMode() {
+  const { messages: t } = useLocale();
   if (!cloudMode) return <Local/>;
-  if (!client) return <Gate title="הרשימה עדיין לא מחוברת"><p>חסרות הגדרות חיבור לשרת.</p></Gate>;
+  if (!client) return <Gate title={t.notConnected}><p>{t.missingConfig}</p></Gate>;
   return <CloudRoot/>;
+}
+
+export default function Root() {
+  return <LocaleProvider><AppMode/></LocaleProvider>;
 }

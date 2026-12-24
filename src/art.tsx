@@ -14,7 +14,7 @@ const symbols = {
 } satisfies Record<string, ReactNode>;
 
 export function Icon({ name, size = 22 }: { name: keyof typeof symbols; size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  return <svg className={name === 'arrow' ? 'forward-icon' : undefined} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{symbols[name]}</svg>;
 }
 

@@ -1,11 +1,12 @@
 import { nameKey } from './model';
 
-const finals: Record<string, string> = { ך: 'כ', ם: 'מ', ן: 'נ', ף: 'פ', ץ: 'צ' };
+// Hebrew final letters map to their medial forms (Unicode code points).
+const finals: Record<string, string> = { '\u05DA': '\u05DB', '\u05DD': '\u05DE', '\u05DF': '\u05E0', '\u05E3': '\u05E4', '\u05E5': '\u05E6' };
 const letters = (name: string) => nameKey(name).normalize('NFD').replace(/\p{M}/gu, '')
-  .replace(/[ךםןףץ]/g, letter => finals[letter]);
-const hebrewWord = /^[א-ת]+$/;
+  .replace(/[\u05DA\u05DD\u05DF\u05E3\u05E5]/g, letter => finals[letter]);
+const hebrewWord = /^[\u05D0-\u05EA]+$/;
 function stem(word: string) {
-  for (const tail of ['ימ', 'ות', 'ה', 'ת']) {
+  for (const tail of ['\u05D9\u05DE', '\u05D5\u05EA', '\u05D4', '\u05EA']) {
     if (word.endsWith(tail) && word.length - tail.length >= 3) return word.slice(0, -tail.length);
   }
   return word;

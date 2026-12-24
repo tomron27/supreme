@@ -220,3 +220,87 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   await expect(pastItem).toHaveCSS('direction', 'ltr');
   await hasNoOverflow(page);
 });
+
+test('English is left-to-right, survives an offline reload and preserves mixed-language list data', async ({ page, context, request }) => {
+  const html = page.locator('html');
+  const x = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
+  await page.goto('/');
+  await expect(html).toHaveAttribute('lang', 'he');
+  await expect(html).toHaveAttribute('dir', 'rtl');
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  const manifest = await (await request.get('/manifest.webmanifest')).json();
+  expect(manifest).toMatchObject({ lang: 'he', dir: 'rtl', name: 'Supreme' });
+
+  await page.getByRole('button', { name: 'Switch to English' }).click();
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect(html).toHaveAttribute('dir', 'ltr');
+  await expect(page).toHaveTitle('Supreme · My shopping list');
+  await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'מעבר לעברית' })).toHaveAttribute('lang', 'he');
+  expect(await x('.brand-icon')).toBeLessThan(await x('.brand-wordmark'));
+  expect(await x('.check-button')).toBeLessThan(await x('.item-edit'));
+  const desktop = page.viewportSize()!.width >= 760;
+  if (desktop) expect(await x('.shopping')).toBeLessThan(await x('.history'));
+  await hasNoOverflow(page);
+
+  const itemEntry = page.getByRole('combobox', { name: 'Item name' });
+  await expect(itemEntry).toHaveCSS('direction', 'ltr');
+  await itemEntry.fill('Milk');
+  await expect(page.getByRole('option', { name: /Milk Already on the list · Quantity 2/ })).toBeVisible();
+  await expect(page.locator('.add-button .forward-icon')).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)');
+  await itemEntry.press('Enter');
+  await expect(row(page, 'Milk, Quantity 2')).toBeFocused();
+  await itemEntry.fill('חלב שקדים');
+  await expect(itemEntry).toHaveCSS('direction', 'rtl');
+  await itemEntry.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('חלב שקדים was added to the list');
+  await page.getByRole('button', { name: 'Edit חלב שקדים' }).click();
+  await page.getByRole('group', { name: 'Unit of measure' }).getByRole('button', { name: 'kg' }).click();
+  await page.getByLabel('Quantity', { exact: true }).fill('1.25');
+  await page.getByLabel('Note', { exact: true }).fill('רק אם יש במבצע');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const mixedRow = row(page, 'חלב שקדים, Quantity 1.25 kg');
+  await expect(mixedRow.locator('.item-note')).toHaveCSS('direction', 'rtl');
+  await expect(mixedRow.locator('.quantity')).toHaveText('1.25 kg');
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(html).toHaveAttribute('dir', 'ltr');
+  await expect(mixedRow).toContainText('רק אם יש במבצע');
+  await page.getByRole('button', { name: 'מעבר לעברית' }).click();
+  await expect(html).toHaveAttribute('dir', 'rtl');
+  await expect(row(page, 'חלב שקדים, כמות 1.25 ק״ג')).toContainText('רק אם יש במבצע');
+  await expect(row(page, 'Milk, כמות 2')).toBeVisible();
+  await page.reload();
+  await expect(html).toHaveAttribute('lang', 'he');
+});
+
+test('English editor, duplicate dialog, history and undo stay usable at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 830 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Switch to English' }).click();
+  await page.getByRole('button', { name: 'Restore Bananas to the list' }).click();
+  await expect(row(page, 'Bananas, Quantity 5')).toContainText('Not too ripe');
+  const editBananas = page.getByRole('button', { name: 'Edit Bananas' });
+  await editBananas.click();
+  await page.getByRole('form', { name: 'Edit Bananas' }).getByLabel('Item name', { exact: true }).fill('Milk');
+  await expect(page.getByText('An item already has this name.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await hasNoOverflow(page);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Mark Bananas as bought' }).click();
+  await expect(page.getByRole('button', { name: 'Restore Bananas to the list' })).toBeVisible();
+  await editBananas.click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete permanently?' });
+  await expect(dialog).toContainText('Bananas and its purchase history will be deleted.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Restore Bananas to the list' }).click();
+  await editBananas.click();
+  await page.getByRole('button', { name: 'Remove from list' }).click();
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('Bananas was removed from the list');
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'Bananas, Quantity 5')).toBeVisible();
+  await hasNoOverflow(page);
+});

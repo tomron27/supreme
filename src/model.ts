@@ -50,20 +50,6 @@ export function updateItem(list: List, item: Item): List {
   };
 }
 
-const example: List = {
-  active: [
-    { name: 'עגבניות שרי', quantity: 1, note: 'סלסלה אחת' },
-    { name: 'חלב', quantity: 2, note: '3% שומן' },
-    { name: 'פסטה', quantity: 1, note: '' },
-    { name: 'לחם מחמצת', quantity: 1, note: '' },
-  ],
-  history: [
-    { name: 'בננות', purchases: [{ quantity: 5, note: 'לא בשלות מדי' }] },
-    { name: 'ביצים', purchases: [{ quantity: 1, note: 'תריסר' }] },
-    { name: 'שמן זית', purchases: [{ quantity: 1, note: '' }] },
-  ],
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object');
 function isPurchase(value: unknown): value is Purchase {
   if (!isRecord(value)) return false;
@@ -84,12 +70,12 @@ function isList(value: unknown): value is List {
     new Set(history.map(entry => entry.name)).size === history.length;
 }
 
-export function loadList(): { list: List; problem: boolean } {
+export function loadList(): { list: List | null; problem: boolean } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return { list: example, problem: false };
+    if (raw === null) return { list: null, problem: false };
     const value: unknown = JSON.parse(raw);
     if (isList(value)) return { list: value, problem: false };
   } catch { /* Don't overwrite an inaccessible or unreadable list. */ }
-  return { list: example, problem: true };
+  return { list: null, problem: true };
 }
