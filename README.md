@@ -1,34 +1,53 @@
-# Supreme
+<p align="center">
+  <img src="docs/images/supreme-banner.svg" width="100%" alt="Supreme: A better shared shopping list, with the Supreme grocery tag logo">
+</p>
 
-רשימת קניות בעברית, לטלפון ולמחשב. בניית הדמו מקומית ונפתחת עם פריטי דוגמה. גרסת ה־staging נפרדת: רשימה אחת משותפת, ללא פריטי דוגמה, עם כניסה וסנכרון ב־Supabase.
+Supreme gives a household one shopping list that remembers what it buys. Add something from the kitchen, check it off at the store, and bring it back next week with its last quantity and note intact. The shared version syncs across devices and keeps working when the supermarket has a weak signal. Switch between Hebrew and English in one tap, without changing what's on the list.
 
-## ניסיון מהיר, בלי התקנה
+[Try the local demo](#try-the-local-demo) · [Run from source](#run-from-source) · [Staging and troubleshooting](docs/staging.md)
 
-בחבילת המסירה יש `supreme-demo.html`. פותחים אותו ב-Chrome במחשב כמו כל קובץ HTML. החבילה מכילה את הקוד והגופנים, ולכן אפשר לנסות אותה בלי אינטרנט ובלי `npm`. אם קיבלת את הקובץ בשם `supreme-demo.html.txt`, שנה את השם ל-`supreme-demo.html` לפני הפתיחה. תצוגה מקדימה בתוך אפליקציית הודעות אינה דפדפן. הדמו המקומי אינו גרסה להתקנה, והיכולת לשמור בו תלויה באופן שבו הדפדפן מטפל בקובצי `file:`. כדי לבדוק בטלפון, עדיף להריץ את גרסת הרשת המקומית.
+## A look at the list
 
-## הרצה מהקוד
+<p align="center">
+  <img src="docs/images/list-desktop-en.webp" width="70%" align="top" alt="Supreme in English on desktop, with the shopping list on the left and past purchases on the right">
+  <img src="docs/images/list-mobile-he.webp" width="24%" align="top" alt="Supreme in Hebrew on a phone, with a right-to-left layout">
+</p>
 
-דרישות: Node.js 22.12 ומעלה בסדרת 22, או 24 ומעלה, ו-npm. מתקינים תלויות פעם אחת, ואז מריצים:
+- **To buy and past purchases.** Check an item off to move it to history. Restore it with its last quantity, unit and note, or edit it in either list. Removing an item doesn't record a purchase.
+- **Search without surprises.** An exact match jumps to the existing item rather than adding another copy. Different varieties and sizes can stay separate. Similar Hebrew names can prompt for a choice, but Supreme never merges them automatically.
+- **Two languages, one list.** Hebrew is the default and reads right to left; English reads left to right. The header switch remembers your choice on this browser. The untouched local demo has sample items in both languages; once you use a list, its item names and notes stay as entered.
+
+## Try the local demo
+
+Open `supreme-demo.html` in a desktop browser. If the file arrived as `supreme-demo.html.txt`, remove the `.txt` extension first. The HTML includes the code and fonts, so it needs neither internet access nor npm. Open it in a real browser rather than a messaging app's preview. The standalone demo isn't installable, and persistence depends on how the browser handles `file:` URLs. For a phone, use the local web build below.
+
+The demo runs on one browser with sample items. [Private staging](docs/staging.md) starts empty and adds email-link sign-in and device-to-device sync through Supabase. It does not import demo or existing hosted list data.
+
+## Run from source
+
+Use Node.js 22.12 or later in the 22 series, or Node.js 24 or later, and npm.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-פותחים את הכתובת שמופיעה בטרמינל (ברירת המחדל `http://localhost:5173`). כדי לבדוק גם בטלפון מאותה רשת Wi-Fi פרטית, מריצים `npm run dev -- --host 0.0.0.0` ופותחים באנדרואיד את כתובת ה-`Network` שהטרמינל מציג. הפקודה פותחת גישה לשרת הפיתוח מהתקנים אחרים ברשת, אז לא להשתמש בה ברשת ציבורית. בדיקה ב-LAN דרך HTTP מאפשרת לנסות את הממשק, אבל בדרך כלל לא מאפשרת התקנת PWA או טעינה מחדש ללא רשת.
+Open the URL Vite prints (usually `http://localhost:5173`). To try it on a phone connected to the same private Wi-Fi, use `npm run dev -- --host 0.0.0.0` and open the `Network` URL Vite prints. This exposes the development server to other devices on that network, so don't use it on a public network. Plain HTTP on your network generally doesn't support PWA installation or offline reloading.
 
-### גרסת ייצור מקומית
+### Production and offline builds
 
 ```sh
 npm run build
 npm run preview
 ```
 
-ה-`manifest` וה-`service worker` נכללים בבנייה. ב-`localhost` או בחיבור HTTPS ובדפדפן תומך, אפשר לנסות התקנה דרך תפריט הדפדפן. לאחר טעינה ראשונה והשלמת המטמון, גרסת הייצור יכולה להיפתח ללא רשת. בנייה זו מקומית בלבד ונפרדת מגרסת ה־staging המשותפת. התקנת PWA על מכשיר אנדרואיד פיזי לא נבדקה. כדי לבנות שוב את דמו ה-HTML, `npm run demo:html -- /path/to/supreme-demo.html`.
+The web build includes a manifest and service worker. On `localhost` or HTTPS in a supported browser, use the browser menu to try installing it. After an initial load and completed cache, the app can reopen offline. This is the local build; see the [staging runbook](docs/staging.md) for the separate Vercel/Supabase build. To generate the self-contained HTML, run `npm run demo:html -- /path/to/supreme-demo.html`.
 
-### שחזור היסטוריית Git
+Local data is tied to the browser and origin. Another browser, a different port, private browsing or clearing site data is not a backup. The local demo does not support concurrent editing in separate tabs.
 
-אם קיבלת `supreme-source.txt`, זו סדרת Git patches עם הקוד המלא, מהגרסה הראשונה ועד לזו, ולא קוד שמריצים כפקודה. מתיקייה ריקה:
+### Restore Git history from an export
+
+If you received `supreme.bundle`, clone it with `git clone -b main /absolute/path/to/supreme.bundle supreme`. This preserves the original commit IDs. If you received `supreme-source.txt`, it is a Git patch series, not a shell script:
 
 ```sh
 mkdir supreme && cd supreme
@@ -36,24 +55,11 @@ git init -b main
 git am /absolute/path/to/supreme-source.txt
 ```
 
-Git צריך שם ודוא״ל מקומיים של מי שמחיל את ה-patch, כמו בכל `git commit`. בחבילת ה-ZIP יש גם את קובצי המקור וגם `supreme.bundle` לשחזור ההיסטוריה עם מזהי ה-commit המקוריים: `git clone -b main /absolute/path/to/supreme.bundle supreme`. מצב ה־remote נקבע לפי סביבת העבודה. יש לדחוף רק למאגר פרטי ומאומת בחשבון הבעלים.
+Set a local Git name and email before applying patches. Configure remotes for your environment and push only to a verified private repository owned by the project owner.
 
-## מימין לשמאל והלוגו
+## Code and tests
 
-מבנה המסך בעברית ומימין לשמאל. שם המותג באנגלית. שמות והערות מקבלים כיוון לפי הטקסט, והמספרים, תגיות הכמות ובורר הכמות לא מתהפכים. הלוגו מבוסס על תגית מכולת עם סימן ביקורת; האייקון במסך, בדפדפן ובהתקנה משתמש באותה תגית. לעדכון האייקונים אחרי שינוי ב-`src/supreme-mark.svg`, מריצים `node scripts/brand-icons.mjs` עם Chromium של Playwright או עם `CHROME_BIN`.
-
-## מה לבדוק בניסיון הראשון
-
-1. להקליד `חלב`. התוצאה מציגה שהפריט כבר ברשימה בכמות 2. בחירה מעבירה לשורה הקיימת ולא משנה כמות. `חלב שיבולת שועל` ו-`חלב ללא לקטוז` נשארים פריטים נפרדים.
-2. לסמן פריט כנקנה. הוא עובר ל״נקנו בעבר״ בלי הודעה קופצת. הסרה דרך העריכה לא רושמת קנייה.
-3. להקליד `בננ` ולבחור `בננות`, או ללחוץ על הפלוס של `בננות` בהיסטוריה. הפריט חוזר עם הכמות וההערה האחרונות שנשמרו. אפשר לשנות את הפרטים בעיפרון העריכה.
-4. לרענן את הדף. הנתונים נשמרים ב-`localStorage` של הדפדפן באותה כתובת בלבד. דפדפן אחר, שינוי כתובת או פורט, ניקוי נתוני האתר או מצב פרטי אינם גיבוי. אין תמיכה בעריכה מקבילה משתי לשוניות.
-
-שם הפריט הוא המזהה: מורידים רווחים בקצוות ומאחדים ייצוגי Unicode שקולים. חיפוש יכול להתעלם מניקוד, רישיות והבדלי רווחים, אבל לא משתמש בהם כדי למזג פריטים. ההשלמה הזו מחפשת שמות קיימים, ולא מפרשת כמויות במשפט חופשי. פריט שמוחזר מההיסטוריה משתמש בכמות ובהערה האחרונות שנשמרו, גם אם ההערה האחרונה ריקה.
-
-## קוד ובדיקות
-
-React + TypeScript + Vite. `src/model.ts` כולל את חוקי הרשימה, הדוגמה והיסטוריית הקניות; `src/App.tsx` כולל את הממשק. `src/styles.css` הוא RTL ומבוסס על CSS רגיל, ו-`scripts/pwa.mjs` בונה מטמון לקובצי הייצור. הגופנים נארזים מקומית (Heebo, רישיון OFL ב-`public/heebo-OFL.txt`). הדמו אינו פונה לשרת צד שלישי. הגרסה המשותפת מתחברת לפרויקט Supabase שהוגדר עבורה.
+React, TypeScript and Vite. `src/model.ts` and `src/data/` implement the list and sync rules. `src/App.tsx` contains the UI; `src/i18n/` contains the translations and localized demo data. CSS logical properties mirror the layout while the wordmark, numeric controls and mixed-language text keep their own direction. Heebo is bundled locally under the [OFL license](public/heebo-OFL.txt), and `scripts/pwa.mjs` caches build assets.
 
 ```sh
 npx playwright install chromium
@@ -61,13 +67,14 @@ npm test
 npm run test:db
 ```
 
-אם Chrome כבר מותקן, אפשר להריץ למשל `CHROME_BIN=/usr/bin/google-chrome npm test`. הבדיקות בונות את גרסת הייצור ופותחות אותה ב-Chromium עם הדמיית Pixel 7 ובתצורת מחשב. הן בודקות כפילויות ווריאציות, מגע ומקלדת, עריכה וביטול, היסטוריה, שמירה ורענון, מידה צרה של 320 פיקסלים, manifest וטעינה ללא רשת. לצילומי מסך מחדש: `node scripts/capture.mjs` בזמן ש-`npm run preview` רץ, עם `CHROME_BIN` לפי הצורך. הדפדפן המדומה אינו בודק את מקלדת Android, התקנה ממסך הבית או עבודה בקופה עם מכשיר אמיתי.
+Playwright runs the local and mocked staging production builds in desktop Chrome and Android emulation. It covers both languages, a 320px layout, keyboard and touch, edits and history, the manifest, offline reload, and shared-list flows. The Postgres tests run against local PGlite. Browser emulation doesn't verify the physical Android keyboard, home-screen installation or checkout in a real store.
 
-## אחרי שבודקים את האב־טיפוס
+Set `CHROME_BIN` to use an installed Chrome. To take screenshots, run `node scripts/capture.mjs` with `npm run preview` already running, and set `PREVIEW_LANG=en` for English. After editing `src/supreme-mark.svg`, regenerate app icons with `node scripts/brand-icons.mjs` using Playwright Chromium or `CHROME_BIN`.
 
-הגרסה המשותפת מבוססת על Supabase, עם פריסה נפרדת ב־Vercel. [הוראות פריסה ואימות](docs/staging.md). עדיין אין מימוש לסעיפים הבאים:
-- **גישה לעוזרים:** API לקריאה והוספה, עריכה, הסרה וסימון, מוגבל לרשימה שהמשתמש אישר, עם ביטול גישה ותיעוד מי שינה מה. בקשה ברורה ממשתמש מורשה מתבצעת ישירות בלי מסך אישור נפרד בתוך Supreme; אם לא ברור איזה פריט או מה לשנות, מבררים. בקשות חוזרות לא יוצרות כפילויות. לא צריך מודל או צ'אט מובנים כדי לאפשר לעוזר מורשה לעבוד.
-- **מצב סופר:** קיבוץ לפי מחלקות, כמות והערה מול העיניים וסימון ״לא היה״ שמשאיר את הפריט לקנייה הבאה.
-- **מוצרים ומחירים:** קודם בודקים אם יש מקור חיצוני שמותר להשתמש בו, מה אפשר לקרוא ממנו, כמה המידע עדכני ומה הוא אומר בפועל על מלאי. לשקול השוואת סל לפי סניף לאחר שנמצא נתון מתאים. פריט ברשימה הוא שם חופשי, בלי חובה להתאים לברקוד או ל-SKU. הכתבה, הדבקה ופענוח טקסט מרובה פריטים הם אפשרויות לשלב מאוחר יותר.
+## What's next
+
+- **Assistant access.** A scoped, revocable API for approved assistants to read and update a list, with a record of who changed what and protection against duplicate requests. No in-app chatbot required.
+- **In-store mode.** Group items by aisle, keep quantities and notes visible, and let shoppers mark an item as unavailable without dropping it from the next trip.
+- **Products and prices.** Evaluate permitted data sources and how current their availability is before comparing baskets by store. List items remain free text, with no barcode or SKU required. Dictation, paste and multi-item parsing can come later.
 
 [Staging and troubleshooting](docs/staging.md)
