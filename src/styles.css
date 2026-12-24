@@ -280,3 +280,31 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .google-invite-panel>div{inline-size:100%;display:flex;justify-content:center}
 .google-invite-panel iframe{max-inline-size:100%}
 .google-invite-panel>div[hidden]{display:none}
+
+.shopping-title{flex-wrap:wrap;column-gap:7px;row-gap:3px}
+.shopping-tools{display:flex;align-items:center;gap:5px;margin-inline-start:auto;flex:none}
+.list-sort{display:flex;gap:1px;padding:1px;border:1px solid #cbdacb;border-radius:10px;background:var(--paper)}
+.list-sort button,.list-export-button{min-inline-size:44px;min-block-size:44px;border-radius:8px;color:var(--green);font-size:13px;font-weight:700;white-space:nowrap}
+.list-sort button{padding-inline:6px;background:transparent}
+.list-sort button[aria-pressed='true']{background:#dcebdd;color:#154337}
+.list-sort button:hover:not([aria-pressed='true']){background:var(--pale)}
+.list-export-button{padding-inline:8px;text-decoration:underline;text-underline-offset:3px}
+.shopping-export h2{margin-block-end:6px}
+.shopping-export .export-option{display:flex;gap:8px;align-items:center;min-block-size:44px;font-size:14px;font-weight:650}
+.export-option input{inline-size:18px;block-size:18px;accent-color:var(--green)}
+.shopping-export textarea{display:block;inline-size:100%;min-block-size:170px;max-block-size:38dvh;margin-block-start:8px;padding:9px 11px;resize:vertical;border:1px solid #cbdacb;border-radius:9px;background:#fcfdf9;color:var(--ink);font:inherit;font-size:16px;line-height:1.45}
+.shopping-export .export-feedback:empty{display:none}
+.shopping-export .export-feedback:not(:empty){margin-block-start:7px}
+.shopping-print{display:none}
+@media print{
+  html:has(.shopping-print),body:has(.shopping-print){background:#fff;color:#121212}
+  .shell:has(.shopping-print){inline-size:100%;max-inline-size:none;margin:0;padding:0}
+  .shell:has(.shopping-print)>:not(.shopping-print){display:none!important}
+  .shopping-export::backdrop{display:none}
+  .shopping-print{display:block;font-size:12pt;overflow-wrap:anywhere}
+  .shopping-print h1{font-size:23pt;margin-block-end:0.5em}
+  .shopping-print h2{font-size:16pt;margin-block:0.8em 0.4em;break-after:avoid}
+  .shopping-print li{padding-block:0.24em;border-block-end:1px solid #dadada;break-inside:avoid}
+  .shopping-print p{margin:0;white-space:pre-wrap}
+  .shopping-print .print-quantity{white-space:nowrap;font-weight:650}
+}

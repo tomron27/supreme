@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import { ListExport } from './ListExport';
 import { GroceryArt, Icon } from './art';
 import { TopBar } from './TopBar';
 import { useLocale } from './i18n/locale';
@@ -10,6 +11,8 @@ import type { Action, Scope, VisibleItem, VisibleList } from './data/list';
 import { likelyDuplicate } from './nearName';
 import { useLongPress } from './useLongPress';
 import { useListReorder } from './useListReorder';
+
+const alphabet = { he: new Intl.Collator('he', { numeric: true, sensitivity: 'base' }), en: new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) };
 
 type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
 type Undo = Extract<Action, { kind: 'undo' }>;
@@ -88,7 +91,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
   title?: string; controls?: ReactNode; greeting?: ReactNode;
 }) {
-  const { messages: t, direction } = useLocale();
+  const { messages: t, direction, language } = useLocale();
   const [query, setQuery] = useState('');
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
@@ -99,10 +102,14 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
+  const [alphabetical, setAlphabetical] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const displayed = alphabetical ? list.active.slice().sort((a, b) => alphabet[language].compare(a.name, b.name)) : list.active;
+  const canReorder = !alphabetical && list.active.length > 1;
   const reorder = useListReorder(list.active, (item, before) => {
     dispatch({ kind: 'move', name: item.name, expected: item.generation, before: before?.name ?? null, beforeExpected: before?.generation });
     setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
-  });
+  }, canReorder);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const input = useRef<HTMLInputElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -303,7 +310,17 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     {message}
     <div className="workspace">
       <section className="shopping" aria-labelledby="active-title">
-        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
+        <div className="section-title shopping-title">
+          <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
+          <span className="counter" dir="ltr">{list.active.length}</span>
+          <div className="shopping-tools">
+            <div className="list-sort" role="group" aria-label={t.sortTitle}>
+              <button type="button" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
+              <button type="button" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => setAlphabetical(true)}>{t.sortAlphabet}</button>
+            </div>
+            <button type="button" className="quiet list-export-button" aria-label={t.exportTitle} aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{t.exportShort}</button>
+          </div>
+        </div>
         <div className="composer-wrap">
           <form className="composer" onSubmit={submit} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) { setShowChoices(false); setChoiceIndex(-1); }
@@ -331,8 +348,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
 
         <p id="sort-hint" className="sr-only">{t.sortHint}</p>
         {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
-          <ul className={`active-list${list.active.length > 1 ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
-            {list.active.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
+          <ul className={`active-list${canReorder ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
+            {displayed.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow scope="active" onTap={() => buy(item)} onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
                 <button className="purchase-button" type="button" aria-label={t.markBought(item.name)} onClick={() => buy(item)}>
@@ -343,7 +360,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                 </button>
                 {rowEditButton(item, 'active')}
                 {rowRemoveButton(item, 'active')}
-                {list.active.length > 1 && <button type="button" className="sort-handle quiet" data-row-control aria-label={t.moveItem(item.name)} aria-describedby="sort-hint" {...reorder.handle(item)}>
+                {canReorder && <button type="button" className="sort-handle quiet" data-row-control aria-label={t.moveItem(item.name)} aria-describedby="sort-hint" {...reorder.handle(item)}>
                   <svg aria-hidden="true" viewBox="0 0 16 20" width="16" height="20" fill="currentColor"><circle cx="5" cy="4" r="1.4"/><circle cx="11" cy="4" r="1.4"/><circle cx="5" cy="10" r="1.4"/><circle cx="11" cy="10" r="1.4"/><circle cx="5" cy="16" r="1.4"/><circle cx="11" cy="16" r="1.4"/></svg>
                 </button>}
               </ItemRow>
@@ -405,6 +422,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         </div>
       </>}
     </dialog>
+    {exportOpen && <ListExport title={title} active={displayed} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => setExportOpen(false)}/>}
     {account ?? <footer><Icon name="local" size={17}/> {t.localFooter}</footer>}
     <p className="sr-only" role="status">{announcement?.(t)}</p>
     {undo && <div className="toast"><span>{t.removedToast(<bdi>{undo.name}</bdi>)}</span><button type="button" onClick={() => {

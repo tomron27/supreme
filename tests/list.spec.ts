@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const entry = (page: Page) => page.getByRole('combobox', { name: 'שם פריט' });
 const row = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true });
@@ -418,4 +419,68 @@ test('shopping rows are compact with full-size controls and wrap long names', as
     await expect(simple.locator('.quantity')).toBeVisible();
     await list.screenshot({ path: testInfo.outputPath('supreme-compact-desktop.png') });
   }
+});
+
+
+test('alphabetical view keeps the manual order and frees space for names on mobile', async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 830 });
+  await page.goto('/');
+  const items = page.locator('.active-list .item-name');
+  const manual = page.getByRole('button', { name: 'ללא מיון, לפי הסדר הידני' });
+  const alpha = page.getByRole('button', { name: 'מיון לפי א-ב' });
+  await page.getByRole('button', { name: 'הזזת פסטה', exact: true }).press('Home');
+  const expected = ['פסטה', 'עגבניות שרי', 'חלב', 'לחם מחמצת'];
+  await expect(items).toHaveText(expected);
+  await alpha.click();
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true');
+  await expect(alpha).toBeFocused();
+  await expect(items).toHaveText(['חלב', 'לחם מחמצת', 'עגבניות שרי', 'פסטה']);
+  await expect(page.locator('.sort-handle')).toHaveCount(0);
+  await hasNoOverflow(page);
+  const title = (await page.locator('#active-title').boundingBox())!;
+  const tools = (await page.locator('.shopping-tools').boundingBox())!;
+  expect(tools.x + tools.width).toBeLessThan(title.x);
+  await manual.press('Enter');
+  await expect(manual).toHaveAttribute('aria-pressed', 'true');
+  await expect(items).toHaveText(expected);
+  await expect(page.locator('.sort-handle')).toHaveCount(4);
+  await alpha.click();
+  await page.reload();
+  await expect(items).toHaveText(expected);
+});
+
+test('export previews the current view, copies text, downloads a file and prints only the chosen items', async ({ page, context, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 830 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => { window.print = () => document.documentElement.dataset.printCalled = 'yes'; });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'מיון לפי א-ב' }).click();
+  const launcher = page.getByRole('button', { name: 'ייצוא הרשימה' });
+  await launcher.click();
+  const dialog = page.getByRole('dialog', { name: 'ייצוא הרשימה' });
+  const preview = dialog.getByLabel('תצוגה לפני ייצוא');
+  await expect(preview).toHaveValue(/חלב.*כמות: 2[\s\S]*3% שומן[\s\S]*לחם מחמצת/);
+  expect(await preview.inputValue()).not.toContain('בננות');
+  await dialog.getByLabel('לכלול גם פריטים שנקנו').check();
+  await expect(preview).toHaveValue(/בננות.*כמות: 5[\s\S]*לא בשלות מדי/);
+  const text = await preview.inputValue();
+  await dialog.getByRole('button', { name: 'העתקה', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('הרשימה הועתקה.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'הורדת טקסט' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('supreme-list.txt');
+  expect(await readFile((await file.path())!, 'utf8')).toBe(text + '\n');
+  await dialog.getByRole('button', { name: 'הדפסה' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-print-called', 'yes');
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.shopping-print')).toBeVisible();
+  await expect(page.locator('.shopping-print')).toContainText('בננות');
+  await expect(page.locator('.shopping')).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  await dialog.getByRole('button', { name: 'סגירה' }).click();
+  await expect(launcher).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await hasNoOverflow(page);
 });

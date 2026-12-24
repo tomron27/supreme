@@ -4,13 +4,21 @@ import type { VisibleItem } from './data/list';
 
 type Drag = { pointer: number; item: VisibleItem; startX: number; startY: number; x: number; y: number; dragging: boolean };
 
-export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem, before: VisibleItem | null) => void) {
+export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem, before: VisibleItem | null) => void, enabled = true) {
   const active = useRef<Drag | null>(null);
   const frame = useRef<number | undefined>(undefined);
-  const latest = useRef({ items, onMove });
-  latest.current = { items, onMove };
+  const latest = useRef({ items, onMove, enabled });
+  latest.current = { items, onMove, enabled };
   const [preview, setPreview] = useState<{ name: string; before: string | null } | null>(null);
   useEffect(() => () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); }, []);
+
+  useEffect(() => {
+    if (enabled) return;
+    active.current = null;
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    frame.current = undefined;
+    setPreview(null);
+  }, [enabled]);
 
   function findTarget(drag: Drag): { before: VisibleItem | null } | null {
     const hit = document.elementFromPoint(drag.x, drag.y);
@@ -53,7 +61,7 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
     setPreview(null);
-    if (cancel || !drag.dragging) return;
+    if (!latest.current.enabled || cancel || !drag.dragging) return;
     drag.x = event.clientX; drag.y = event.clientY;
     const result = findTarget(drag);
     if (!result) return;
@@ -66,7 +74,7 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
     handle(item: VisibleItem) {
       return {
         onPointerDown(event: PointerEvent<HTMLButtonElement>) {
-          if (!event.isPrimary || event.button !== 0 || active.current) return;
+          if (!latest.current.enabled || !event.isPrimary || event.button !== 0 || active.current) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           active.current = { pointer: event.pointerId, item, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, dragging: false };
         },
@@ -84,7 +92,7 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
         onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => finish(event, true),
         onLostPointerCapture: (event: PointerEvent<HTMLButtonElement>) => finish(event, true),
         onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-          if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+          if (!latest.current.enabled || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
           const current = latest.current.items;
           const index = current.findIndex(row => row.name === item.name);

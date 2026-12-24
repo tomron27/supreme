@@ -882,6 +882,11 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     } else await handle.press('Home');
     await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
+    await page.getByRole('button', { name:'מיון לפי א-ב', exact:true }).click();
+    await expect(active(page)).toHaveText(['Apples','Bread','Cheese']);
+    await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
+    await page.getByRole('button', { name:'ללא מיון, לפי הסדר הידני', exact:true }).click();
+    await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
     if (isMobile) await page.screenshot({ path: testInfo.outputPath('touch-order-android.png') });
     await friend.reload();
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
