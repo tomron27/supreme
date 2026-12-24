@@ -404,3 +404,46 @@ test('whole-list deletion is owner-only, cascades only through that list, and pr
   });
   await as(stranger,async()=>assert.equal(await mayStart(),false));
 });
+
+test('direct links are one use, expire, revoke, and never bypass onboarding or capacity', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224000800_direct_share_links.sql', import.meta.url),'utf8'));
+  const make=(id,create=true)=>scalar('select public.grocery_direct_share_link($1,$2) data',[id,create]);
+  const prep=(id,address)=>scalar('select public.grocery_prepare_share_signup($1,$2) data',[id,address]);
+  let mine, fromTom, ordinary, tomLink;
+  await as(otherMember,async()=>{mine=await create('Share with registered'); ordinary=await make(mine); assert.equal(ordinary.mayOnboard,false);});
+  await as(owner,async()=>{fromTom=await create('Share with future member'); tomLink=await make(fromTom); assert.equal(tomLink.mayOnboard,true); assert.deepEqual(await make(fromTom),tomLink);});
+  const newcomer='link-new@example.invalid', other='wrong-link@example.invalid';
+  await as(null,async()=>{
+    await assert.rejects(()=>make(fromTom),{code:'42501'});
+    assert.equal(await prep(ordinary.code,newcomer),false);
+    assert.equal(await prep(tomLink.code,newcomer),true);
+    assert.equal(await prep(tomLink.code,other),false);
+  });
+  assert.deepEqual(await hook(newcomer,'google'),{});
+  assert.equal((await hook(newcomer,'email')).error.http_code,403);
+  assert.equal((await hook(other,'google')).error.http_code,403);
+  const user=randomUUID();
+  await db.query('insert into auth.users values($1,$2,now())',[user,newcomer]);
+  await as(outsider,async()=>{ await assert.rejects(()=>accept(tomLink.code),{code:'42501'}); assert.equal(await accept(ordinary.code),mine); });
+  await as(user,async()=>{ await assert.rejects(()=>accept(ordinary.code),{code:'42501'}); assert.equal(await accept(tomLink.code),fromTom); assert.equal(await accept(tomLink.code),fromTom); });
+  let revoked, expired;
+  await as(owner,async()=>{
+    assert.equal(await make(fromTom,false),null);
+    revoked=await make(fromTom);
+    assert.equal(await scalar('select public.grocery_revoke_invite($1,$2) data',[fromTom,revoked.code]),true);
+    expired=await make(fromTom);
+  });
+  await db.query("update supreme_private.list_invites set expires_at=now()-interval '1 second' where code=$1",[expired.code]);
+  await as(null,async()=>{ assert.equal(await prep(revoked.code,newcomer),false); assert.equal(await prep(expired.code,newcomer),false); });
+  await as(outsider,async()=>{ await assert.rejects(()=>accept(revoked.code),{code:'42501'}); await assert.rejects(()=>accept(expired.code),{code:'42501'}); });
+  const constructed=await as(owner,async()=>await make(fromTom));
+  const fill=[];
+  for(let i=0;i<2;i++) fill.push(randomUUID());
+  // Previous fixture users are isolated to the in-memory test DB. Fill every free slot.
+  const remaining=10-await scalar('select count(*)::int data from auth.users');
+  fill.length=0;
+  for(let i=0;i<remaining;i++){const id=randomUUID();fill.push(id);await db.query('insert into auth.users values($1,$2,now())',[id,`link-slot${i}@example.invalid`]);}
+  await as(null,async()=>assert.equal(await prep(constructed.code,'full@example.invalid'),false));
+  await assert.rejects(()=>db.query('insert into auth.users values($1,$2,now())',[randomUUID(),'full@example.invalid']),{code:'23514'});
+  await db.query('delete from auth.users where id=any($1::uuid[])',[fill]);
+});

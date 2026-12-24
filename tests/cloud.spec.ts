@@ -35,7 +35,7 @@ function server() {
   const snapshots = new Map<string, Snapshot>([[legacy, { id: legacy, revision: 0, items: [] }]]);
   const previousMembers = new Set<string>();
   let deleteCalls = 0;
-  const invites = new Map<string, { list: string; email: string }>();
+  const invites = new Map<string, { list: string; email: string | null; direct?: boolean; mayOnboard?: boolean; accepted?: string; expiresAt?: string }>();
   const receipts = new Map<string, boolean>();
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
@@ -77,7 +77,7 @@ function server() {
           expect(url.searchParams.get('prompt')).toBe('select_account');
           const returnTo = new URL(url.searchParams.get('redirect_to')!);
           expect(returnTo.href).toBe(`${site}/`);
-          if ([...invites.values()].some(invite => invite.email === googleAccount)) {
+          if ([...invites.values()].some(invite => !invite.accepted && invite.email === googleAccount)) {
             signInRequests.add(googleAccount);
             returnTo.searchParams.set('code', `test-${googleAccount}`);
           } else returnTo.searchParams.set('error', 'access_denied');
@@ -126,6 +126,24 @@ function server() {
           for (const [code,invite] of invites) if (invite.list === p_list) invites.delete(code);
           return reply(true);
         }
+        case 'grocery_direct_share_link': {
+          const { p_list, p_create } = req.postDataJSON();
+          if (!user || lists.get(p_list)?.owner !== user) return reply({code:'42501'},403);
+          const known = [...invites].find(([,x])=>x.list===p_list && x.direct && !x.accepted);
+          if (known) return reply({code:known[0],expiresAt:known[1].expiresAt,mayOnboard:known[1].mayOnboard});
+          if (!p_create) return reply(null);
+          const code=crypto.randomUUID();
+          const invite={list:p_list,email:null,direct:true,mayOnboard:user===buyer,expiresAt:new Date(Date.now()+7*86400_000).toISOString()};
+          invites.set(code,invite);
+          return reply({code,expiresAt:invite.expiresAt,mayOnboard:invite.mayOnboard});
+        }
+        case 'grocery_prepare_share_signup': {
+          const { p_code, p_email } = req.postDataJSON();
+          const invite=invites.get(p_code);
+          if (!invite?.mayOnboard || invite.accepted || (invite.email!==null && invite.email!==p_email)) return reply(false);
+          invite.email=p_email;
+          return reply(true);
+        }
         case 'grocery_create_invite': {
           const { p_list, p_email } = req.postDataJSON();
           if (lists.get(p_list)?.owner !== user) return reply({ code: '42501' },403);
@@ -140,8 +158,8 @@ function server() {
         }
         case 'grocery_accept_invite': {
           const invitation = invites.get(req.postDataJSON().p_code);
-          if (!invitation || !user || invitation.email !== user) return reply({ code:'42501' },403);
-          lists.get(invitation.list)!.editors.add(user);
+          if (!invitation || !user || (invitation.accepted ? invitation.accepted !== user : invitation.email !== user && !(invitation.direct && invitation.email === null))) return reply({ code:'42501' },403);
+          if (lists.get(invitation.list)?.owner !== user) { lists.get(invitation.list)!.editors.add(user); invitation.accepted=user; }
           return reply(invitation.list);
         }
         case 'grocery_snapshot_for': {
@@ -517,7 +535,11 @@ test('owner creates and switches lists, shares with one verified Google account,
   await expect(page.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
   await add(page, 'Pears');
   await expect(page.locator('[data-sort-item="Pears"]')).toBeVisible();
-  await page.getByRole('button', { name: 'שיתוף הרשימה', exact: true }).click();
+  await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:site});
+  const share = page.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true });
+  await share.click();
+  await expect(page.getByText('הקישור הועתק.',{exact:true})).toBeVisible();
+  await expect(page.getByText(/תקף ל-7 ימים/)).toBeVisible();
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 790 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -526,9 +548,10 @@ test('owner creates and switches lists, shares with one verified Google account,
     expect(actions.x + actions.width).toBeLessThanOrEqual(brand.x);
     await page.screenshot({ path: testInfo.outputPath('share-controls-android.png') });
   }
-  await page.getByLabel('כתובת המייל של המוזמן', { exact: true }).fill(relative);
-  await page.getByRole('button', { name: 'יצירת קישור הזמנה' }).click();
-  const link = await page.getByLabel('קישור הזמנה', { exact: true }).inputValue();
+  const link = await page.evaluate(()=>navigator.clipboard.readText());
+  await expect(page.getByLabel('כתובת המייל של המוזמן')).toHaveCount(0);
+  await expect(page.getByLabel('קישור הזמנה',{exact:true})).toHaveCount(0);
+  if(!isMobile) await page.screenshot({path:testInfo.outputPath('share-controls-desktop.png')});
   expect(new URL(link).search).toBe('');
   expect(new URL(link).hash).toMatch(/^#invite=[a-f0-9-]+$/);
   expect(link).not.toContain(relative);
@@ -536,23 +559,25 @@ test('owner creates and switches lists, shares with one verified Google account,
   const invited = await browser.newContext();
   try {
     await backend.connect(unwanted); await backend.connect(invited);
+    const friend = await invited.newPage();
+    await friend.goto(link);
+    await expect(friend.getByText(/כדי להשתמש בהזמנה, יש להיכנס/)).toBeVisible();
+    expect(new URL(friend.url()).hash).toBe('');
+    await friend.getByRole('button', {name:/עוד אין לך חשבון/}).click();
+    await friend.getByLabel('כתובת הגוגל שלך').fill(relative);
+    await friend.getByRole('button', {name:'המשך להרשמה עם Google'}).click();
+    await friend.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
+    await expect(friend.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
+    await expect(friend.locator('.signed-in')).toContainText(relative);
+    await expect(friend.locator('[data-sort-item="Pears"]')).toBeVisible();
+    await expect(friend.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
+    await expect(friend.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true })).toHaveCount(0);
     const wrong = await unwanted.newPage();
     await login(wrong, outsider);
     await wrong.goto(link);
     await wrong.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
     await expect(wrong.getByRole('alert')).toContainText('ההזמנה לא זמינה');
     await expect(wrong.locator('[data-sort-item="Pears"]')).toHaveCount(0);
-    const friend = await invited.newPage();
-    await friend.goto(link);
-    await expect(friend.getByText('יש להיכנס עם כתובת המייל שאליה נשלחה ההזמנה.')).toBeVisible();
-    expect(new URL(friend.url()).hash).toBe('');
-    await friend.getByRole('button', { name: 'כניסה עם Google', exact: true }).click();
-    await friend.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
-    await expect(friend.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
-    await expect(friend.locator('.signed-in')).toContainText(relative);
-    await expect(friend.locator('[data-sort-item="Pears"]')).toBeVisible();
-    await expect(friend.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
-    await expect(friend.getByRole('button', { name: 'שיתוף הרשימה', exact: true })).toHaveCount(0);
     await add(friend, 'Yogurt');
     await expect(page.locator('[data-sort-item="Yogurt"]')).toBeVisible();
     await page.getByRole('combobox', { name: 'רשימה נוכחית', exact: true }).selectOption({ label: 'רשימת הקניות' });
@@ -562,6 +587,11 @@ test('owner creates and switches lists, shares with one verified Google account,
     await expect(page.locator('[data-sort-item="Yogurt"]')).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
+    await share.click();
+    await expect(page.getByText('הקישור הועתק.',{exact:true})).toBeVisible();
+    await page.reload();
+    await page.getByRole('button',{name:'ביטול ההזמנה'}).click();
+    await expect(page.getByText('ההזמנה בוטלה.',{exact:true})).toBeVisible();
   } finally { await unwanted.close(); await invited.close(); }
 });
 

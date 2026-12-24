@@ -7,7 +7,7 @@ import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, captureInvitation, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { canCreateList, captureInvitation, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, prepareShareSignup, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import type { ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
@@ -59,15 +59,22 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(callback === 'email_error' ? 'invalidLink' : null);
   const [sent, setSent] = useState(false);
   const [googleFailure, setGoogleFailure] = useState(callback === 'google_error');
+  const [signupOpen, setSignupOpen] = useState(false);
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupFailure, setSignupFailure] = useState(false);
 
-  async function loginWithGoogle() {
+  async function loginWithGoogle(prepare = false) {
     if (busy) return;
-    setBusy(true); setGoogleFailure(false); rememberGoogleAttempt(true);
+    setBusy(true); setGoogleFailure(false); setSignupFailure(false);
     try {
+      if (prepare && (!invitation || !(await prepareShareSignup(invitation,signupEmail.trim())))) {
+        setSignupFailure(true); setBusy(false); return;
+      }
+      rememberGoogleAttempt(true);
       const redirectTo = new URL('./', window.location.href).toString();
       const { error } = await client!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
       if (error) throw error;
-    } catch { rememberGoogleAttempt(false); setBusy(false); setGoogleFailure(true); }
+    } catch { rememberGoogleAttempt(false); setBusy(false); if (prepare) setSignupFailure(true); else setGoogleFailure(true); }
   }
 
   async function sendLink(event: FormEvent) {
@@ -95,6 +102,17 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
       <img src="/brand/google-g.png" width="20" height="20" alt=""/>
       <span>{t.continueGoogle}</span>
     </button>}
+    {invitation && googleEnabled && <div className="invite-signup">
+      {!signupOpen ? <button type="button" className="quiet" disabled={busy} onClick={() => setSignupOpen(true)}>{t.shareSignupOpen}</button> :
+        <form className="signin-email" onSubmit={event => { event.preventDefault(); void loginWithGoogle(true); }}>
+          <p>{t.shareSignupHint}</p>
+          <label htmlFor="invite-signup-email">{t.shareSignupEmail}</label>
+          <input id="invite-signup-email" type="email" value={signupEmail} onChange={event => setSignupEmail(event.target.value)} required maxLength={254}
+            dir="ltr" autoComplete="email" autoCapitalize="none" spellCheck={false}/>
+          <button type="submit" className="primary" disabled={busy}>{t.shareSignupContinue}</button>
+        </form>}
+      {signupFailure && <p role="alert" className="signin-error">{t.shareSignupUnavailable}</p>}
+    </div>}
     {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
     {!sent ? <>
       {googleEnabled && <p className="signin-divider"><span>{t.emailAlternative}</span></p>}

@@ -60,6 +60,21 @@ export async function canCreateList(): Promise<boolean> {
   return data === true;
 }
 
+export async function prepareShareSignup(code: string, email: string): Promise<boolean> {
+  const result = await client!.rpc('grocery_prepare_share_signup', { p_code: code, p_email: email }).abortSignal(AbortSignal.timeout(10000));
+  if (result.error) throw result.error;
+  return result.data === true;
+}
+
+type ShareLink = { code: string; expiresAt: string; mayOnboard: boolean };
+async function getShareLink(listId: string, create: boolean): Promise<ShareLink | null> {
+  const {data, error} = await client!.rpc('grocery_direct_share_link', { p_list: listId, p_create: create }).abortSignal(AbortSignal.timeout(10000));
+  if (error) throw error;
+  if (!data && !create) return null;
+  if (!uuid.test(data?.code ?? '') || !Number.isFinite(Date.parse(data?.expiresAt)) || typeof data?.mayOnboard !== 'boolean') throw Error('Invalid invitation');
+  return data as ShareLink;
+}
+
 export async function joinList(code: string): Promise<string> {
   const result = await client!.rpc('grocery_accept_invite', { p_code: code }).abortSignal(AbortSignal.timeout(10000));
   if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Invitation not available');
@@ -103,41 +118,69 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
   lists: ListSummary[]; current: ListSummary; blocked: boolean; onSelect: (id: string) => void;
   onOpenCreate: () => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
 }) {
-  const { messages: t } = useLocale();
-  const [shareOpen, setShareOpen] = useState(false);
+  const { messages: t, language } = useLocale();
   const deletion = useRef<HTMLDialogElement>(null);
   const deletePending = useRef(false);
   const [deleteError, setDeleteError] = useState(false);
-  const [address, setAddress] = useState('');
-  const [code, setCode] = useState<string | null>(null);
+  const [link, setLink] = useState<ShareLink | null>(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<'error' | 'offline' | 'copied' | 'revoked' | null>(null);
-  function toggleShare() {
-    setShareOpen(wasOpen => !wasOpen);
-    setStatus(null);
-  }
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || blocked) return;
+  const shareAction = useRef(0);
+  const inShareAction = useRef(false);
+  const manual = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState<'error' | 'offline' | 'copied' | 'manual' | 'revoked' | null>(null);
+  useEffect(() => {
+    if (current.role !== 'owner' || !navigator.onLine) return;
+    const version = shareAction.current;
+    let active = true;
+    void getShareLink(current.id,false).then(value => { if (active && version === shareAction.current) setLink(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [current.id, current.role]);
+  useEffect(() => { if (status === 'manual') { manual.current?.focus(); manual.current?.select(); } }, [status]);
+  async function copyLink() {
+    if (busy || blocked || inShareAction.current || current.role !== 'owner') return;
     if (!navigator.onLine) { setStatus('offline'); return; }
+    shareAction.current++;
+    inShareAction.current = true;
     setBusy(true); setStatus(null);
     try {
-      const result = await client!.rpc('grocery_create_invite', { p_list: current.id, p_email: address }).abortSignal(AbortSignal.timeout(10000));
-      if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Missing result');
-      setCode(result.data);
-    } catch { setStatus('error'); }
-    finally { setBusy(false); }
+      const pending = getShareLink(current.id,true);
+      let copy: Promise<boolean> | undefined;
+      // Some browsers require the clipboard call itself to stay inside the click.
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const text = pending.then(value => new Blob([linkFor(value!.code)], {type:'text/plain'}));
+        void text.catch(() => {});
+        try { copy = navigator.clipboard.write([new ClipboardItem({'text/plain':text})]).then(() => true, () => false); }
+        catch { /* Use the text or manual fallback. */ }
+      }
+      const value = await pending;
+      if (!value) throw Error('No invitation returned');
+      setLink(value);
+      if (!(copy && await copy)) await navigator.clipboard.writeText(linkFor(value.code)).catch(() => { throw Error('Clipboard unavailable'); });
+      setStatus('copied');
+    } catch {
+      // A completed invitation is loaded again so the owner can select or revoke it.
+      try { const value = await getShareLink(current.id,false); setLink(value); setStatus(value ? 'manual' : 'error'); }
+      catch { setStatus('error'); }
+    } finally { inShareAction.current = false; setBusy(false); }
   }
   async function revoke() {
-    if (!code || busy) return;
+    if (!link || busy || blocked || inShareAction.current) return;
     if (!navigator.onLine) { setStatus('offline'); return; }
+    shareAction.current++;
+    inShareAction.current = true;
     setBusy(true); setStatus(null);
     try {
-      const result = await client!.rpc('grocery_revoke_invite', { p_list: current.id, p_code: code }).abortSignal(AbortSignal.timeout(10000));
-      if (result.error || result.data !== true) throw result.error ?? new Error('Invitation already unavailable');
-      setCode(null); setStatus('revoked');
+      const result = await client!.rpc('grocery_revoke_invite', { p_list: current.id, p_code: link.code }).abortSignal(AbortSignal.timeout(10000));
+      if (result.error) throw result.error;
+      if (result.data !== true) {
+        const latest = await getShareLink(current.id,false);
+        setLink(latest);
+        if (latest?.code === link.code) throw Error('Revocation not confirmed');
+        setStatus(null); return;
+      }
+      setLink(null); setStatus('revoked');
     } catch { setStatus('error'); }
-    finally { setBusy(false); }
+    finally { inShareAction.current = false; setBusy(false); }
   }
   async function deleteSelected() {
     if (busy || blocked || current.role !== 'owner' || deletePending.current || !deletion.current?.open) return;
@@ -153,7 +196,7 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
     } catch { setDeleteError(true); onDeleteUncertain(); }
     finally { deletePending.current = false; setBusy(false); }
   }
-  const invitation = code ? linkFor(code) : '';
+  const expiry = link ? new Intl.DateTimeFormat(language, {dateStyle:'medium',timeStyle:'short'}).format(new Date(link.expiresAt)) : '';
   return <section className="list-controls" aria-label={t.listPicker}>
     <div className="list-control-row">
       <label>
@@ -164,7 +207,7 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
       </label>
       <button type="button" className="quiet new-list-link" disabled={blocked || busy} onClick={onOpenCreate}>{t.createList}</button>
       {current.role === 'owner' && <>
-        <button type="button" className="quiet" aria-expanded={shareOpen} disabled={blocked || busy} onClick={toggleShare}>{t.manageInvite}</button>
+        <button type="button" className="quiet share-link-action" disabled={blocked || busy} onClick={() => void copyLink()}>{t.manageInvite}</button>
         <button type="button" className="quiet list-delete" disabled={blocked || busy} onClick={() => {
           setDeleteError(false); deletion.current?.showModal();
         }}>{t.deleteList}</button>
@@ -181,25 +224,13 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
       </>}
     </div>
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
-    {shareOpen && <>
-      <form className="list-control-form" onSubmit={submit}>
-        <label htmlFor="list-invite-address">{t.inviteAddress}</label>
-        <input id="list-invite-address" required type="email" maxLength={254} dir="ltr" spellCheck={false}
-          value={address} onChange={event => { setAddress(event.target.value); setCode(null); setStatus(null); }}/>
-        <button type="submit" className="primary" disabled={busy || blocked}>{t.createInvite}</button>
-      </form>
-      {code && <div className="list-invite-link">
-        <label htmlFor="list-invite-url">{t.inviteLink}</label><input id="list-invite-url" dir="ltr" readOnly value={invitation} onFocus={event => event.currentTarget.select()}/>
-        <p>{t.inviteHelp}</p>
-        <div className="list-control-row">
-          <button type="button" className="quiet" onClick={async () => {
-            try { await navigator.clipboard.writeText(invitation); setStatus('copied'); }
-            catch { const field = document.querySelector<HTMLInputElement>('#list-invite-url'); field?.focus(); field?.select(); }
-          }}>{t.copyInvite}</button>
-          <button type="button" className="quiet" disabled={busy} onClick={() => void revoke()}>{t.revokeInvite}</button>
-        </div>
-      </div>}
-    </>}
-    {status && <p role="status" className="list-control-note">{{ error: t.listsCannotUpdate, offline: t.listsOffline, copied: t.inviteCopied, revoked: t.inviteRevoked }[status]}</p>}
+    {link && <div className="share-link-card">
+      <p><strong>{t.shareValidity}</strong> <span>{t.shareExpires(<bdi>{expiry}</bdi>)}</span></p>
+      <p>{link.mayOnboard ? t.shareAllowedNew : t.shareExistingOnly}</p>
+      {status === 'manual' && <><label htmlFor="list-invite-url">{t.inviteLink}</label>
+        <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={linkFor(link.code)} onFocus={event => event.currentTarget.select()}/></>}
+      <button type="button" className="quiet" disabled={busy || blocked} onClick={() => void revoke()}>{t.revokeInvite}</button>
+    </div>}
+    {status && <p role="status" className="list-control-note">{{ error: t.listsCannotUpdate, offline: t.listsOffline, copied: t.inviteCopied, manual: t.inviteCopyManually, revoked: t.inviteRevoked }[status]}</p>}
   </section>;
 }

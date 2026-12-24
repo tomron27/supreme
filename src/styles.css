@@ -208,3 +208,9 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .decision-actions .danger{background:#842d22}
 .decision-actions .danger:hover:not(:disabled){background:#6b231b}
 @media(min-width:760px){.hero-compact{inline-size:calc(100% - 36px);min-height:174px;padding-block:16px;margin-block-end:20px}.hero-compact .grocery-art{max-height:154px}}
+.share-link-card{font-size:13px;border-block-start:1px solid var(--line);padding-block-start:6px;margin-block-start:3px;color:#405b4d}
+.share-link-card p + p{margin-block-start:3px}
+.share-link-card input{display:block;inline-size:100%;min-block-size:44px;padding:6px 9px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);font-size:16px}
+.share-link-card .quiet{padding-inline:7px;margin-inline-start:-7px}
+.invite-signup{margin-block:.5rem;font-size:14px}
+.invite-signup > .quiet{padding-inline:8px;border:1px solid var(--line)}
