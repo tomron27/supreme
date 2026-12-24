@@ -314,7 +314,7 @@ export default function App({ list, dispatch, storageProblem, device, message, a
             {list.active.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} className={`item ${highlight === item.name ? 'highlight' : ''}`} aria-label={`${item.name}, כמות ${item.quantity}${unitOf(item) === 'kg' ? ' ק״ג' : ''}`}>
               <ItemRow scope="active" onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
-                <button className="check-button" type="button" data-row-control aria-label={`סימון ${item.name} כנקנה`} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
+                <button className="check-button" type="button" aria-label={`סימון ${item.name} כנקנה`} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
                 <div className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</div>
                 {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={`כמות ${item.quantity} ק״ג`}><bdi dir="ltr">{item.quantity}</bdi> ק״ג</span> :
                   <bdi className="quantity" aria-label={`כמות ${item.quantity}`}>×{item.quantity}</bdi>}
@@ -355,7 +355,7 @@ export default function App({ list, dispatch, storageProblem, device, message, a
     <dialog className="decision-dialog" ref={dialogElement} aria-labelledby="decision-title" aria-describedby="decision-text" onCancel={event => { event.preventDefault(); closeDialog(); }}>
       {dialog?.kind === 'near' && <>
         <h2 id="decision-title">פריט דומה</h2>
-        <p id="decision-text"><bdi>{dialog.existing}</bdi> {dialog.inHistory ? 'נקנה בעבר' : 'קיים ברשימה'}. להוסיף את <bdi>{dialog.choice.name}</bdi> כפריט נפרד?</p>
+        <p id="decision-text">{dialog.inHistory ? 'נקנה בעבר פריט בשם' : 'כבר יש ברשימה פריט בשם'} <bdi>{dialog.existing}</bdi>. להוסיף את <bdi>{dialog.choice.name}</bdi> כפריט נפרד?</p>
         <div className="decision-actions">
           <button className="primary initial-dialog-action" type="button" onClick={() => {
             closeDialog(); choose({ type: dialog.inHistory ? 'history' : 'active', name: dialog.existing }, dialog.inHistory, true);

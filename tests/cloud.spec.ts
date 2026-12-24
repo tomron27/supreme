@@ -240,7 +240,7 @@ test('history row short tap restores, long press edits without restoring, and re
   await expect(buy(page, newName)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'ק״ג' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('כמות', { exact: true })).toHaveValue('0.5');
-  if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('history-edit-android.png') });
+  if (testInfo.project.name === 'Android emulation') await page.locator('.history').screenshot({ path: testInfo.outputPath('history-edit-android.png') });
   await name.fill('תפוזים למיץ');
   await page.getByLabel('כמות', { exact: true }).fill('0.8');
   await page.getByLabel('הערה', { exact: true }).fill('גדולים');
@@ -293,7 +293,7 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
   await add(page, 'בננה');
   await add(page, 'בננות');
   const decision = page.getByRole('dialog');
-  await expect(decision).toContainText('בננה קיים ברשימה');
+  await expect(decision).toContainText('כבר יש ברשימה פריט בשם בננה');
   if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('duplicate-warning-android.png') });
   await decision.getByRole('button', { name: 'מעבר לפריט הקיים' }).click();
   await expect(row(page, 'בננה, כמות 1')).toBeFocused();

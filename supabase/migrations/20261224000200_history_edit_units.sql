@@ -104,7 +104,8 @@ begin
         select not exists(select 1 from supreme_private.items where list_id = v_list and name = v_target) into v_can_rename;
       end if;
       if v_target = p_name or v_can_rename then
-        update supreme_private.items set name = v_target, quantity = p_quantity, note = p_note, unit = p_unit
+        update supreme_private.items set name = v_target, quantity = p_quantity, note = p_note, unit = p_unit,
+          generation = case when v_target <> p_name then p_operation_id else generation end
           where list_id = v_list and name = p_name;
         v_applied := true;
       end if;

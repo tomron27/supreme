@@ -100,7 +100,7 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
         if (collision && (collision.active || collision.lastBought !== null)) return snapshot;
         discard = [item.name, name];
       }
-      next = { ...item, ...operation.details, unit: unitOf(operation.details), name };
+      next = { ...item, ...operation.details, unit: unitOf(operation.details), name, generation: name === item.name ? item.generation : id };
     } else {
       if (!item.active) return snapshot;
       if (kind === 'remove') next = { ...item, active: false, removed: true, generation: id };

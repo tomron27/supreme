@@ -148,6 +148,8 @@ test('rename keeps purchases, historical edits set last metadata, and hard delet
     assert.equal(historical.applied, true);
     assert.equal(obj(historical, name), undefined);
     assert.deepEqual(obj(historical, renamed).purchases, [{ quantity: .75, note: 'במבצע', unit: 'kg' }]);
+    assert.equal((await apply('add', renamed, { generation })).applied, false);
+    generation = obj(historical, renamed).generation;
     const restored = await apply('add', renamed, { generation });
     assert.equal(obj(restored, renamed).quantity, .5);
     assert.equal(obj(restored, renamed).note, 'פרוס');
