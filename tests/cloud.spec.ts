@@ -25,6 +25,7 @@ function server() {
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string }>();
   let loseResponse = false;
   let verifyCount = 0;
+  const signInRequests = new Set<string>();
   const attempts = new Map<string, number>();
   const member = (id: string | undefined) => id === buyer || id === partner;
   function emit() {
@@ -52,16 +53,20 @@ function server() {
         case 'otp': {
           const body = req.postDataJSON();
           expect(body.create_user).toBe(false);
+          expect(body.code_challenge_method).toBe('s256');
+          expect(body.code_challenge).toBeTruthy();
+          signInRequests.add(body.email);
           return reply({});
         }
-        case 'verify': {
-          verifyCount++;
-          const { email, token, type } = req.postDataJSON();
-          expect(type).toBe('email');
-          if (token !== '123456') return reply({ code: 'otp_expired', msg: 'Token expired' }, 403);
-          return reply(fakeSession(email));
-        }
         case 'token': {
+          if (new URL(req.url()).searchParams.get('grant_type') === 'pkce') {
+            verifyCount++;
+            const { auth_code, code_verifier } = req.postDataJSON();
+            expect(code_verifier).toBeTruthy();
+            const audience = String(auth_code).startsWith('test-') ? String(auth_code).slice(5) : '';
+            if (!signInRequests.has(audience)) return reply({ code: 'otp_expired', msg: 'Link expired' }, 403);
+            return reply(fakeSession(audience));
+          }
           const { refresh_token } = req.postDataJSON();
           return reply(fakeSession(refresh_token.split(':')[1]));
         }
@@ -113,21 +118,33 @@ function server() {
     breakNextResponse() { loseResponse = true; } };
 }
 
-async function login(page: Page, email: string, wrongCodeFirst = false) {
+async function login(page: Page, email: string, wrongLinkFirst = false) {
+  const requestLink = async () => {
+    await page.getByLabel('כתובת מייל').fill(email);
+    const request = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/otp'));
+    await page.getByRole('button', { name: 'שליחת קישור כניסה', exact: true }).click();
+    const sent = await request;
+    await expect(page.getByRole('status')).toContainText('באותו מכשיר ובאותו דפדפן');
+    const redirect = new URL(new URL(sent.url()).searchParams.get('redirect_to')!);
+    expect(redirect.origin).toBe(site);
+    expect(redirect.pathname).toBe('/');
+    return redirect;
+  };
   await page.goto(site);
-  await page.getByLabel('כתובת מייל').fill(email);
-  await page.getByRole('button', { name: 'שליחת קוד', exact: true }).click();
-  const code = page.getByLabel('קוד כניסה');
-  if (wrongCodeFirst) {
-    await code.fill('111111');
-    await page.getByRole('button', { name: 'כניסה', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('הקוד לא מתאים');
+  if (wrongLinkFirst) {
+    const invalid = await requestLink();
+    invalid.searchParams.set('code', 'bad-link');
+    await page.goto(invalid.href);
+    await expect(page.getByRole('alert')).toContainText('קישור הכניסה כבר לא תקף');
+    expect(new URL(page.url()).search).toBe('');
   }
-  await code.fill('123456');
-  await page.getByRole('button', { name: 'כניסה', exact: true }).click();
+  const valid = await requestLink();
+  valid.searchParams.set('code', `test-${email}`);
+  await page.goto(valid.href);
+  await expect.poll(() => new URL(page.url()).search).toBe('');
 }
 
-test('email OTP gate, no shared data for nonmembers, sign-out hides and clears private cache', async ({ context, page }, testInfo) => {
+test('one-time email link gate, no shared data for nonmembers, sign-out hides and clears private cache', async ({ context, page }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await login(page, outsider, true);

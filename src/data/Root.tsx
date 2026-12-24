@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
 import { Brand } from '../Brand';
 import { clearCloudCache, useCloudList } from './cloud';
 import { useLocalList } from './local';
-import { client, cloudMode } from './supabase';
+import { client, cloudMode, finishEmailLink } from './supabase';
 
 function Local() { return <App {...useLocalList()}/>; }
 
@@ -15,62 +15,43 @@ function Gate({ title, children }: { title: string; children?: ReactNode }) {
   </main>;
 }
 
-function Login() {
+function Login({ linkFailed }: { linkFailed: boolean }) {
   const [email, setEmail] = useState('');
-  const [token, setToken] = useState('');
-  const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
-  const [errorText, setErrorText] = useState('');
+  const [errorText, setErrorText] = useState(linkFailed
+    ? 'קישור הכניסה כבר לא תקף או נפתח בדפדפן אחר. אפשר לבקש קישור חדש.' : '');
   const [sent, setSent] = useState(false);
-  const codeInput = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (step === 'code') codeInput.current?.focus(); }, [step]);
 
-  async function sendCode(event: FormEvent) {
+  async function sendLink(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    setErrorText(''); setSent(false); setBusy(true);
-    try {
-      const address = email.trim();
-      const { error } = await client!.auth.signInWithOtp({ email: address, options: { shouldCreateUser: false } });
-      if (error?.status === 429) { setErrorText('אפשר לבקש קוד נוסף בעוד דקה.'); return; }
-      if (error) {
-        // Don't disclose whether a submitted address has an account.
-        if (error.status === 0 || (error.status ?? 0) >= 500) throw error;
-      }
-      setEmail(address); setStep('code'); setSent(true);
-    } catch { setErrorText('לא הצלחנו לשלוח קוד עכשיו. כדאי לבדוק את החיבור ולנסות שוב.'); }
-    finally { setBusy(false); }
-  }
-  async function verify(event: FormEvent) {
-    event.preventDefault();
-    if (busy || !/^\d{6}$/.test(token)) return;
     setErrorText(''); setBusy(true);
     try {
-      const { error } = await client!.auth.verifyOtp({ email, token, type: 'email' });
-      if (error) setErrorText(error.status === 0 || (error.status ?? 0) >= 500
-        ? 'לא הצלחנו לבדוק את הקוד עכשיו. אפשר לנסות שוב.' : 'הקוד לא מתאים או שפג תוקפו. אפשר לבקש קוד חדש.');
-    } catch { setErrorText('לא הצלחנו לבדוק את הקוד עכשיו. אפשר לנסות שוב.'); }
+      const address = email.trim();
+      const { error } = await client!.auth.signInWithOtp({ email: address, options: {
+        shouldCreateUser: false, emailRedirectTo: new URL('./', window.location.href).toString(),
+      } });
+      if (error?.status === 429) { setErrorText('אי אפשר לשלוח קישור נוסף כרגע. אפשר לנסות שוב מאוחר יותר.'); return; }
+      // Don't disclose whether a submitted address has an account.
+      if (error && (error.status === 0 || (error.status ?? 0) >= 500)) throw error;
+      setEmail(address); setSent(true);
+    } catch { setErrorText('לא הצלחנו לשלוח קישור עכשיו. כדאי לבדוק את החיבור ולנסות שוב.'); }
     finally { setBusy(false); }
   }
 
   return <Gate title="כניסה לרשימת הקניות">
-    {step === 'email' ? <>
-      <p>אפשר להיכנס עם כתובת המייל שהוגדרה לרשימה. לא צריך סיסמה.</p>
-      <form onSubmit={sendCode}>
+    {!sent ? <>
+      <p>נשלח קישור כניסה חד-פעמי לכתובת המייל שהוגדרה לרשימה. לא צריך סיסמה.</p>
+      <form onSubmit={sendLink}>
         <label htmlFor="auth-email">כתובת מייל</label>
         <input id="auth-email" type="email" maxLength={254} autoComplete="email" autoCapitalize="none" spellCheck={false} dir="ltr" required value={email} onChange={event => setEmail(event.target.value)}/>
-        <button className="primary" disabled={busy} type="submit">שליחת קוד</button>
+        <button className="primary" disabled={busy} type="submit">שליחת קישור כניסה</button>
       </form>
     </> : <>
-      <p>{sent ? 'אם הכתובת מורשית, יגיע אליה קוד בן 6 ספרות.' : 'עדיין אפשר להזין קוד שקיבלתם.'} <bdi>{email}</bdi></p>
-      <form onSubmit={verify}>
-        <label htmlFor="auth-code">קוד כניסה</label>
-        <input id="auth-code" ref={codeInput} type="text" required dir="ltr" maxLength={6} inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" value={token} onChange={event => setToken(event.target.value.replace(/[^0-9]/g, ''))}/>
-        <button className="primary" disabled={busy || token.length !== 6} type="submit">כניסה</button>
-      </form>
+      <p role="status">אם הכתובת <bdi>{email}</bdi> מורשית, יגיע אליה קישור כניסה. פתחו אותו באותו מכשיר ובאותו דפדפן.</p>
       <div className="signin-options">
-        <button className="quiet" disabled={busy} type="button" onClick={sendCode}>שליחת קוד מחדש</button>
-        <button className="quiet" disabled={busy} type="button" onClick={() => { setErrorText(''); setToken(''); setStep('email'); }}>שינוי כתובת מייל</button>
+        <button className="quiet" disabled={busy} type="button" onClick={sendLink}>שליחת קישור מחדש</button>
+        <button className="quiet" disabled={busy} type="button" onClick={() => { setErrorText(''); setSent(false); }}>שינוי כתובת מייל</button>
       </div>
     </>}
     {errorText && <p className="signin-error" role="alert">{errorText}</p>}
@@ -128,7 +109,13 @@ function CloudRoot() {
   const initial = offlineOwner();
   const [userId, setUserId] = useState<string | null>(initial);
   const [ready, setReady] = useState(Boolean(initial));
+  const [linkFailed, setLinkFailed] = useState(false);
+  const [linkReady, setLinkReady] = useState(false);
   useEffect(() => {
+    let active = true;
+    void finishEmailLink().then(ok => {
+      if (active) { setLinkFailed(!ok); setLinkReady(true); }
+    });
     const { data } = client!.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? (event === 'INITIAL_SESSION' ? offlineOwner() : null);
       if (session?.user.id || event === 'SIGNED_OUT') {
@@ -140,10 +127,10 @@ function CloudRoot() {
       setUserId(id);
       setReady(true);
     });
-    return () => data.subscription.unsubscribe();
+    return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
-  if (!ready) return <Gate title="מתחבר לרשימה"><p role="status">רק רגע…</p></Gate>;
-  return userId ? <SharedList key={userId} userId={userId}/> : <Login/>;
+  if (!ready || !linkReady) return <Gate title="מתחבר לרשימה"><p role="status">רק רגע…</p></Gate>;
+  return userId ? <SharedList key={userId} userId={userId}/> : <Login linkFailed={linkFailed}/>;
 }
 
 export default function Root() {

@@ -9,6 +9,26 @@ export const client = cloudMode && url && key ? createClient(url, key, {
   auth: { flowType: 'pkce', detectSessionInUrl: false },
 }) : null;
 
+let emailCallback: Promise<boolean> | undefined;
+export function finishEmailLink() {
+  return emailCallback ??= (async () => {
+    const at = new URL(window.location.href);
+    const hash = new URLSearchParams(at.hash.slice(1));
+    const code = at.searchParams.get('code');
+    const error = ['error', 'error_code', 'error_description'].some(name => at.searchParams.has(name) || hash.has(name));
+    if (!code && !error) return true;
+    const flowId = at.searchParams.get('sb_flow_id');
+    for (const name of ['code', 'sb_flow_id', 'error', 'error_code', 'error_description']) at.searchParams.delete(name);
+    if (['error', 'error_code', 'error_description'].some(name => hash.has(name))) at.hash = '';
+    window.history.replaceState(window.history.state, '', at.toString());
+    if (!code || error) return false;
+    try {
+      const { data, error: exchangeError } = await client!.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
+      return !exchangeError && Boolean(data.session);
+    } catch { return false; }
+  })();
+}
+
 export async function readCloud(): Promise<Snapshot | null> {
   const result = await client!.rpc('grocery_snapshot').abortSignal(AbortSignal.timeout(12000));
   if (result.error) throw result.error;
