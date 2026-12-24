@@ -10,6 +10,7 @@ export type Action =
   | { kind: 'add'; name: string }
   | { kind: 'buy'; name: string; expected?: string }
   | { kind: 'move'; name: string; expected?: string; before: string | null; beforeExpected?: string }
+  | { kind: 'move_slots'; name: string; expected?: string; before: string | null; cohort: { name: string; generation?: string }[] }
   | { kind: 'remove'; name: string; id: string; expected?: string }
   | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; details?: Item; replaceBoughtGeneration?: string | null }
   | { kind: 'undo'; name: string; removal: string; item: Item; position: number };
@@ -38,6 +39,10 @@ export function reduceLocal(list: List, action: Action): List {
     case 'move':
       return existing && (action.before === null || list.active.some(row => row.name === action.before)) ?
         withOrder(list, placeBefore(order.map(name => ({ name })), existing, action.before).map(row => row.name)) : list;
+    case 'move_slots': {
+      const next = reorderSlots(order.map(name => ({name})), action, list.active);
+      return next ? withOrder(list,next.map(row=>row.name)) : list;
+    }
     case 'buy': return existing ? withOrder(markBought(list, existing), order) : list;
     case 'edit': {
       const details = action.details;
@@ -71,6 +76,19 @@ function placeBefore<T extends { name: string }>(ordered: T[], item: T, before: 
   next.splice(position, 0, item);
   return next;
 }
+type SlotMove = {name:string;before?:string|null;cohort?:{name:string;generation?:string}[]};
+function reorderSlots<T extends {name:string}>(ordered:T[], move:SlotMove, active:{name:string;generation?:string}[]): T[] | undefined {
+  const specs = move.cohort ?? [];
+  const names = new Set(specs.map(row=>row.name));
+  if (specs.length < 2 || names.size !== specs.length || !names.has(move.name) || move.before === move.name || (move.before != null && !names.has(move.before))) return;
+  const rows = ordered.filter(row=>names.has(row.name));
+  const current = new Map(active.map(row=>[row.name,row.generation]));
+  if (rows.length !== specs.length || rows.some((row,index)=>row.name !== specs[index].name || !current.has(row.name) || current.get(row.name) !== specs[index].generation)) return;
+  const next = placeBefore(rows,rows.find(row=>row.name===move.name)!,move.before??null);
+  if (next.every((row,index)=>row===rows[index])) return;
+  let i=0;
+  return ordered.map(row=>names.has(row.name)?next[i++]:row);
+}
 const byHistoryDate = (a: RecordItem, b: RecordItem) => b.lastBought! - a.lastBought!;
 const byRank = (a: RecordItem, b: RecordItem) => b.rank - a.rank;
 
@@ -80,7 +98,7 @@ export type RecordItem = Item & {
 export type Snapshot = { id: string; revision: number; items: RecordItem[] };
 export type Operation = {
   id: string; kind: Action['kind'] | 'edit_history' | 'delete_history' | 'move_history'; name: string; generation: string | null;
-  details?: Purchase; newName?: string; before?: string | null; beforeGeneration?: string | null; replaceBoughtGeneration?: string;
+  details?: Purchase; newName?: string; cohort?: {name:string;generation?:string}[]; before?: string | null; beforeGeneration?: string | null; replaceBoughtGeneration?: string;
 };
 
 export function toOperation(snapshot: Snapshot, action: Action): Operation | undefined {
@@ -98,11 +116,13 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
   const anchor = action.kind === 'move' && action.before !== null ? snapshot.items.find(row => row.name === action.before && row.active) : undefined;
   if (action.kind === 'move' && (action.before === action.name || (action.before !== null && (!anchor ||
       (action.beforeExpected !== undefined && anchor.generation !== action.beforeExpected))))) return;
+  if (action.kind === 'move_slots' && !reorderSlots(snapshot.items.slice().sort(byRank),action,snapshot.items.filter(row=>row.active))) return;
   const kind = 'scope' in action && action.scope === 'history' ? (`${action.kind}_history` as const) : action.kind;
   return {
     id: action.kind === 'remove' ? action.id : crypto.randomUUID(),
     kind, name: action.name, generation: item?.generation ?? null,
     ...(replacement ? { replaceBoughtGeneration: replacement } : {}),
+    ...(action.kind === 'move_slots' ? {before:action.before,cohort:action.cohort} : {}),
     ...(action.kind === 'move' ? { before: action.before, beforeGeneration: anchor?.generation ?? null } : {}),
     ...('details' in action && action.details ? { details: detailsOf(action.details), newName: action.details.name } : {}),
   };
@@ -124,6 +144,12 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
     };
   } else {
     if (!item || item.generation !== generation || kind === 'move_history') return snapshot;
+    if (kind === 'move_slots') {
+      const next=reorderSlots(snapshot.items.slice().sort(byRank),operation,snapshot.items.filter(row=>row.active));
+      if (!next) return snapshot;
+      const max = Math.max(...snapshot.items.map(row=>row.rank));
+      return { ...snapshot, revision, items: next.map((row,index)=>({...row,rank:max+next.length-index})) };
+    }
     if (kind === 'move') {
       const ordered = snapshot.items.slice().sort(byRank);
       const before = operation.before ?? null;

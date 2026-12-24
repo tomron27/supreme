@@ -710,3 +710,66 @@ test('category sorting and filtering are separate flat views that leave saved or
   await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
   await page.reload(); await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
 });
+
+test('category reordering stays in place, rejects cross-category drops and preserves separate manual slots', async ({page,isMobile,context},testInfo) => {
+  if(isMobile) await page.setViewportSize({width:390,height:840});
+  await page.goto('/');
+  for(const name of ['אורז','גזר','טחינה']) {await entry(page).fill(name);await entry(page).press('Enter');}
+  const names=page.locator('.active-list .item-name'), bought=page.locator('.history-list .item-name');
+  const manual=await names.allTextContents(), past=await bought.allTextContents();
+  const snap=(state:string)=>page.screenshot({path:testInfo.outputPath(`supreme-review-${state}-${isMobile?'mobile':'desktop'}.png`),fullPage:true,animations:'disabled'});
+  await page.evaluate(()=>document.fonts.ready);
+  await sortMenu(page).click();await page.getByRole('button',{name:'לפי קטגוריות',exact:true}).click();
+  const categoryOrder=await names.allTextContents();
+  await sortMenu(page).click();await page.getByRole('button',{name:'סידור בתוך קטגוריות',exact:true}).click();
+  await expect(names).toHaveText(categoryOrder);
+  await expect(page.getByText('גררו רק בין פריטים באותה קטגוריה.',{exact:true})).toBeVisible();
+  await expect(row(page,'חלב, כמות 2').locator('.sort-handle')).toHaveCount(0);
+  const rice=row(page,'אורז, כמות 1').locator('.sort-handle');
+  await snap('category-edit');
+  const drag = async (from:ReturnType<Page['locator']>,to:ReturnType<Page['locator']>, blocked:boolean) => {
+    const first=(await from.boundingBox())!,last=(await to.boundingBox())!;
+    const x1=first.x+first.width*.5,y1=first.y+first.height*.5,x2=last.x+last.width*.5,y2=last.y+last.height*.2;
+    if(isMobile) {
+      const cdp=await context.newCDPSession(page);
+      try {
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x1,y:y1}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x2,y:y2}]});
+        if(blocked) await expect(page.locator('.drop-before,.drop-after')).toHaveCount(0);
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      } finally {await cdp.detach();}
+    } else {
+      await page.mouse.move(x1,y1);await page.mouse.down();await page.mouse.move(x2,y2,{steps:8});
+      if(blocked) await expect(page.locator('.drop-before,.drop-after')).toHaveCount(0);
+      await page.mouse.up();
+    }
+  };
+  await drag(rice,row(page,'חלב, כמות 2'),true);
+  await expect(names).toHaveText(categoryOrder);
+  await drag(rice,row(page,'טחינה, כמות 1'),false);
+  const revised=categoryOrder.map(n=>n==='אורז'?'טחינה':n==='טחינה'?'אורז':n);
+  await expect(names).toHaveText(revised);
+  await rice.press('ArrowUp');await expect(names).toHaveText(revised);
+  await page.getByRole('button',{name:'סיום',exact:true}).click();
+  await expect(names).toHaveText(revised);
+  await expect(bought).toHaveText(past);
+  await snap('category-reordered');
+  await page.getByRole('button',{name:'סינון לפי קטגוריה',exact:true}).click();
+  await page.getByRole('button',{name:'מזווה ובישול',exact:true}).click();
+  await sortMenu(page).click();await page.getByRole('button',{name:'סידור בתוך קטגוריות',exact:true}).click();
+  await expect(names).toHaveText(['אורז','טחינה','פסטה']);
+  await page.getByRole('button',{name:'סיום',exact:true}).click();
+  await expect(page.getByRole('button',{name:'סינון: מזווה ובישול',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'ניקוי סינון',exact:true}).click();
+  await sortMenu(page).click();await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  const edited=manual.map(n=>n==='אורז'?'טחינה':n==='טחינה'?'אורז':n);
+  await expect(names).toHaveText(edited);
+  await snap('manual-slots');
+  await sortMenu(page).click();await page.getByRole('button',{name:'סידור ידני',exact:true}).click();
+  await row(page,'חלב, כמות 2').locator('.sort-handle').press('Home');
+  const global=['חלב',...edited.filter(n=>n!=='חלב')];
+  await expect(names).toHaveText(global);
+  await page.getByRole('button',{name:'סיום',exact:true}).click();
+  await page.reload();await expect(names).toHaveText(global);
+  await hasNoOverflow(page);
+});

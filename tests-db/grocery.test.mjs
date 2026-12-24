@@ -28,6 +28,7 @@ before(async () => {
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001500_bought_reorder.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001600_keep_to_buy_slot.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001800_personal_category_dictionary.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261224001900_reorder_category_slots.sql", import.meta.url), "utf8"));
 });
 after(() => db.close());
 
@@ -807,4 +808,28 @@ test('personal category overrides stay private across accounts and reset cleanly
   });
   await as(otherMember, async () => assert.equal((await read())[0].category,'drinks'));
   await as(null, async () => { await assert.rejects(read,{code:'42501'}); await assert.rejects(() => set('טחינה','produce'),{code:'42501'}); });
+});
+
+test('category slot moves are atomic, preserve unrelated and parked positions, and reject stale or unauthorized moves', async () => {
+  const list = await as(owner,()=>create('Synthetic category slot list'));
+  const call = (id,before,cohort) => scalar('select public.grocery_move_slots_for($1,$2,$3,$4,$5::jsonb) data',[list,id,'Rice',before,JSON.stringify(cohort)]);
+  await as(owner,async()=>{
+    const ids = Object.fromEntries(['Rice','Carrot','Pasta','Milk','Tahini'].map(name=>[name,randomUUID()]));
+    for(const [name,id] of Object.entries(ids)) await writeFor(list,'add',name,{id});
+    await writeFor(list,'buy','Milk',{generation:ids.Milk});
+    const cohort=['Tahini','Pasta','Rice'].map(name=>({name,generation:ids[name]}));
+    const id=randomUUID();
+    const moved=await call(id,'Tahini',cohort);
+    assert.equal(moved.applied,true);
+    assert.deepEqual(order(moved.snapshot),['Rice','Tahini','Carrot','Pasta']);
+    assert.deepEqual(await call(id,'Tahini',cohort),moved);
+    const stale=await call(randomUUID(),'Tahini',cohort);
+    assert.equal(stale.applied,false);
+    assert.equal(stale.snapshot.revision,moved.snapshot.revision);
+    const generation=moved.snapshot.items.find(row=>row.name==='Milk').generation;
+    const restored=await writeFor(list,'add','Milk',{generation});
+    assert.deepEqual(order(restored.snapshot),['Rice','Milk','Tahini','Carrot','Pasta']);
+  });
+  await as(outsider,()=>assert.rejects(()=>call(randomUUID(),null,[]),{code:'42501'}));
+  await as(null,()=>assert.rejects(()=>call(randomUUID(),null,[]),{code:'42501'}));
 });

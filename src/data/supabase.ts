@@ -62,6 +62,14 @@ export async function readCloud(listId: string): Promise<Snapshot | null> {
 }
 
 export async function applyCloud(listId: string, operation: Operation): Promise<{ applied: boolean; snapshot: Snapshot }> {
+  if (operation.kind === 'move_slots') {
+    const result = await client!.rpc('grocery_move_slots_for', {
+      p_list: listId, p_operation_id: operation.id, p_name: operation.name,
+      p_before: operation.before ?? null, p_cohort: operation.cohort,
+    }).abortSignal(AbortSignal.timeout(12000));
+    if (result.error) throw result.error;
+    return result.data;
+  }
   if (operation.kind === 'move_history') {
     const result = await client!.rpc('grocery_move_bought_for', {
       p_list: listId, p_operation_id: operation.id, p_name: operation.name, p_generation: operation.generation,
