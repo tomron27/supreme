@@ -2,18 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { GroceryArt, Icon } from './art';
 import { Brand } from './Brand';
-import { loadList, markBought, MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, newItem, pastSuggestions, STORAGE_KEY } from './model';
-import type { History, Item, List } from './model';
+import { loadList, markBought, MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, restoreItem, STORAGE_KEY, updateItem } from './model';
+import type { Item, List } from './model';
 
 type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
 type Undo = { name: string; status: string; apply: (list: List) => List | null };
 
-function EditItem({ item, history, onSave, onCancel, onDelete }: {
-  item: Item; history?: History; onSave: (item: Item) => void; onCancel: () => void; onDelete: () => void;
+function EditItem({ item, onSave, onCancel, onDelete }: {
+  item: Item; onSave: (item: Item) => void; onCancel: () => void; onDelete: () => void;
 }) {
   const [quantity, setQuantity] = useState(String(item.quantity));
   const [note, setNote] = useState(item.note);
-  const suggestions = pastSuggestions(history);
   const n = Number(quantity);
   const valid = quantity !== '' && Number.isInteger(n) && n >= 1 && n <= MAX_QUANTITY;
   function save(event: FormEvent) {
@@ -38,11 +37,6 @@ function EditItem({ item, history, onSave, onCancel, onDelete }: {
         <input id="edit-note" maxLength={MAX_NOTE} placeholder="למשל: רק אם יש במבצע" dir={note ? 'auto' : 'rtl'} value={note} onChange={event => setNote(event.target.value)}/>
       </div>
     </div>
-    {((suggestions.quantity && suggestions.quantity !== n) || (suggestions.note && suggestions.note !== note)) && <div className="suggested-fields">
-      <span className="muted">מקניות קודמות:</span>
-      {suggestions.quantity && suggestions.quantity !== n && <button className="chip" type="button" onClick={() => setQuantity(String(suggestions.quantity))}>כמות <bdi dir="ltr">{suggestions.quantity}</bdi></button>}
-      {suggestions.note && suggestions.note !== note && <button className="chip" type="button" onClick={() => setNote(suggestions.note!)}>הערה: <bdi>{suggestions.note}</bdi></button>}
-    </div>}
     <div className="edit-actions">
       <button className="primary" type="submit" disabled={!valid}>שמירה</button>
       <button className="quiet" type="button" onClick={onCancel}>ביטול</button>
@@ -126,7 +120,7 @@ export default function App() {
       return;
     }
     setList(current => current.active.some(item => item.name === name) ? current :
-      { ...current, active: [newItem(name), ...current.active] });
+      { ...current, active: [restoreItem(name, current.history.find(entry => entry.name === name)), ...current.active] });
     setAnnouncement(choice.type === 'history' ? `${name} חזר לרשימה` : `${name} נוסף לרשימה`);
     if (fromHistory) {
       listHeading.current?.focus({ preventScroll: true });
@@ -165,26 +159,23 @@ export default function App() {
   }
 
   function remove(item: Item, bought: boolean) {
-    const position = list.active.findIndex(row => row.name === item.name);
-    const oldHistory = list.history.find(entry => entry.name === item.name);
-    const oldPosition = list.history.findIndex(entry => entry.name === item.name);
-    const next = bought ? markBought(list, item) : { ...list, active: list.active.filter(row => row.name !== item.name) };
-    const checkedEntry = bought ? next.history[0] : undefined;
-    setList(next);
     if (editing === item.name) setEditing(null);
     listHeading.current?.focus({ preventScroll: true });
-    const status = bought ? 'סומן כנקנה' : 'הוסר מהרשימה';
+    if (bought) {
+      setList(current => markBought(current, item));
+      setUndo(null);
+      setAnnouncement(`${item.name} הועבר לקניות קודמות`);
+      return;
+    }
+    const position = list.active.findIndex(row => row.name === item.name);
+    setList(current => ({ ...current, active: current.active.filter(row => row.name !== item.name) }));
+    const status = 'הוסר מהרשימה';
     setAnnouncement(`${item.name}: ${status}`);
     setUndo({ name: item.name, status, apply: current => {
       if (current.active.some(row => row.name === item.name)) return null;
       const active = current.active.slice();
       active.splice(position, 0, item);
-      const history = current.history.slice();
-      if (bought && history.find(entry => entry.name === item.name) === checkedEntry) {
-        history.splice(history.findIndex(entry => entry.name === item.name), 1);
-        if (oldHistory) history.splice(oldPosition, 0, oldHistory);
-      }
-      return { active, history };
+      return { ...current, active };
     }});
   }
 
@@ -229,7 +220,6 @@ export default function App() {
               </li>)}
             </ul>}
           </form>
-          <p className="composer-hint">אפשר להקליד גם שם של פריט שכבר קנית.</p>
         </div>
 
         <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>לקנייה</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
@@ -244,8 +234,8 @@ export default function App() {
                 <button className="item-edit quiet" type="button" aria-label={`עריכת ${item.name}`} aria-expanded={editing === item.name}
                   onClick={() => { if (editing === item.name) closeEditor(); else { focusNewEditor.current = true; setEditing(item.name); } }}><Icon name={editing === item.name ? 'close' : 'edit'} size={18}/></button>
               </div>
-              {editing === item.name && <EditItem item={item} history={list.history.find(entry => entry.name === item.name)} onCancel={closeEditor}
-                onSave={updated => { setList(current => ({ ...current, active: current.active.map(row => row.name === item.name ? updated : row) })); closeEditor(); setAnnouncement(`השינויים בפריט ${item.name} נשמרו`); }}
+              {editing === item.name && <EditItem item={item} onCancel={closeEditor}
+                onSave={updated => { setList(current => updateItem(current, updated)); closeEditor(); setAnnouncement(`השינויים בפריט ${item.name} נשמרו`); }}
                 onDelete={() => remove(item, false)}/>}
             </li>)}
           </ul>}

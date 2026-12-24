@@ -6,7 +6,7 @@ export const STORAGE_KEY = 'sofrim:list:v1';
 
 export type Purchase = { quantity: number; note: string };
 export type Item = Purchase & { name: string };
-export type History = { name: string; purchases: Purchase[] };
+export type History = { name: string; purchases: Purchase[]; latest?: Purchase };
 export type List = { active: Item[]; history: History[] };
 
 // The entered name identifies the item. Only edge spaces and equivalent Unicode
@@ -28,21 +28,19 @@ export function markBought(list: List, item: Item): List {
   };
 }
 
-function mostFrequent<T>(values: T[]): T | undefined {
-  const counts = new Map<T, number>();
-  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-  let best: T | undefined;
-  let max = 0;
-  // In a tie, prefer the value from the most recent purchase.
-  for (const [value, count] of counts) if (count > max) { best = value; max = count; }
-  return best;
+// Old lists have only purchase records. Their first record is the latest purchase.
+export function restoreItem(name: string, history?: History): Item {
+  const item = newItem(name);
+  const latest = history?.latest ?? history?.purchases[0];
+  return latest ? { ...item, quantity: latest.quantity, note: latest.note } : item;
 }
 
-export function pastSuggestions(entry?: History) {
-  const purchases = entry?.purchases ?? [];
+export function updateItem(list: List, item: Item): List {
   return {
-    quantity: mostFrequent(purchases.map(purchase => purchase.quantity)),
-    note: mostFrequent(purchases.map(purchase => purchase.note).filter(Boolean)),
+    active: list.active.map(old => old.name === item.name ? item : old),
+    // Keep edits for previously purchased items even if a later removal isn't a purchase.
+    history: list.history.map(entry => entry.name === item.name ?
+      { ...entry, latest: { quantity: item.quantity, note: item.note } } : entry),
   };
 }
 
@@ -75,7 +73,7 @@ function isList(value: unknown): value is List {
   const { active, history } = value;
   return Array.isArray(active) && Array.isArray(history) &&
     active.every(item => isRecord(item) && isName(item.name) && isPurchase(item)) &&
-    history.every(entry => isRecord(entry) && isName(entry.name) && Array.isArray(entry.purchases) && entry.purchases.every(isPurchase)) &&
+    history.every(entry => isRecord(entry) && isName(entry.name) && Array.isArray(entry.purchases) && entry.purchases.every(isPurchase) && (entry.latest === undefined || isPurchase(entry.latest))) &&
     new Set(active.map(item => item.name)).size === active.length &&
     new Set(history.map(entry => entry.name)).size === history.length;
 }
