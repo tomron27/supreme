@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 
-const root = new URL('../dist/', import.meta.url);
+const buildDir = process.argv[2] ?? 'dist';
+const root = new URL(`../${buildDir}/`, import.meta.url);
 const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter(file => file.isFile() && file.name !== 'sw.js')
   .map(file => (file.parentPath + '/' + file.name).slice(root.pathname.length).replace(/^\//, ''))

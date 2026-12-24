@@ -104,3 +104,16 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
   footer{margin-top:24px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+.signin{width:min(100%,460px);margin:clamp(20px,7vh,65px) auto 0;border:1px solid var(--line);border-radius:21px;background:var(--paper);padding:clamp(18px,6vw,30px);box-shadow:0 2px 5px rgb(25 49 36 / .05);overflow-wrap:anywhere}
+.signin h1{font-size:clamp(25px,7vw,32px);line-height:1.2;letter-spacing:-.037em;margin-block-end:8px}
+.signin p{font-size:15px;color:var(--muted)}
+.signin form{display:grid;gap:7px;margin-block-start:22px}
+.signin label{font-size:14px;font-weight:700}
+.signin input{min-height:48px;width:100%;padding-inline:11px;background:var(--paper);border:1px solid #cbdacb;border-radius:10px;font-size:16px}
+.signin form .primary{margin-block-start:7px}
+.signin-options,.account{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 12px}
+.signin-options{margin-block-start:7px}
+.signin-options button,.account button,.sync-message button{padding-inline:8px;font-size:13px;font-weight:690}
+.signin .signin-error{color:#842d22;margin-block-start:10px}
+.sync-message{display:grid;gap:3px;padding:9px 12px;margin-block-end:13px;border:1px solid #d5ddd0;background:#f0f3ea;border-radius:12px;color:#375847;font-size:13px}
+.sync-notice{display:flex;align-items:center;justify-content:space-between;gap:6px}

@@ -11,14 +11,18 @@
     "build": "tsc --noEmit && vite build && node scripts/pwa.mjs",
     "preview": "vite preview",
     "test": "playwright test",
-    "demo:html": "npm run build && node scripts/standalone.mjs"
+    "demo:html": "npm run build && node scripts/standalone.mjs",
+    "build:staging": "tsc --noEmit && vite build --mode staging --outDir dist-staging && node scripts/pwa.mjs dist-staging",
+    "test:db": "node --test tests-db/*.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/heebo": "5.2.8",
+    "@supabase/supabase-js": "2.121.0",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@playwright/test": "1.60.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

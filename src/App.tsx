@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { GroceryArt, Icon } from './art';
 import { Brand } from './Brand';
-import { loadList, markBought, MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, restoreItem, STORAGE_KEY, updateItem } from './model';
-import type { Item, List } from './model';
+import { MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches } from './model';
+import type { Action, VisibleItem, VisibleList } from './data/list';
 
 type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
-type Undo = { name: string; status: string; apply: (list: List) => List | null };
+type Undo = Extract<Action, { kind: 'undo' }>;
 
 function EditItem({ item, onSave, onCancel, onDelete }: {
-  item: Item; onSave: (item: Item) => void; onCancel: () => void; onDelete: () => void;
+  item: VisibleItem; onSave: (item: VisibleItem) => void; onCancel: () => void; onDelete: () => void;
 }) {
   const [quantity, setQuantity] = useState(String(item.quantity));
   const [note, setNote] = useState(item.note);
@@ -45,14 +45,13 @@ function EditItem({ item, onSave, onCancel, onDelete }: {
   </form>;
 }
 
-export default function App() {
-  const [initial] = useState(loadList);
-  const [list, setList] = useState(initial.list);
-  const [storageProblem, setStorageProblem] = useState(initial.problem);
+export default function App({ list, dispatch, storageProblem, device, message, account }: {
+  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; device?: string; message?: ReactNode; account?: ReactNode;
+}) {
   const [query, setQuery] = useState('');
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ name: string; generation?: string } | null>(null);
   const [highlight, setHighlight] = useState('');
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -77,12 +76,11 @@ export default function App() {
       .map(item => ({ type: 'history' as const, name: item.name })),
   ].slice(0, 6) as Choice[] : [];
   const dropdown = showChoices && choices.length > 0;
+  const isEditing = (item: VisibleItem) => Boolean(editing?.name === item.name && editing.generation === item.generation);
 
   useEffect(() => {
-    if (initial.problem) return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); setStorageProblem(false); }
-    catch { setStorageProblem(true); }
-  }, [list, initial.problem]);
+    if (editing && !list.active.some(item => item.name === editing.name && item.generation === editing.generation)) setEditing(null);
+  }, [editing, list.active]);
 
   useEffect(() => {
     if (!undo) return;
@@ -119,8 +117,7 @@ export default function App() {
       setAnnouncement(`${name} כבר ברשימה`);
       return;
     }
-    setList(current => current.active.some(item => item.name === name) ? current :
-      { ...current, active: [restoreItem(name, current.history.find(entry => entry.name === name)), ...current.active] });
+    dispatch({ kind: 'add', name });
     setAnnouncement(choice.type === 'history' ? `${name} חזר לרשימה` : `${name} נוסף לרשימה`);
     if (fromHistory) {
       listHeading.current?.focus({ preventScroll: true });
@@ -154,40 +151,35 @@ export default function App() {
   }
 
   function closeEditor() {
-    focusAfterEdit.current = editing;
+    focusAfterEdit.current = editing?.name ?? null;
     setEditing(null);
   }
 
-  function remove(item: Item, bought: boolean) {
-    if (editing === item.name) setEditing(null);
+  function remove(item: VisibleItem, bought: boolean) {
+    if (editing?.name === item.name) setEditing(null);
     listHeading.current?.focus({ preventScroll: true });
     if (bought) {
-      setList(current => markBought(current, item));
+      dispatch({ kind: 'buy', name: item.name, expected: item.generation });
       setUndo(null);
       setAnnouncement(`${item.name} הועבר לקניות קודמות`);
       return;
     }
     const position = list.active.findIndex(row => row.name === item.name);
-    setList(current => ({ ...current, active: current.active.filter(row => row.name !== item.name) }));
-    const status = 'הוסר מהרשימה';
-    setAnnouncement(`${item.name}: ${status}`);
-    setUndo({ name: item.name, status, apply: current => {
-      if (current.active.some(row => row.name === item.name)) return null;
-      const active = current.active.slice();
-      active.splice(position, 0, item);
-      return { ...current, active };
-    }});
+    const removal = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+    dispatch({ kind: 'remove', name: item.name, id: removal, expected: item.generation });
+    setAnnouncement(`${item.name}: הוסר מהרשימה`);
+    setUndo({ kind: 'undo', name: item.name, removal, position, item });
   }
 
   return <main className="shell">
     <header className="topbar">
       <Brand/>
-      <div className="device"><span className="dot"/>אב־טיפוס מקומי</div>
+      <div className="device"><span className="dot"/>{device ?? 'אב־טיפוס מקומי'}</div>
     </header>
 
     <section className="hero" aria-labelledby="title">
       <div className="hero-copy">
-        <div className="hero-kicker"><span/> הרשימה שלי</div>
+        <div className="hero-kicker"><span/> {device ? 'הרשימה שלנו' : 'הרשימה שלי'}</div>
         <h1 id="title">רשימת הקניות</h1>
         <p>{list.active.length === 0 ? 'אין פריטים לקנייה' : list.active.length === 1 ? 'פריט אחד לקנייה' : <><bdi dir="ltr">{list.active.length}</bdi> פריטים לקנייה</>}</p>
       </div>
@@ -195,6 +187,7 @@ export default function App() {
     </section>
 
     {storageProblem && <p className="storage-warning" role="status">לא הצלחנו לשמור במכשיר. שינויים בדף הזה עלולים להיעלם בסגירה.</p>}
+    {message}
     <div className="workspace">
       <section className="shopping" aria-labelledby="active-title">
         <div className="composer-wrap">
@@ -231,11 +224,11 @@ export default function App() {
                 <button className="check-button" type="button" aria-label={`סימון ${item.name} כנקנה`} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
                 <div className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</div>
                 <bdi className="quantity" aria-label={`כמות ${item.quantity}`}>×{item.quantity}</bdi>
-                <button className="item-edit quiet" type="button" aria-label={`עריכת ${item.name}`} aria-expanded={editing === item.name}
-                  onClick={() => { if (editing === item.name) closeEditor(); else { focusNewEditor.current = true; setEditing(item.name); } }}><Icon name={editing === item.name ? 'close' : 'edit'} size={18}/></button>
+                <button className="item-edit quiet" type="button" aria-label={`עריכת ${item.name}`} aria-expanded={isEditing(item)}
+                  onClick={() => { if (isEditing(item)) closeEditor(); else { focusNewEditor.current = true; setEditing({ name: item.name, generation: item.generation }); } }}><Icon name={isEditing(item) ? 'close' : 'edit'} size={18}/></button>
               </div>
-              {editing === item.name && <EditItem item={item} onCancel={closeEditor}
-                onSave={updated => { setList(current => updateItem(current, updated)); closeEditor(); setAnnouncement(`השינויים בפריט ${item.name} נשמרו`); }}
+              {isEditing(item) && <EditItem item={item} onCancel={closeEditor}
+                onSave={updated => { dispatch({ kind: 'edit', name: updated.name, details: { quantity: updated.quantity, note: updated.note }, expected: updated.generation }); closeEditor(); setAnnouncement(`השינויים בפריט ${item.name} נשמרו`); }}
                 onDelete={() => remove(item, false)}/>}
             </li>)}
           </ul>}
@@ -257,12 +250,11 @@ export default function App() {
       </section>
     </div>
 
-    <footer><Icon name="local" size={17}/> הנתונים נשמרים בדפדפן הזה בלבד.</footer>
+    {account ?? <footer><Icon name="local" size={17}/> הנתונים נשמרים בדפדפן הזה בלבד.</footer>}
     <p className="sr-only" role="status">{announcement}</p>
-    {undo && <div className="toast"><span><bdi>{undo.name}</bdi>: {undo.status}</span><button type="button" onClick={() => {
-      const restored = undo.apply(list);
-      if (restored) { setList(restored); setAnnouncement('הפעולה בוטלה'); }
-      else setAnnouncement('הפריט כבר נמצא ברשימה');
+    {undo && <div className="toast"><span><bdi>{undo.name}</bdi>: הוסר מהרשימה</span><button type="button" onClick={() => {
+      if (list.active.some(item => item.name === undo.name)) setAnnouncement('הפריט כבר נמצא ברשימה');
+      else { dispatch(undo); setAnnouncement('הפעולה בוטלה'); }
       setUndo(null);
       listHeading.current?.focus({ preventScroll: true });
     }}>ביטול</button></div>}
