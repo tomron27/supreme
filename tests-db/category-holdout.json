@@ -1,0 +1,670 @@
+{
+  "scope": "Original regressions for exact matching, safe pack/size parsing, whole-phrase contrasts, no guessing, user override precedence. The reference result is not a live app result. Fixtures do not encode concurrent-user storage tests. Unknown is an expected safe result; tests are not a prevalence estimate.",
+  "sets": {
+    "noisy_holdout": [
+      {
+        "input": "2 יח׳ מלפפון פרסי",
+        "expect": "produce"
+      },
+      {
+        "input": "3 חבילות עגבניות שרי",
+        "expect": "produce"
+      },
+      {
+        "input": "1.2 קילו תפוחי אדמה לבנים",
+        "expect": "unknown",
+        "note": "weight before item intentionally unsupported"
+      },
+      {
+        "input": "עַגְבָנִיּוֹת שֶׁרִי",
+        "expect": "produce"
+      },
+      {
+        "input": "פטריות־מלך היער",
+        "expect": "produce"
+      },
+      {
+        "input": "מַלְפְּפוֹנים פַּרְסִיִּים",
+        "expect": "produce"
+      },
+      {
+        "input": "עגבניות    מגי 500 גר׳",
+        "expect": "produce"
+      },
+      {
+        "input": "3 חבילות של לחמניות שיפון",
+        "expect": "unknown",
+        "note": "not an explicit map alias"
+      },
+      {
+        "input": "לחם־שאור 750 גרם",
+        "expect": "bakery"
+      },
+      {
+        "input": "חֲלֵב דל־לקטוז 1 ליטר",
+        "expect": "dairy"
+      },
+      {
+        "input": "2 בקבוקים של יוגורט לשתייה",
+        "expect": "dairy"
+      },
+      {
+        "input": "קוטג’ 5%",
+        "expect": "dairy"
+      },
+      {
+        "input": "קרם פרש 200 גר׳",
+        "expect": "dairy"
+      },
+      {
+        "input": "פילה סלמון 500 גרם",
+        "expect": "meat"
+      },
+      {
+        "input": "3 יחידות פרגיות",
+        "expect": "meat"
+      },
+      {
+        "input": "1 אריזה של שניצל עוף טרי",
+        "expect": "meat"
+      },
+      {
+        "input": "3 שקיות של פלפל שחור גרוס",
+        "expect": "pantry"
+      },
+      {
+        "input": "טחינה גולמית 500 גרם",
+        "expect": "pantry"
+      },
+      {
+        "input": "טוּנָה בַּמַּיִם 160 גרם",
+        "expect": "pantry"
+      },
+      {
+        "input": "2 קופסה של קרם קוקוס",
+        "expect": "pantry"
+      },
+      {
+        "input": "2 חבילות דפי לזניה",
+        "expect": "pantry"
+      },
+      {
+        "input": "2 חבילות של דפי פילו קפואים",
+        "expect": "frozen"
+      },
+      {
+        "input": "סלמון קפוא 1 ק״ג",
+        "expect": "frozen"
+      },
+      {
+        "input": "צ׳יפס לתנור 750 גרם",
+        "expect": "frozen"
+      },
+      {
+        "input": "4 חבילות שְׁנִיצֵל תִּירָס",
+        "expect": "frozen"
+      },
+      {
+        "input": "אוכמניות קפואות 500 גרם",
+        "expect": "frozen"
+      },
+      {
+        "input": "צ׳יפס בשקית 150 גרם",
+        "expect": "snacks"
+      },
+      {
+        "input": "3 חבילות של פתי בר שוקולד",
+        "expect": "snacks"
+      },
+      {
+        "input": "1 אריזה של מסטיק ללא סוכר",
+        "expect": "snacks"
+      },
+      {
+        "input": "פיסטוקים קלויים 250 גרם",
+        "expect": "snacks"
+      },
+      {
+        "input": "2 בקבוקים של ג׳ינג׳ר אייל",
+        "expect": "drinks"
+      },
+      {
+        "input": "קפה פילטר 250 גרם",
+        "expect": "drinks"
+      },
+      {
+        "input": "מֵי קוֹקוֹס 250 מל",
+        "expect": "drinks"
+      },
+      {
+        "input": "קולה בלי סוכר 1.5 ליטר",
+        "expect": "drinks"
+      },
+      {
+        "input": "2 חבילות טבליות למדיח",
+        "expect": "cleaning"
+      },
+      {
+        "input": "נייר    אפייה 50 יחידות",
+        "expect": "cleaning"
+      },
+      {
+        "input": "ג׳ל למדיח 550 מ״ל",
+        "expect": "cleaning"
+      },
+      {
+        "input": "מגבוני ניקוי 80 יח׳",
+        "expect": "cleaning"
+      },
+      {
+        "input": "חיתולים מידה 4+",
+        "expect": "care"
+      },
+      {
+        "input": "חיתולי מידה 5",
+        "expect": "care"
+      },
+      {
+        "input": "2 חבילות של חיתולים מידה 6",
+        "expect": "care"
+      },
+      {
+        "input": "טיטול מידה NB",
+        "expect": "care"
+      },
+      {
+        "input": "חיתולים רב־פעמיים 12 יח׳",
+        "expect": "care"
+      },
+      {
+        "input": "חִתּוּלֵי שְׂחִיָּה",
+        "expect": "care"
+      },
+      {
+        "input": "2 חבילות טיטולים למבוגרים",
+        "expect": "care"
+      },
+      {
+        "input": "חיתולים לפגים מידה 0",
+        "expect": "care"
+      },
+      {
+        "input": "2 חבילות מגבוני החתלה",
+        "expect": "care"
+      },
+      {
+        "input": "משחה לתפרחת חיתולים 75 גרם",
+        "expect": "care"
+      },
+      {
+        "input": "פדים לאחר לידה 10 יחידות",
+        "expect": "care"
+      },
+      {
+        "input": "תמ״ל שלב 2",
+        "expect": "baby"
+      },
+      {
+        "input": "2 חבילות של פורמולה לתינוק שלב 1",
+        "expect": "baby"
+      },
+      {
+        "input": "פטמה לבקבוק 2 יח׳",
+        "expect": "baby"
+      },
+      {
+        "input": "מחית פירות לתינוקות 90 גר׳",
+        "expect": "baby"
+      },
+      {
+        "input": "2 חבילות חיתולים לכלבים",
+        "expect": "pets"
+      },
+      {
+        "input": "מזון רטוב לחתולים 85 גרם",
+        "expect": "pets"
+      },
+      {
+        "input": "שימורי חתולים 85 גר׳",
+        "expect": "pets"
+      },
+      {
+        "input": "חול מתגבש לחתול 5 ק״ג",
+        "expect": "pets"
+      }
+    ],
+    "contrast_pairs": [
+      {
+        "input": "חיתולים",
+        "expect": "care"
+      },
+      {
+        "input": "חיתולים לכלבים",
+        "expect": "pets"
+      },
+      {
+        "input": "חיתולים למבוגרים",
+        "expect": "care"
+      },
+      {
+        "input": "אבקת חלב לתינוק",
+        "expect": "baby"
+      },
+      {
+        "input": "משחת החתלה",
+        "expect": "care"
+      },
+      {
+        "input": "כפיות לתינוק",
+        "expect": "baby"
+      },
+      {
+        "input": "מגבונים לתינוקות",
+        "expect": "care"
+      },
+      {
+        "input": "מגבונים לפרקט",
+        "expect": "cleaning"
+      },
+      {
+        "input": "מגבונים לכלב",
+        "expect": "pets"
+      },
+      {
+        "input": "ג'ל רחצה",
+        "expect": "care"
+      },
+      {
+        "input": "ג'ל למדיח",
+        "expect": "cleaning"
+      },
+      {
+        "input": "מרכך לשיער",
+        "expect": "care"
+      },
+      {
+        "input": "מרכך לכביסה",
+        "expect": "cleaning"
+      },
+      {
+        "input": "שמפו לתינוק",
+        "expect": "care"
+      },
+      {
+        "input": "שמפו לשטיחים",
+        "expect": "cleaning"
+      },
+      {
+        "input": "שמפו לכלב",
+        "expect": "pets"
+      },
+      {
+        "input": "שמן גוף",
+        "expect": "care"
+      },
+      {
+        "input": "שמן קוקוס",
+        "expect": "pantry"
+      },
+      {
+        "input": "נייר טואלט",
+        "expect": "cleaning"
+      },
+      {
+        "input": "ניירות אורז",
+        "expect": "unknown",
+        "note": "not an exact map alias"
+      },
+      {
+        "input": "דפי אורז",
+        "expect": "pantry"
+      },
+      {
+        "input": "תירס מתוק טרי",
+        "expect": "produce"
+      },
+      {
+        "input": "תירס קפוא",
+        "expect": "frozen"
+      },
+      {
+        "input": "תירס בשימורים",
+        "expect": "pantry"
+      },
+      {
+        "input": "מלפפון פרסי",
+        "expect": "produce"
+      },
+      {
+        "input": "מלפפונים חמוצים",
+        "expect": "pantry"
+      },
+      {
+        "input": "פלפל אדום",
+        "expect": "produce"
+      },
+      {
+        "input": "פלפל שחור גרוס",
+        "expect": "pantry"
+      },
+      {
+        "input": "טונה טרייה",
+        "expect": "meat"
+      },
+      {
+        "input": "טונה במים",
+        "expect": "pantry"
+      },
+      {
+        "input": "טונה קפואה",
+        "expect": "frozen"
+      },
+      {
+        "input": "חזה עוף",
+        "expect": "meat"
+      },
+      {
+        "input": "חזה עוף קפוא",
+        "expect": "frozen"
+      },
+      {
+        "input": "אבקת מרק עוף",
+        "expect": "pantry"
+      },
+      {
+        "input": "צ'יפס בשקית",
+        "expect": "snacks"
+      },
+      {
+        "input": "צ'יפס קפוא",
+        "expect": "frozen"
+      },
+      {
+        "input": "שוקולד מריר",
+        "expect": "snacks"
+      },
+      {
+        "input": "שוקולד מריר לאפייה",
+        "expect": "pantry"
+      },
+      {
+        "input": "סודה לשתייה",
+        "expect": "pantry"
+      },
+      {
+        "input": "מים מוגזים",
+        "expect": "drinks"
+      },
+      {
+        "input": "חלב עמיד",
+        "expect": "dairy"
+      },
+      {
+        "input": "חלב קוקוס",
+        "expect": "pantry"
+      },
+      {
+        "input": "ריבת חלב",
+        "expect": "pantry"
+      },
+      {
+        "input": "תמרים מיובשים",
+        "expect": "snacks"
+      },
+      {
+        "input": "עגבניות תמר",
+        "expect": "produce"
+      }
+    ],
+    "false_positive_challenge": [
+      {
+        "input": "אוכל",
+        "expect": "unknown"
+      },
+      {
+        "input": "מוצרים",
+        "expect": "unknown"
+      },
+      {
+        "input": "מוצר כלשהו",
+        "expect": "unknown"
+      },
+      {
+        "input": "שקית",
+        "expect": "unknown"
+      },
+      {
+        "input": "אבקה",
+        "expect": "unknown"
+      },
+      {
+        "input": "נוזל",
+        "expect": "unknown"
+      },
+      {
+        "input": "חטיפי משי",
+        "expect": "unknown"
+      },
+      {
+        "input": "כרטיס מתנה",
+        "expect": "unknown"
+      },
+      {
+        "input": "מצלמה",
+        "expect": "unknown"
+      },
+      {
+        "input": "פנס קטן",
+        "expect": "unknown"
+      },
+      {
+        "input": "מברשת צבע",
+        "expect": "unknown"
+      },
+      {
+        "input": "סבון למטאטא",
+        "expect": "unknown"
+      },
+      {
+        "input": "יומן לתינוק",
+        "expect": "unknown"
+      },
+      {
+        "input": "קופסה לחיתולים",
+        "expect": "unknown"
+      },
+      {
+        "input": "פח חיתולים",
+        "expect": "unknown"
+      },
+      {
+        "input": "עוגת חיתולים",
+        "expect": "unknown"
+      },
+      {
+        "input": "מתנה עם חיתולים",
+        "expect": "unknown"
+      },
+      {
+        "input": "לא לקנות חיתולים",
+        "expect": "unknown"
+      },
+      {
+        "input": "חיתולים או מגבונים",
+        "expect": "unknown"
+      },
+      {
+        "input": "חיתולים וחלב",
+        "expect": "unknown"
+      },
+      {
+        "input": "שוקולד ושמפו ברשומה אחת",
+        "expect": "unknown"
+      },
+      {
+        "input": "כובע טבחים",
+        "expect": "unknown"
+      },
+      {
+        "input": "חלבון בצבע ירוק",
+        "expect": "unknown"
+      },
+      {
+        "input": "תמיסה לאקווריום לניקוי זכוכית",
+        "expect": "unknown"
+      },
+      {
+        "input": "חותך פיצה",
+        "expect": "unknown"
+      },
+      {
+        "input": "טופו צעצוע",
+        "expect": "unknown"
+      },
+      {
+        "input": "ערכת יצירה בצורת תותים",
+        "expect": "unknown"
+      },
+      {
+        "input": "ספר על לחם מחמצת",
+        "expect": "unknown"
+      },
+      {
+        "input": "מטלית עדשות למצלמה",
+        "expect": "unknown"
+      },
+      {
+        "input": "כרית שינה",
+        "expect": "unknown"
+      },
+      {
+        "input": "שלוש שקיות פלסטיק מחנות כלי עבודה",
+        "expect": "unknown"
+      },
+      {
+        "input": "מגש להנחת קפה",
+        "expect": "unknown"
+      },
+      {
+        "input": "כרטיס מתנה לחנות חיות",
+        "expect": "unknown"
+      },
+      {
+        "input": "מחברת כתומה",
+        "expect": "unknown"
+      },
+      {
+        "input": "תיקון ברז מים",
+        "expect": "unknown"
+      },
+      {
+        "input": "בריסטה",
+        "expect": "unknown"
+      },
+      {
+        "input": "32",
+        "expect": "unknown"
+      },
+      {
+        "input": "???",
+        "expect": "unknown"
+      },
+      {
+        "input": "חלביותי",
+        "expect": "unknown"
+      },
+      {
+        "input": "סבוניה",
+        "expect": "unknown"
+      },
+      {
+        "input": "קנולה בהדפס",
+        "expect": "unknown"
+      },
+      {
+        "input": "מגן ספה לחתול",
+        "expect": "unknown"
+      },
+      {
+        "input": "פרח באגרטל",
+        "expect": "unknown"
+      },
+      {
+        "input": "טעם של גרעינים",
+        "expect": "unknown"
+      },
+      {
+        "input": "חומץ וסודה יחד",
+        "expect": "unknown"
+      },
+      {
+        "input": "בצלצול לא מזון",
+        "expect": "unknown"
+      },
+      {
+        "input": "קלוריות",
+        "expect": "unknown"
+      },
+      {
+        "input": "תינוק",
+        "expect": "unknown"
+      },
+      {
+        "input": "מטהר",
+        "expect": "unknown"
+      },
+      {
+        "input": "נייר",
+        "expect": "unknown"
+      },
+      {
+        "input": "שמנים לאופניים",
+        "expect": "unknown"
+      }
+    ],
+    "override_precedence": [
+      {
+        "input": "חיתולים",
+        "expect": "baby",
+        "overrides": {
+          "חיתולים": "baby"
+        }
+      },
+      {
+        "input": "טָחִינָה",
+        "expect": "snacks",
+        "overrides": {
+          "טחינה": "snacks"
+        }
+      },
+      {
+        "input": "כרטיס מתנה",
+        "expect": "pantry",
+        "overrides": {
+          "כרטיס מתנה": "pantry"
+        }
+      },
+      {
+        "input": "חיתולים",
+        "expect": "care",
+        "overrides": {
+          "טיטולים": "baby"
+        }
+      },
+      {
+        "input": "חיתולים",
+        "expect": "unknown",
+        "overrides": {
+          "חיתולים": "unknown"
+        }
+      },
+      {
+        "input": "חיתולים לכלבים",
+        "expect": "pets",
+        "overrides": {
+          "חיתולים": "baby"
+        }
+      }
+    ]
+  }
+}

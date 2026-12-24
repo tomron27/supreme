@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from "node:fs";
 import test from 'node:test';
 import {fixture,challenge} from './category-fixture.mjs';
 import {categorize, categoryKey} from '../src/categoryDictionary.ts';
@@ -23,3 +24,17 @@ test('separate challenge set rejects false matches and retains improved coverage
   }
   assert.ok(covered>=19,`challenge coverage fell to ${covered}`);
 });
+
+const {sets: holdout} = JSON.parse(readFileSync(new URL('./category-holdout.json',import.meta.url),'utf8'));
+for (const [set, entries] of Object.entries(holdout)) {
+  test(`independently written category check: ${set}`, () => {
+    for (const {input,expect,overrides = {}} of entries) {
+      const personal = new Map(Object.entries(overrides).map(([name,category]) => {
+        const key = categoryKey(name);
+        return [key,{key,name,category}];
+      }));
+      assert.equal(categorize(input,personal).category,expect,input);
+      if (personal.has(categoryKey(input))) assert.equal(categorize(input,personal).source,'personal',input);
+    }
+  });
+}
