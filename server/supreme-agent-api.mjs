@@ -10,12 +10,12 @@ let pool;
 
 function parseRoute(method, path) {
   if (path === '/api/v1/lists' && method === 'GET') return {action:'lists'};
-  const match = /^\/api\/v1\/lists\/([0-9a-f-]+)(?:\/(items|items\/bought|invitations))?$/i.exec(path);
+  const match = /^\/api\/v1\/lists\/([0-9a-f-]+)(?:\/(items|items\/bought|invitations|operations))?$/i.exec(path);
   if (!match || !uuid.test(match[1])) return null;
   const [, id, tail] = match;
   if (method === 'GET' && !tail) return {action:'read',id};
   if (method !== 'POST') return null;
-  const action = {items:'add','items/bought':'buy',invitations:'invite'}[tail];
+  const action = {items:'add','items/bought':'buy',invitations:'invite',operations:'operations'}[tail];
   return action ? {action,id} : null;
 }
 
@@ -42,9 +42,35 @@ async function body(req) {
   }
   return null;
 }
+const text=(value,max,min=0)=>typeof value==='string' && [...value].length>=min && [...value].length<=max && !/\p{Cc}/u.test(value);
+const name=value=>text(value,80,1) && value===value.trim() && value===value.normalize('NFC');
+const id=value=>typeof value==='string' && uuid.test(value);
+const kinds=new Set(['add','buy','edit','edit_history','move','remove','undo','delete_history']);
+function validateOperations(value) {
+  if (Object.keys(value).length!==1 || !Array.isArray(value.operations) || value.operations.length<1 || value.operations.length>16) return false;
+  const unique=new Set();
+  return value.operations.every(op=>{
+    if (!op || typeof op!=='object' || Array.isArray(op) || !kinds.has(op.kind) || !name(op.name) || !id(op.operationId)
+      || ((op.kind!=='add' || Object.hasOwn(op,'generation')) && !id(op.generation))) return false;
+    const same=op.operationId.toLowerCase(); if (unique.has(same)) return false; unique.add(same);
+    const keys=['kind','name','operationId','generation'];
+    if (op.kind==='edit' || op.kind==='edit_history') {
+      keys.push('quantity','unit','note','newName');
+      const {quantity:q,unit,note,newName}=op;
+      if (!text(note,160) || (newName!==undefined && !name(newName)) || typeof q!=='number' || !Number.isFinite(q) || q>999
+        || (unit==='each' ? q<1 || !Number.isInteger(q) : unit!=='kg' || q<.001 || Number(q.toFixed(3))!==q)) return false;
+    } else if (op.kind==='move') {
+      keys.push('before','beforeGeneration');
+      if (!(op.before===undefined && op.beforeGeneration===undefined || op.before===null && op.beforeGeneration===null
+        || name(op.before) && id(op.beforeGeneration))) return false;
+    }
+    return Object.keys(op).every(key=>keys.includes(key));
+  });
+}
 function validate(action,value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const keys = Object.keys(value);
+  if (action==='operations') return validateOperations(value);
   if (action==='invite') return keys.length===1 && typeof value.email==='string' && value.email.length<=254 && email.test(value.email) && !/\p{Cc}/u.test(value.email);
   return keys.every(k=>['name','operationId','generation'].includes(k)) &&
     typeof value.name==='string' && value.name===value.name.trim() && value.name===value.name.normalize('NFC') &&
@@ -63,7 +89,8 @@ async function run(hash,route,value) {
   try {
     await c.query('begin');
     await c.query("set local statement_timeout='4s'");
-    const r=await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
+    const r=route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
+      [hash,route.id,JSON.stringify(value.operations)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
       [hash,route.action,route.id??null,value.operationId??null,value.name??null,value.generation??null,value.email??null]);
     await c.query('commit'); ok=true; return r.rows[0]?.result;
   } finally { if(!ok)try{await c.query('rollback');}catch{} c.release(ok?undefined:true); }

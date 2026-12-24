@@ -18,6 +18,21 @@ const results=object({applied:{type:'boolean'},revision});
 const mutation=object({name:itemName,operationId:{...uuid,description:'Stable for retries of exactly this operation.'},generation:uuid},['name','operationId']);
 const purchase=object({quantity,note,unit});
 const item=object({name:itemName,active:{type:'boolean'},removed:{type:'boolean'},generation:uuid,rank:{type:'integer'},quantity,note,unit,lastBought:{type:['integer','null']},purchases:array(purchase)});
+const orderAnchor={oneOf:[object({before:{type:'null'},beforeGeneration:{type:'null'}}),object({before:itemName,beforeGeneration:uuid})]};
+const configuration=(kind,extra={},optional=[])=>{
+  const props={kind:{const:kind},...mutation.properties,...extra};
+  return object(props,Object.keys(props).filter(k=>!optional.includes(k)));
+};
+const editFields={quantity,unit,note,newName:itemName};
+const moveFields={before:{type:['string','null'],minLength:1,maxLength:80},beforeGeneration:{type:['string','null'],format:'uuid'}};
+const itemOperation={oneOf:[configuration('add',{},['generation']),configuration('buy'),
+  configuration('edit',editFields,['newName']),configuration('edit_history',editFields,['newName']),
+  {...configuration('move',moveFields,['before','beforeGeneration']),
+    dependentRequired:{before:['beforeGeneration'],beforeGeneration:['before']},
+    allOf:[{anyOf:[{not:{required:['before','beforeGeneration']}},...orderAnchor.oneOf.map(x=>({properties:x.properties,required:x.required}))]}]},
+  configuration('remove'),configuration('undo'),configuration('delete_history')]};
+const operationBatch=object({operations:array(itemOperation,{minItems:1,maxItems:16,description:'One operation for a single change, or up to 16 in order; use a different operationId for each element. Total body maximum 4096 bytes.'})});
+const operationResults=object({results:array(object({operationId:uuid,applied:{type:'boolean'}})),revision});
 const listParam=[{name:'listId',in:'path',required:true,schema:uuid}];
 export const spec={
   openapi:'3.1.0',info:{title:'Supreme Agent API',version:'1.0.0',description:'Private access to a single Supreme list. The key is issued in the app and is only sent in the Authorization header. Protect it as a secret. Read list state before mutations. List and account management are not available through this API.'},
@@ -28,6 +43,7 @@ export const spec={
     '/lists/{listId}':{parameters:listParam,get:get('readList','Read the list, items, and current generations',object({id:uuid,revision,items:array(item)}))},
     '/lists/{listId}/items':{parameters:listParam,post:post('addOrRestoreItem','Add or restore an item (write permission)',mutation,results)},
     '/lists/{listId}/items/bought':{parameters:listParam,post:post('markItemBought','Mark an item bought (write permission)',{...mutation,required:['name','operationId','generation']},results)},
+    '/lists/{listId}/operations':{parameters:listParam,post:{...post('applyListOperations','Apply one or more item actions in order',operationBatch,operationResults),description:'Add and buy require add/mark bought permission. Edit, historical edit, move, remove and undo require edit and organize. Deleting bought history requires a separate permission. A stale item returns applied:false; successful operations still commit. A request-wide error commits no item changes.'}},
     '/lists/{listId}/invitations':{parameters:listParam,post:post('inviteExistingAccount','Create a share invitation for an existing account (owner and share permission)',object({email:string({format:'email',maxLength:254})}),object({invitationCode:uuid}))}
   }
 };

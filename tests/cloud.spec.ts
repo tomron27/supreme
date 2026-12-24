@@ -37,7 +37,7 @@ function server() {
   let deleteCalls = 0;
   const invites = new Map<string, { list: string; email: string | null; direct?: boolean; mayOnboard?: boolean; accepted?: string; expiresAt?: string }>();
   const receipts = new Map<string, boolean>();
-  const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; expiresAt: string }>();
+  const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; canManage?:boolean; canDeleteHistory?:boolean; expiresAt: string }>();
   const mockToken = `sup_v1_${'e'.repeat(64)}`;
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
@@ -131,12 +131,13 @@ function server() {
         case 'logout': return route.fulfill({ status: 204, headers: cors });
         case 'supreme_record_diagnostics': return reply(null);
         case 'supreme_list_api_tokens': return reply([...apiTokens.values()].filter(t => t.owner === user).map(({ owner, ...token }) => token));
-        case 'supreme_create_api_token': {
-          const {p_list,p_label,p_write,p_share}=req.postDataJSON();
+        case 'supreme_create_api_token':
+        case 'supreme_create_scoped_api_token': {
+          const {p_list,p_label,p_write,p_share,p_manage,p_delete_history}=req.postDataJSON();
           const list=lists.get(p_list);
           if (!user || !member(p_list,user) || !list || (p_share && list.owner!==user)) return reply({code:'42501'},403);
           const id=crypto.randomUUID(), expiresAt=new Date(Date.now()+30*86400*1000).toISOString();
-          apiTokens.set(id,{owner:user,id,listId:p_list,listName:list.name,label:p_label,canWrite:p_write,canShare:p_share,expiresAt});
+          apiTokens.set(id,{owner:user,id,listId:p_list,listName:list.name,label:p_label,canWrite:p_write,canShare:p_share,canManage:p_manage,canDeleteHistory:p_delete_history,expiresAt});
           return reply({id,token:mockToken,expiresAt});
         }
         case 'supreme_revoke_api_token': {
@@ -751,9 +752,12 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   await settings.getByLabel('שם החיבור (לא חובה)').fill('Kitchen helper');
   await settings.getByRole('checkbox',{name:/הוספה/}).uncheck();
   await settings.getByRole('checkbox',{name:/לאפשר שיתוף/}).check();
+  await settings.getByRole('checkbox',{name:/לאפשר עריכה/}).check();
   await settings.getByRole('button',{name:'יצירת גישה לסוכן'}).click();
   await expect(settings.getByText('Kitchen helper',{exact:true})).toBeVisible();
   await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).toContainText('שיתוף');
+  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).toContainText('עריכה וסידור');
+  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).not.toContainText('מחיקת היסטוריית קניות');
   await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).not.toContainText('הוספה');
   await page.reload();
   await settings.getByText('חיבור לסוכן',{exact:true}).click();

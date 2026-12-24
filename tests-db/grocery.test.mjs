@@ -532,3 +532,64 @@ test('app-only invitations bind to Google, consume once and grant list creation 
   await db.query('delete from auth.users where id=$1',[newUser]);
   assert.equal(await status(),false);
 });
+
+test('new item scopes preserve old keys and execute ordered bulk through shared UI writes',async()=>{
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001100_agent_item_operations.sql',import.meta.url),'utf8'));
+  const list=await as(owner,()=>create('Batch owner list'));
+  const ms=await as(otherMember,()=>create('Separate batch list'));
+  const fixture=(kind,name,opts={})=>({kind,name,operationId:randomUUID(),...opts});
+  const mint=(write,manage,purge)=>as(owner,()=>scalar('select public.supreme_create_scoped_api_token($1,$2,$3,false,$4,$5) data',[list,'Batch check',write,manage,purge]));
+  const old=await as(owner,()=>scalar('select public.supreme_create_api_token($1,$2,true,false) data',[list,'Old scope']));
+  const extended=await mint(true,true,false), deletion=await mint(false,false,true);
+  const makeHash=token=>createHash('sha256').update(token).digest();
+  const batch=async (token,ops,target=list)=>{
+    try{await db.exec('set role supreme_api_gateway');return await scalar('select supreme_gateway.request_items($1,$2,$3::jsonb) data',[makeHash(token),target,JSON.stringify(ops)]);}
+    finally{await db.exec('reset role');}
+  };
+  await as(null,async()=>assert.rejects(()=>scalar('select public.supreme_create_scoped_api_token($1,$2,true,false,true,true) data',[list,'Denied']),{code:'42501'}));
+  await as(owner,async()=>assert.rejects(()=>scalar('select supreme_gateway.request_items($1,$2,$3::jsonb) data',[makeHash(old.token),list,'[]']),{code:'42501'}));
+  const resetRate=()=>db.query('delete from supreme_private.api_owner_rate where user_id=$1',[owner]);
+  await resetRate();
+  const first=fixture('add','First'), second=fixture('add','Second');
+  assert.equal((await batch(old.token,[first],ms)).status,404);
+  assert.equal((await batch(old.token,[first,fixture('remove','First',{generation:first.operationId})])).status,403);
+  assert.deepEqual(await as(owner,()=>scalar('select public.grocery_snapshot_for($1) data',[list])),{id:list,revision:0,items:[]});
+  const edit=fixture('edit','First',{generation:first.operationId,newName:'Renamed',quantity:0.225,unit:'kg',note:'Loose'});
+  const move=fixture('move','Second',{generation:second.operationId,before:'Renamed',beforeGeneration:edit.operationId});
+  const remove=fixture('remove','Renamed',{generation:edit.operationId});
+  const undo=fixture('undo','Renamed',{generation:remove.operationId});
+  const stale=fixture('buy','Renamed',{generation:remove.operationId});
+  const buy=fixture('buy','Renamed',{generation:undo.operationId});
+  const editHistory=fixture('edit_history','Renamed',{generation:buy.operationId,quantity:2,unit:'each',note:''});
+  const operations=[first,second,edit,move,remove,undo,stale,buy,editHistory];
+  const expected=operations.map(x=>({operationId:x.operationId,applied:x!==stale}));
+  const applied=await batch(extended.token,operations); assert.equal(applied.status,200);assert.deepEqual(applied.data,{results:expected,revision:8});
+  assert.deepEqual((await batch(extended.token,operations)).data,applied.data);
+  const view=await as(owner,()=>scalar('select public.grocery_snapshot_for($1) data',[list]));
+  const item=view.items.find(x=>x.name==='Renamed');
+  assert.equal(item.active,false);assert.equal(item.quantity,2);assert.equal(item.purchases[0].note,'Loose');assert.equal(item.purchases[0].quantity,0.225);
+  const purge=fixture('delete_history','Renamed',{generation:buy.operationId});
+  assert.equal((await batch(extended.token,[purge])).status,403);
+  assert.equal((await batch(deletion.token,[fixture('delete','Second',{generation:second.operationId})])).status,400);
+  assert.equal((await batch(deletion.token,[purge])).data.results[0].applied,true);
+  assert.equal((await batch(old.token,[fixture('add','Allowed via original scope')])).status,200);
+  assert.equal((await batch(extended.token,[first,first])).status,400);
+  assert.equal((await batch(extended.token,[fixture('move','Second',{generation:second.operationId,before:'Other'})])).status,400);
+  await resetRate();
+  await db.query('insert into supreme_private.api_owner_rate (user_id,minute,used) values ($1,date_trunc(\'minute\',now()),59)',[owner]);
+  const deniedA=fixture('add','Throttle A'), deniedB=fixture('add','Throttle B');
+  assert.equal((await batch(extended.token,[deniedA,deniedB])).status,429);
+  assert.equal((await batch(extended.token,[deniedA])).status,200);
+  assert.equal((await batch(old.token,[deniedB])).status,429);
+  await resetRate();
+  // Hit the 500-item cap halfway through a batch; earlier item and receipt roll back.
+  let initial=(await db.query('select count(*)::int as n from supreme_private.items where list_id=$1',[list])).rows[0].n;
+  await db.query(`insert into supreme_private.items(list_id,name,active,removed,generation,quantity,note,unit,active_rank)
+    select $1,'Cap fixture '||g,true,false,gen_random_uuid(),1,'','each',-g from generate_series(1,$2::int) g`,[list,499-initial]);
+  const capA=fixture('add','Cap A'), capB=fixture('add','Cap B');
+  assert.equal((await batch(extended.token,[capA,capB])).status,409);
+  assert.equal((await db.query('select count(*)::int as n from supreme_private.items where list_id=$1',[list])).rows[0].n,499);
+  assert.equal((await batch(extended.token,[capA])).data.results[0].applied,true);
+  await as(owner,()=>scalar('select public.supreme_revoke_api_token($1) data',[extended.id]));
+  assert.equal((await batch(extended.token,[first])).status,401);
+});

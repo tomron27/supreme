@@ -4,7 +4,7 @@ import { useLocale } from '../i18n/locale';
 import type { ListSummary } from './lists';
 import { client } from './supabase';
 
-type TokenInfo = { id: string; label: string; listId: string; listName: string | null; canWrite: boolean; canShare: boolean };
+type TokenInfo = { id: string; label: string; listId: string; listName: string | null; canWrite: boolean; canShare: boolean; canManage?:boolean; canDeleteHistory?:boolean };
 const tokenPattern = /^sup_v1_[0-9a-f]{64}$/;
 
 export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; defaultList?: string }) {
@@ -16,6 +16,8 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
   const [write, setWrite] = useState(true);
   const [advanced,setAdvanced]=useState(false);
   const [share, setShare] = useState(false);
+  const [manage,setManage]=useState(false);
+  const [purge,setPurge]=useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'error' | 'limit' | 'copyError' | 'copied' | 'revoked' | null>(null);
@@ -38,12 +40,12 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
     const fallback=`${t.apiDefaultName} ${Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short'}).format(new Date())}`;
     setSecret(null); setStatus(null); setBusy(true);
     try {
-      const result = await client!.rpc('supreme_create_api_token', { p_list: chosen.id, p_label: label.trim() || fallback, p_write: write,
-        p_share: share && chosen.role === 'owner' }).abortSignal(AbortSignal.timeout(10000));
+      const result = await client!.rpc('supreme_create_scoped_api_token', { p_list: chosen.id, p_label: label.trim() || fallback, p_write: write,
+        p_share: share && chosen.role === 'owner',p_manage:manage,p_delete_history:purge }).abortSignal(AbortSignal.timeout(10000));
       if (result.error) throw result.error;
       if (!result.data || typeof result.data.token !== 'string' || !tokenPattern.test(result.data.token)) throw new Error('Invalid one-time response');
       if (open.current) {
-        setSecret(result.data.token); setLabel(''); setWrite(true); setShare(false); setAdvanced(false);
+        setSecret(result.data.token); setLabel(''); setWrite(true); setShare(false); setManage(false); setPurge(false); setAdvanced(false);
         try { await refresh(); } catch { setStatus('error'); }
       }
     } catch (error) {
@@ -74,7 +76,7 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
   return <details className="api-settings" onToggle={event => {
     open.current = event.currentTarget.open;
     if (open.current) { setStatus(null); void refresh().catch(() => { if (open.current) setStatus('error'); }); }
-    else { setSecret(null); setTokens(null); setStatus(null); setLabel(''); setWrite(true); setShare(false); setAdvanced(false); setPick(defaultList || ''); }
+    else { setSecret(null); setTokens(null); setStatus(null); setLabel(''); setWrite(true); setShare(false); setManage(false); setPurge(false); setAdvanced(false); setPick(defaultList || ''); }
   }}>
     <summary>{t.apiTitle}</summary>
     <p>{t.apiIntro}</p>
@@ -82,18 +84,20 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
       {defaultList && chosen && <p className="api-target">{t.apiTarget} <strong><bdi>{labelFor(chosen)}</bdi></strong></p>}
       {!defaultList && <>
         <label htmlFor={`${id}-list`}>{t.apiList}</label>
-        <select id={`${id}-list`} value={chosen?.id || ''} disabled={busy} onChange={e => { setPick(e.target.value); setShare(false); }} required>
+        <select id={`${id}-list`} value={chosen?.id || ''} disabled={busy} onChange={e => { setPick(e.target.value); setShare(false); setManage(false); setPurge(false); }} required>
           <option value="" disabled>{t.apiChooseList}</option>
           {lists.map(list => <option key={list.id} value={list.id}>{labelFor(list)}</option>)}
         </select>
       </>}
-      <p className="api-default">{write?t.apiDefaultAccess:t.apiRead}</p>
+      <p className="api-default">{[write?t.apiDefaultAccess:t.apiRead,manage?t.apiManageShort:'',purge?t.apiDeleteHistoryShort:'',share?t.apiShareShort:''].filter(Boolean).join(' · ')}</p>
       <button className="primary" type="submit" disabled={busy || !chosen}>{t.apiMint}</button>
       <details className="api-advanced" open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}>
         <summary>{t.apiAdvanced}</summary>
         <label htmlFor={`${id}-label`}>{t.apiLabel}</label>
         <input id={`${id}-label`} maxLength={60} value={label} disabled={busy} onChange={e=>setLabel(e.target.value)}/>
         <label className="api-permission"><input type="checkbox" checked={write} disabled={busy} onChange={e=>setWrite(e.target.checked)}/>{t.apiWrite}</label>
+        <label className="api-permission"><input type="checkbox" checked={manage} disabled={busy} onChange={e=>setManage(e.target.checked)}/>{t.apiManage}</label>
+        <label className="api-permission"><input type="checkbox" checked={purge} disabled={busy} onChange={e=>setPurge(e.target.checked)}/>{t.apiDeleteHistory}</label>
         {chosen?.role==='owner' && <label className="api-permission"><input type="checkbox" checked={share} disabled={busy} onChange={e=>setShare(e.target.checked)}/>{t.apiShare}</label>}
         <p>{docs}</p>
       </details>
@@ -110,7 +114,7 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
     {tokens && tokens.length > 0 && <ul className="api-tokens" aria-label={t.apiTitle}>
       {tokens.map(token => <li key={token.id}>
         <div><strong><bdi>{token.label}</bdi></strong><p><bdi>{lists.find(l => l.id === token.listId)?.legacy ? t.shoppingList : token.listName || t.noAccess}</bdi></p>
-          <p>{[t.apiReadShort,token.canWrite ? t.apiWriteShort : '',token.canShare ? t.apiShareShort : ''].filter(Boolean).join(' · ')}</p></div>
+          <p>{[t.apiReadShort,token.canWrite ? t.apiWriteShort : '',token.canManage?t.apiManageShort:'',token.canDeleteHistory?t.apiDeleteHistoryShort:'',token.canShare ? t.apiShareShort : ''].filter(Boolean).join(' · ')}</p></div>
         <button className="quiet" type="button" disabled={busy} aria-label={t.apiRevokeNamed(token.label)} onClick={() => void revoke(token.id)}>{t.apiRevoke}</button>
       </li>)}
     </ul>}

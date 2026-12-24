@@ -74,3 +74,25 @@ test('body byte limit applies before JSON parsing for streamed requests', async 
   assert.equal((await request(deny,{method:'POST',url,headers,chunks:[Buffer.from([0xc0,0xaf])]})).status,400);
   assert.equal((await request(deny,{method:'POST',url,headers:{...headers,'content-length':'1'},body:payload})).status,400);
 });
+
+test('ordered item batch accepts a single operation or 16, with an exact shape per kind',async()=>{
+  const url=`${root}/${id}/operations?listId=${id}`;
+  const headers={authorization,'content-type':'application/json'};
+  const make=()=>({kind:'add',name:'Seven apples',operationId:randomUUID()});
+  const one=make();
+  const edit={kind:'edit',name:one.name,operationId:randomUUID(),generation:one.operationId,note:'No bag',quantity:2.125,unit:'kg'};
+  const move={kind:'move',name:one.name,operationId:randomUUID(),generation:one.operationId,before:null,beforeGeneration:null};
+  for (const operations of [[one],[one,edit,move],Array.from({length:16},make)]) {
+    const result=await request((hash,route,value)=>{
+      assert.deepEqual(route,{action:'operations',id}); assert.deepEqual(value,{operations});
+      return {status:200,data:{revision:31,results:operations.map(op=>({operationId:op.operationId,applied:true}))}};
+    },{method:'POST',url,headers,body:{operations}});
+    assert.equal(result.status,200); assert.equal(result.body.results.length,operations.length);
+  }
+  for (const operations of [[],Array.from({length:17},make),[one,one],[{...one,actor:id}],[{...one,kind:'delete'}],
+    [{...edit,quantity:1.0001}],[{...edit,unit:'each'}],[{...edit,newName:' A'}],[{...move,before:'Salt'}],[{...one,generation:null}],
+    [{...move,kind:'undo'}],[{...move,kind:'move',before:null,beforeGeneration:id}]]) {
+    const result=await request(()=>assert.fail('invalid operations must be rejected before the broker'),{method:'POST',url,headers,body:{operations}});
+    assert.equal(result.status,400);
+  }
+});
