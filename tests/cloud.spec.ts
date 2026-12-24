@@ -714,7 +714,7 @@ test('owner creates and switches lists, shares with one verified Google account,
   } finally { await unwanted.close(); await invited.close(); }
 });
 
-test('agent API settings scope a token, show it once and revoke without retaining it', async ({ browser, context, page, isMobile }, testInfo) => {
+test('agent API settings offer one-step scoped access, copy once, Advanced, and disconnect', async ({ browser, context, page, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
@@ -725,42 +725,51 @@ test('agent API settings scope a token, show it once and revoke without retainin
   await page.getByRole('button',{name:'יצירת רשימה',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Agent test list',exact:true})).toBeVisible();
   const settings=page.locator('.api-settings');
-  await settings.locator('summary').click();
-  await expect(settings.getByRole('combobox')).toHaveValue(/^[0-9a-f-]+$/);
-  await settings.getByRole('combobox').selectOption({label:'רשימת הקניות'});
-  await settings.getByRole('combobox').selectOption({label:'Agent test list'});
-  await settings.getByLabel('שם הטוקן').fill('Kitchen helper');
-  await settings.getByRole('checkbox',{name:/הוספה/}).check();
-  await settings.getByRole('checkbox',{name:/הזמנה/}).check();
-  await settings.getByRole('button',{name:'יצירת טוקן'}).click();
-  const once=settings.locator('.api-secret input');
-  await expect(once).toHaveValue(/^sup_v1_[a-f0-9]{64}$/);
-  const expected=await once.inputValue();
-  await settings.getByRole('button',{name:'העתקת טוקן'}).click();
-  await expect(once).toHaveCount(0);
-  await expect(settings.getByRole('status')).toContainText('הטוקן הועתק');
-  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(expected);
-  expect(await page.evaluate(secret => JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret),expected)).toBe(false);
-  await expect(settings.getByText('Kitchen helper',{exact:true})).toBeVisible();
+  await settings.getByText('חיבור לסוכן',{exact:true}).click();
+  await expect(settings.getByText('Agent test list',{exact:true})).toBeVisible();
+  await expect(settings.getByRole('checkbox')).toHaveCount(0);
+  await expect(settings.getByRole('button',{name:'יצירת גישה לסוכן'})).toBeEnabled();
   if(isMobile){
     await page.setViewportSize({width:320,height:790});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-    await settings.screenshot({path:testInfo.outputPath('agent-settings-mobile.png')});
+    await settings.screenshot({path:testInfo.outputPath('agent-connect-simple-mobile.png')});
   }
+  await settings.getByRole('button',{name:'יצירת גישה לסוכן'}).click();
+  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toBeVisible();
+  await expect(settings.locator('textarea')).toHaveCount(0);
+  if(isMobile)await settings.screenshot({path:testInfo.outputPath('agent-connect-copy-mobile.png')});
+  await settings.getByRole('button',{name:'העתקת פרטי חיבור'}).click();
+  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toHaveCount(0);
+  await expect(settings.getByRole('status')).toContainText('פרטי החיבור הועתקו');
+  const copied=await page.evaluate(()=>navigator.clipboard.readText());
+  const expected=/Supreme access key: (sup_v1_[a-f0-9]{64})$/.exec(copied)?.[1];
+  expect(expected).toBeDefined(); expect(copied).toBe(`Supreme URL: ${site}/\nSupreme access key: ${expected}`);
+  expect(await page.evaluate(secret => JSON.stringify(localStorage).includes(secret!)||JSON.stringify(sessionStorage).includes(secret!),expected)).toBe(false);
+  await expect(settings.locator('.api-tokens li').first()).toContainText('הוספה וסימון כנקנה');
+  await expect(settings.locator('.api-tokens li').first()).not.toContainText('שיתוף');
+  await settings.getByText('אפשרויות מתקדמות',{exact:true}).click();
+  await settings.getByLabel('שם החיבור (לא חובה)').fill('Kitchen helper');
+  await settings.getByRole('checkbox',{name:/הוספה/}).uncheck();
+  await settings.getByRole('checkbox',{name:/לאפשר שיתוף/}).check();
+  await settings.getByRole('button',{name:'יצירת גישה לסוכן'}).click();
+  await expect(settings.getByText('Kitchen helper',{exact:true})).toBeVisible();
+  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).toContainText('שיתוף');
+  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).not.toContainText('הוספה');
   await page.reload();
-  await settings.locator('summary').click();
-  await expect(once).toHaveCount(0);
-  await settings.getByRole('button',{name:'ביטול טוקן Kitchen helper'}).click();
-  await expect(settings.getByRole('status')).toContainText('הטוקן בוטל');
+  await settings.getByText('חיבור לסוכן',{exact:true}).click();
+  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toHaveCount(0);
+  await settings.getByRole('button',{name:'ניתוק Kitchen helper'}).click();
+  await expect(settings.getByRole('status')).toContainText('הגישה לסוכן נותקה');
   await expect(settings.getByText('Kitchen helper',{exact:true})).toHaveCount(0);
   const editor = await browser.newContext();
   try {
     await backend.connect(editor); const second=await editor.newPage();
     await login(second,partner);
     await second.getByRole('button',{name:'Switch to English'}).click();
-    await second.getByText('Agent API tokens',{exact:true}).click();
-    await expect(second.getByText('This token can read the selected list.')).toBeVisible();
-    await expect(second.getByRole('checkbox',{name:/Allow inviting/})).toHaveCount(0);
+    await second.getByText('Connect an agent',{exact:true}).click();
+    await second.getByText('Advanced',{exact:true}).click();
+    await expect(second.getByRole('checkbox',{name:/Allow adding/})).toBeVisible();
+    await expect(second.getByRole('checkbox',{name:/Allow sharing/})).toHaveCount(0);
     await expect(second.getByText('Kitchen helper',{exact:true})).toHaveCount(0);
   } finally { await editor.close(); }
 });

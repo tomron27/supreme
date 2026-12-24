@@ -488,6 +488,12 @@ test('agent credential access is per-list, permission-checked, bounded and revoc
   });
   await as(owner,async()=>assert.equal(await revoke(edit.id),true));
   await db.query("update supreme_private.api_credentials set expires_at=now()-interval '1 second' where id=$1",[share.id]);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001000_perpetual_agent_access.sql',import.meta.url),'utf8'));
+  const dates=await db.query('select id, expires_at::text, isfinite(expires_at) as finite from supreme_private.api_credentials');
+  assert.deepEqual(dates.rows.filter(x=>!x.finite).map(x=>x.id),[read.id]);
+  const next=await as(owner,()=>mint(own,'New agent access',false,false));
+  assert.equal(next.expiresAt,'infinity');
+  assert.equal((await as(owner,tokens)).every(x=>x.expiresAt==='infinity'),true);
   await gateway(async()=>{
     assert.equal((await request(edit.token,'read',own)).status,401);
     assert.equal((await request(share.token,'read',own)).status,401);

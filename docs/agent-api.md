@@ -1,6 +1,8 @@
 # Supreme Agent API v1
 
-Sign into Supreme as a person to create a credential for one list. Choose read only, item changes, or sharing with an existing registered account. Keep the token in your agent's secret store, never in chat, URLs, screenshots, or source control. The token is shown once, expires after 30 days, and can be revoked in Supreme. One token cannot access other lists or create accounts, even if its owner is a product admin.
+Open the list in Supreme and choose **Connect an agent**, then **Create agent access**. The default allows that agent to read, add or restore items, and mark them bought on that list. Open **Advanced** to choose read-only access, name the connection, or (for the list owner) allow sharing with already registered accounts.
+
+**Copy connection details** once. The bundle includes the app URL and a separate access key. The URL alone grants no permissions. Place the key in the agent's secure credential setup or secret store, never in the URL, chat, screenshots, or source control. It does not expire. Use **Disconnect** in Supreme to revoke it immediately. A key cannot access other lists or create accounts, even for a Supreme admin.
 
 Use the same origin as the Supreme deployment and send `Authorization: Bearer <token>` on every request. POST requests also require `Content-Type: application/json`. IDs are UUIDs. Responses are JSON; `Cache-Control: no-store` applies to both successful and failed requests.
 

@@ -199,6 +199,10 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .api-settings .api-permission{display:flex;align-items:center;gap:8px;min-block-size:36px}
 .api-permission input{width:18px;height:18px;padding:0;flex:none}
 .api-settings .primary,.api-secret .quiet{justify-self:start;padding-inline:12px}
+.api-settings .api-target,.api-settings .api-default{margin:0}
+.api-advanced{border-block-start:1px solid var(--line);margin-block-start:5px}
+.api-advanced summary{color:var(--green);font-weight:600}
+.api-secret textarea{inline-size:100%;min-block-size:88px;box-sizing:border-box;resize:vertical;padding:6px;border:1px solid var(--line);border-radius:7px;font:inherit}
 .api-secret{padding:10px;border:1px solid #72927b;border-radius:9px}
 .api-tokens li{display:flex;align-items:center;justify-content:space-between;gap:9px;border-top:1px solid var(--line);padding-block:7px;overflow-wrap:anywhere}
 .api-tokens li button{flex:none}
