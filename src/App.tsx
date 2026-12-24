@@ -321,10 +321,12 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           <span className="counter" dir="ltr">{list.active.length}</span>
           <div className="shopping-tools">
             <div className="list-sort" role="group" aria-label={t.sortTitle}>
+              {language === 'he' && <span className="list-sort-caption" aria-hidden="true">{t.sortTitle}:</span>}
               <button type="button" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
+              {language === 'he' && <span className="list-sort-divider" aria-hidden="true">|</span>}
               <button type="button" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => setAlphabetical(true)}>{t.sortAlphabet}</button>
             </div>
-            <button type="button" className="quiet list-export-button" aria-label={t.exportTitle} aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{t.exportShort}</button>
+            <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle} aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{t.exportShort}</button>
           </div>
         </div>
         <div className="composer-wrap">

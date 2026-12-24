@@ -283,8 +283,11 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 
 .shopping-title{flex-wrap:wrap;column-gap:7px;row-gap:3px}
 .shopping-tools{display:flex;align-items:center;gap:5px;margin-inline-start:auto;flex:none}
-.list-sort{display:flex;gap:1px;padding:1px;border:1px solid #cbdacb;border-radius:10px;background:var(--paper)}
+.list-sort{display:flex;align-items:center;gap:1px;padding:1px;border:1px solid #cbdacb;border-radius:10px;background:var(--paper)}
 .list-sort button,.list-export-button{min-inline-size:44px;min-block-size:44px;border-radius:8px;color:var(--green);font-size:13px;font-weight:700;white-space:nowrap}
+.list-sort-caption,.list-sort-divider{color:var(--green);font-size:13px;font-weight:700;white-space:nowrap}
+.list-sort-caption{padding-inline:5px 1px}
+.list-sort-divider{opacity:.65}
 .list-sort button{padding-inline:6px;background:transparent}
 .list-sort button[aria-pressed='true']{background:#dcebdd;color:#154337}
 .list-sort button:hover:not([aria-pressed='true']){background:var(--pale)}

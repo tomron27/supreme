@@ -426,7 +426,7 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   if (isMobile) await page.setViewportSize({ width: 320, height: 830 });
   await page.goto('/');
   const items = page.locator('.active-list .item-name');
-  const manual = page.getByRole('button', { name: 'ללא מיון, לפי הסדר הידני' });
+  const manual = page.getByRole('button', { name: 'נוכחי, לפי הסדר הידני' });
   const alpha = page.getByRole('button', { name: 'מיון לפי א-ב' });
   await page.getByRole('button', { name: 'הזזת פסטה', exact: true }).press('Home');
   const expected = ['פסטה', 'עגבניות שרי', 'חלב', 'לחם מחמצת'];
@@ -439,7 +439,12 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   await hasNoOverflow(page);
   const title = (await page.locator('#active-title').boundingBox())!;
   const tools = (await page.locator('.shopping-tools').boundingBox())!;
-  expect(tools.x + tools.width).toBeLessThan(title.x);
+  const card = (await page.locator('.shopping').boundingBox())!;
+  expect(tools.x - card.x).toBeLessThan(26);
+  if (Math.abs(tools.y - title.y) < 20) expect(tools.x + tools.width).toBeLessThan(title.x);
+  else expect(tools.y).toBeGreaterThan(title.y + title.height);
+  await expect(page.getByRole('group', { name: 'מיון', exact: true })).toHaveText('מיון:נוכחי|א-ב');
+  await expect(page.getByRole('button', { name: 'ייצוא רשימה', exact: true })).toBeVisible();
   await manual.press('Enter');
   await expect(manual).toHaveAttribute('aria-pressed', 'true');
   await expect(items).toHaveText(expected);
@@ -455,7 +460,7 @@ test('export previews the current view, copies text, downloads a file and prints
   await page.addInitScript(() => { window.print = () => document.documentElement.dataset.printCalled = 'yes'; });
   await page.goto('/');
   await page.getByRole('button', { name: 'מיון לפי א-ב' }).click();
-  const launcher = page.getByRole('button', { name: 'ייצוא הרשימה' });
+  const launcher = page.getByRole('button', { name: 'ייצוא רשימה', exact: true });
   await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'ייצוא הרשימה' });
   const preview = dialog.getByLabel('תצוגה לפני ייצוא');
