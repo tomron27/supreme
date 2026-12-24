@@ -1,10 +1,19 @@
 import { test, expect } from '@playwright/test';
 import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { project } from '../src/data/list';
 import type { Operation, Snapshot } from '../src/data/list';
 
 const site = 'http://localhost:4174';
 const api = 'https://supreme-test.invalid';
+const vercelConfig = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as {
+  headers: Array<{ headers: Array<{ key: string; value: string }> }>;
+};
+const livePolicy = vercelConfig.headers.flatMap(rule => rule.headers)
+  .find(header => header.key === 'Content-Security-Policy')?.value;
+if (!livePolicy) throw new Error('Missing staging Content Security Policy');
+// Enforce the actual staging policy in Chrome, permitting only the test backend in place of the live one.
+const testPolicy = livePolicy.replace(/(https:\/\/|wss:\/\/)[\w.-]+\.supabase\.co\b/g, '$1supreme-test.invalid');
 const buyer = 'buyer@example.invalid';
 const partner = 'partner@example.invalid';
 const outsider = 'outsider@example.invalid';
@@ -41,6 +50,10 @@ function server() {
       user: { id: email, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {} } };
   };
   async function connect(context: BrowserContext) {
+    await context.route(url => url.origin === site && (url.pathname === '/' || url.pathname === '/index.html'), async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': testPolicy } });
+    });
     await context.route(`${api}/**`, async route => {
       const req = route.request();
       const routePath = new URL(req.url()).pathname.split('/').at(-1);

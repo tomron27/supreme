@@ -55,7 +55,7 @@ git init -b main
 git am /absolute/path/to/supreme-source.txt
 ```
 
-Set a local Git name and email before applying patches. Configure remotes for your environment and push only to a verified private repository owned by the project owner.
+Set a local Git name and email before applying patches. Configure remotes for your environment and verify the destination before pushing. Supreme's GitHub source is public: never commit secrets, user data, private links, or production logs.
 
 ## Code and tests
 
