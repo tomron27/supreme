@@ -2,7 +2,8 @@ import { CategoryIcon } from './CategoryIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { CategoryDictionaryPanel, categoriesTitle } from './CategoryDictionaryPanel';
-import { categorize, categoryLabel } from './categoryDictionary';
+import { categorize, categoryLabel, departmentOrder } from './categoryDictionary';
+import type { Department } from './categoryDictionary';
 import { useCategories } from './data/categories';
 import { ListExport } from './ListExport';
 import { Icon } from './art';
@@ -110,14 +111,21 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
-  const [alphabetical, setAlphabetical] = useState(false);
+  const [sortMode, setSortMode] = useState<'manual' | 'alphabetical' | 'category'>('manual');
+  const [filter, setFilter] = useState<Department | null>(null);
   const [categoryOpen,setCategoryOpen] = useState(false);
   const dictionary = useCategories(shared);
   const [reorderMode, setReorderMode] = useState(false);
   const settings = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const displayedItems = alphabetical ? list.active.slice().sort((a, b) => alphabet[language].compare(a.name, b.name)) : list.active;
+  const categoryOf = (name: string) => categorize(name, dictionary.entries).category;
+  const activeCategories = new Map(list.active.map(item => [item.name, categoryOf(item.name)] as const));
+  const visibleDepartments = new Set(activeCategories.values());
+  const filterOptions = departmentOrder.filter(dept => dept === filter || visibleDepartments.has(dept));
+  const sortedItems = sortMode === 'category' ? departmentOrder.flatMap(dept => list.active.filter(item => activeCategories.get(item.name) === dept)) :
+    sortMode === 'alphabetical' ? list.active.slice().sort((a,b) => alphabet[language].compare(a.name,b.name)) : list.active;
+  const displayedItems = filter ? sortedItems.filter(item => activeCategories.get(item.name) === filter) : sortedItems;
   const activeList = useRef<HTMLUListElement>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const revealRestored = useRef<string | null>(null);
@@ -134,7 +142,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const activeNames = new Set(list.active.map(item => item.name));
   const reusable = list.history.filter(entry => !activeNames.has(entry.name));
   const bought = reusable.map(record => ({ ...restoreItem(record.name, record), generation: record.generation }));
-  const canReorder = reorderMode && !alphabetical && list.active.length > 1;
+  const canReorder = reorderMode && sortMode === 'manual' && filter === null && list.active.length > 1;
   const reorder = useListReorder(list.active, (item, before) => {
     dispatch({ kind: 'move', name: item.name, expected: item.generation, before: before?.name ?? null, beforeExpected: before?.generation });
     setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
@@ -198,7 +206,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     revealRestored.current = null;
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: 'nearest' });
-  }, [list.active]);
+  }, [list.active, filter]);
 
   function choose(choice: Choice, fromHistory = false, allowSeparate = false) {
     const name = choice.name;
@@ -212,6 +220,10 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     }
     setQuery(''); setShowChoices(false); setChoiceIndex(-1);
     const existing = list.active.some(item => item.name === name);
+    if (filter && categoryOf(name) !== filter) {
+      setFilter(null);
+      if (existing) revealRestored.current = name;
+    }
     if (existing) {
       const row = rows.current.get(`active:${name}`);
       row?.focus({ preventScroll: true });
@@ -350,7 +362,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
 
   function startReorder(focus = false) {
     focusSortControl.current = focus;
-    setAlphabetical(false);
+    setSortMode('manual');
+    setFilter(null);
     setReorderMode(true);
   }
 
@@ -403,18 +416,29 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
 
         <div className={`section-title shopping-title${canReorder ? ' reordering' : ''}`} ref={shoppingTitle}>
           <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
-          <span className="counter" dir="ltr">{list.active.length}</span>
+          <span className="counter" dir="ltr">{filter ? `${displayedItems.length}/${list.active.length}` : list.active.length}</span>
           <div className="shopping-tools">
             {canReorder ? <button type="button" className="primary reorder-done" onClick={finishReorder}>{t.reorderDone}</button> :
-            <ListMenu className="compact-sort" label={t.sortTitle} icon={<><Icon name="sort" size={17}/>{t.sortTitle}{alphabetical && <span className="sort-state">{t.sortAlphabet}</span>}</>}>
-              <button type="button" className="quiet" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
-              <button type="button" className="quiet" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => setAlphabetical(true)}>{t.sortAlphabet}</button>
-              {list.active.length > 1 && <button type="button" className="quiet" onClick={() => startReorder(true)}>{t.reorderStart}</button>}
-            </ListMenu>}
+            <>
+              <ListMenu className="compact-sort" label={t.sortTitle} icon={<><Icon name="sort" size={17}/>{t.sortTitle}{sortMode !== 'manual' && <span className="sort-state">{sortMode === 'alphabetical' ? t.sortAlphabet : t.sortCategoryShort}</span>}</>}>
+                <button type="button" className="quiet" aria-label={t.sortManualLabel} aria-pressed={sortMode === 'manual'} onClick={() => setSortMode('manual')}>{t.sortManual}</button>
+                <button type="button" className="quiet" aria-label={t.sortAlphabetLabel} aria-pressed={sortMode === 'alphabetical'} onClick={() => setSortMode('alphabetical')}>{t.sortAlphabet}</button>
+                <button type="button" className="quiet" aria-pressed={sortMode === 'category'} onClick={() => setSortMode('category')}>{t.sortCategory}</button>
+                {list.active.length > 1 && <button type="button" className="quiet" onClick={() => startReorder(true)}>{t.reorderStart}</button>}
+              </ListMenu>
+              {(filterOptions.length > 0) && <ListMenu className={`category-filter${filter ? ' is-filtered' : ''}`} label={filter ? t.filteredBy(categoryLabel(filter,language)) : t.filterCategory}
+                icon={<>{filter ? <CategoryIcon category={filter}/> : <Icon name="filter" size={17}/>}<span className="filter-trigger-text">{t.filterShort}</span></>}>
+                <button type="button" className="quiet" aria-pressed={filter === null} onClick={() => { setFilter(null);setEditing(null); }}><Icon name="filter" size={17}/>{t.filterAll}</button>
+                {filterOptions.map(dept => <button key={dept} type="button" className="quiet" aria-pressed={filter === dept}
+                  onClick={() => { setFilter(dept);setEditing(null); }}><CategoryIcon category={dept}/>{categoryLabel(dept, language)}</button>)}
+              </ListMenu>}
+            </>}
           </div>
         </div>
         <p id="sort-hint" className="sr-only">{t.sortHint}</p>
-        {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
+        {filter && <div className="category-filter-summary" role="status"><span>{t.filteredBy(categoryLabel(filter,language))}</span>
+          <button className="quiet" type="button" onClick={() => {setFilter(null);shoppingTitle.current?.querySelector<HTMLButtonElement>('.category-filter .list-menu-trigger')?.focus();}}>{t.filterClear}</button></div>}
+        {filter && displayedItems.length === 0 ? <div className="empty"><Icon name="filter" size={24}/><strong>{t.filterEmpty}</strong></div> : list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
           <ul ref={activeList} className={`active-list${canReorder ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {displayedItems.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
@@ -495,7 +519,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         </div>
       </>}
     </dialog>
-    {exportOpen && <ListExport title={title} active={displayedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); focusListMenu(); }}/>}
+    {exportOpen && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); focusListMenu(); }}/>}
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
       <h2 id="compact-settings-title">{t.accountSettings}</h2>
       {account}

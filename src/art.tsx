@@ -10,6 +10,7 @@ const symbols = {
   chevron: <path d="m6 9 6 6 6-6"/>,
   basket: <><path d="M3 10h18l-2 8.2a1 1 0 0 1-1 .8H6a1 1 0 0 1-1-.8L3 10ZM7 10l3-5m7 5-3-5m-4.4 9 1.6 1.6 3.2-3.2"/></>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+  filter: <path d="M4 5h16l-6 7v5l-4 2v-7Z"/>,
   sort: <path d="M4 7h16M7 12h10M10 17h4"/>,
   close: <path d="m6 6 12 12M6 18 18 6"/>,
   local: <><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/></>,

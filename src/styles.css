@@ -406,3 +406,11 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .category-with-icon{display:inline-flex;gap:5px;align-items:center}
 .category-with-icon svg{flex:none}
 .category-dialog :is(input,select):focus-visible{outline:2px solid #497b62;outline-offset:1px}
+
+.category-filter .list-menu-trigger{inline-size:44px;padding:0;background:#fff;border:1px solid #dce5da;border-radius:10px}
+.category-filter.is-filtered .list-menu-trigger{background:#e7f0e5;border-color:#b6ccbc}
+.category-filter .list-menu-panel{max-block-size:min(54dvh,380px);overflow:auto}
+.category-filter-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-inline:8px;color:#365e48;font-size:13px}
+.category-filter-summary button{font-size:12px;min-block-size:35px;padding-inline:6px;text-decoration:underline;text-underline-offset:2px}
+@media(min-width:375px){.category-filter .list-menu-trigger{inline-size:auto;gap:5px;padding-inline:9px;font-size:13px;font-weight:670}}
+@media(max-width:374px){.filter-trigger-text{display:none}}

@@ -669,3 +669,44 @@ test('original Hebrew dictionary supports personal correction, new terms, inline
   await expect(names).toHaveText(manual);
   await hasNoOverflow(page);
 });
+
+test('category sorting and filtering are separate flat views that leave saved order and Bought intact', async ({page,isMobile},testInfo) => {
+  if (isMobile) await page.setViewportSize({width:390,height:840});
+  await page.goto('/');
+  for(const name of ['אבוקדו','אורז','גזר','טחינה']) {await entry(page).fill(name);await entry(page).press('Enter');}
+  const active=page.locator('.active-list .item-name');
+  const history=page.locator('.history-list .item-name');
+  const manual=await active.allTextContents(), bought=await history.allTextContents();
+  expect(manual.slice(0,4)).toEqual(['טחינה','גזר','אורז','אבוקדו']);
+  const snap=(state:string)=>page.screenshot({path:testInfo.outputPath(`category-view-${state}-${isMobile?'mobile':'desktop'}.png`),fullPage:true,animations:'disabled'});
+  await page.evaluate(()=>document.fonts.ready);
+  await sortMenu(page).click(); await snap('sort-menu');
+  await page.getByRole('button',{name:'לפי קטגוריות',exact:true}).click();
+  await expect(active).toHaveText(['גזר','אבוקדו','עגבניות שרי','לחם מחמצת','חלב','טחינה','אורז','פסטה']);
+  await expect(page.locator('.active-list > li:not(.item)')).toHaveCount(0);
+  await expect(history).toHaveText(bought);
+  await snap('sorted');
+  await page.getByRole('button',{name:'סינון לפי קטגוריה',exact:true}).click();
+  await snap('filter-menu');
+  await page.getByRole('button',{name:'פירות וירקות',exact:true}).click();
+  await expect(active).toHaveText(['גזר','אבוקדו','עגבניות שרי']);
+  await expect(history).toHaveText(bought);
+  await expect(page.locator('.shopping-title .counter')).toHaveText('3/8');
+  await snap('filtered');
+  if(isMobile) await page.setViewportSize({width:320,height:840});
+  await hasNoOverflow(page);
+  await sortMenu(page).click();await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  await expect(active).toHaveText(['גזר','אבוקדו','עגבניות שרי']);
+  await page.getByRole('button',{name:'ניקוי סינון',exact:true}).click();
+  await expect(active).toHaveText(manual);
+  await page.getByRole('button',{name:'סינון לפי קטגוריה',exact:true}).click();
+  await page.getByRole('button',{name:'לחם ומאפים',exact:true}).click();
+  await expect(active).toHaveText(['לחם מחמצת']);
+  await page.getByRole('button',{name:'סימון לחם מחמצת כנקנה',exact:true}).click();
+  await expect(page.getByText('אין פריטים בקטגוריה הזו',{exact:true})).toBeVisible();
+  await expect(history.first()).toHaveText('לחם מחמצת');
+  await entry(page).fill('חלב');await entry(page).press('Enter');
+  await expect(page.getByRole('button',{name:'ניקוי סינון',exact:true})).toHaveCount(0);
+  await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
+  await page.reload(); await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
+});
