@@ -27,27 +27,34 @@ export function rememberSelectedList(userId: string, id: string | null) {
 export function clearListDirectory(userId: string) {
   try { localStorage.removeItem(preferencesKey(userId)); localStorage.removeItem(selectionKey(userId)); } catch { /* Optional cache. */ }
 }
-export function captureInvitation(): string | null {
+export type Invitation = { code: string; appOnly: boolean };
+export function captureInvitation(): Invitation | null {
   const url = new URL(window.location.href);
   const hash = new URLSearchParams(url.hash.slice(1));
-  if (hash.has('invite')) {
-    const token = hash.get('invite') ?? '';
-    hash.delete('invite');
+  const appOnly = hash.has('appInvite');
+  if (appOnly || hash.has('invite')) {
+    const code = hash.get(appOnly ? 'appInvite' : 'invite') ?? '';
+    hash.delete('invite'); hash.delete('appInvite');
     url.hash = hash.toString();
     history.replaceState(history.state, '', url.toString());
-    if (uuid.test(token)) {
-      try { sessionStorage.setItem(inviteKey, token); } catch { /* The current screen can still offer it. */ }
-      return token;
+    if (uuid.test(code)) {
+      try { sessionStorage.setItem(inviteKey, appOnly ? `app:${code}` : code); } catch { /* Temporary storage is optional. */ }
+      return { code, appOnly };
     }
+    return null;
   }
-  try { const saved = sessionStorage.getItem(inviteKey); return saved && uuid.test(saved) ? saved : null; }
-  catch { return null; }
+  try {
+    const saved = sessionStorage.getItem(inviteKey) ?? '';
+    const appOnly = saved.startsWith('app:');
+    const code = appOnly ? saved.slice(4) : saved;
+    return uuid.test(code) ? { code, appOnly } : null;
+  } catch { return null; }
 }
 export function forgetInvitation() {
   try { sessionStorage.removeItem(inviteKey); } catch { /* Already unavailable. */ }
 }
 function baseURL() { return new URL('./', `${window.location.origin}${window.location.pathname}`); }
-function linkFor(code: string) { const url = baseURL(); url.hash = new URLSearchParams({ invite: code }).toString(); return url.href; }
+function linkFor(code: string, appOnly = false) { const url = baseURL(); url.hash = new URLSearchParams({ [appOnly ? 'appInvite' : 'invite']: code }).toString(); return url.href; }
 
 export async function listDirectory(): Promise<ListSummary[]> {
   const { data, error } = await client!.rpc('grocery_list_directory').abortSignal(AbortSignal.timeout(8000));
@@ -60,8 +67,14 @@ export async function canCreateList(): Promise<boolean> {
   return data === true;
 }
 
-export async function prepareShareSignup(code: string, email: string): Promise<boolean> {
-  const result = await client!.rpc('grocery_prepare_share_signup', { p_code: code, p_email: email }).abortSignal(AbortSignal.timeout(10000));
+export async function inviteSignupAvailable(invitation: Invitation): Promise<boolean> {
+  const result = await client!.rpc('supreme_invite_signup_available', { p_code: invitation.code, p_app_only: invitation.appOnly }).abortSignal(AbortSignal.timeout(8000));
+  if (result.error) throw result.error;
+  return result.data === true;
+}
+
+export async function prepareShareSignup(invitation: Invitation, email: string): Promise<boolean> {
+  const result = await client!.rpc(invitation.appOnly ? 'supreme_prepare_app_signup' : 'grocery_prepare_share_signup', { p_code: invitation.code, p_email: email }).abortSignal(AbortSignal.timeout(10000));
   if (result.error) throw result.error;
   return result.data === true;
 }
@@ -112,6 +125,72 @@ export function CreateListScreen({ onCreated, onBack }: { onCreated: (list: List
     </form>
     {error && <p role="alert" className="signin-error">{error === 'offline' ? t.listsOffline : t.listsCannotUpdate}</p>}
   </>;
+}
+
+export function AppInviteAction() {
+  const { messages: t } = useLocale();
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    async function check() {
+      if (!navigator.onLine) return;
+      try {
+        const result = await client!.rpc('supreme_can_invite_users').abortSignal(AbortSignal.timeout(8000));
+        if (active && !result.error) setAllowed(result.data === true);
+      } catch { /* Permission must be confirmed by the server. */ }
+    }
+    void check();
+    window.addEventListener('online', check);
+    return () => { active = false; window.removeEventListener('online', check); };
+  }, []);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const manual = useRef<HTMLInputElement>(null);
+  const busy = useRef(false);
+  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState<{ kind: 'copied' | 'manual' | 'error' | 'offline'; url?: string } | null>(null);
+  useEffect(() => {
+    if (state && dialog.current && !dialog.current.open) dialog.current.showModal();
+    if (state?.kind === 'manual') { manual.current?.focus(); manual.current?.select(); }
+  }, [state]);
+  if (!allowed) return null;
+  async function copyAppInvite() {
+    if (busy.current) return;
+    if (!navigator.onLine) { setState({kind:'offline'}); return; }
+    busy.current = true; setLoading(true);
+    try {
+      const pending = (async () => {
+        const result = await client!.rpc('supreme_create_app_invitation').abortSignal(AbortSignal.timeout(10000));
+        if (result.error || !uuid.test(result.data?.code ?? '')) throw result.error ?? Error('Missing invitation');
+        return linkFor(result.data.code, true);
+      })();
+      let copy: Promise<boolean> | undefined;
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const text = pending.then(url => new Blob([url], {type:'text/plain'}));
+        void text.catch(() => {});
+        try { copy = navigator.clipboard.write([new ClipboardItem({'text/plain':text})]).then(() => true, () => false); }
+        catch { /* Use the text or manual fallback. */ }
+      }
+      const url = await pending;
+      try {
+        if (!(copy && await copy)) await navigator.clipboard.writeText(url);
+        setState({kind:'copied'});
+      } catch { setState({kind:'manual',url}); }
+    } catch { setState({kind:'error'}); }
+    finally { busy.current = false; setLoading(false); }
+  }
+  return <div className="app-invite-action">
+    <button ref={button} type="button" className="quiet" disabled={loading} onClick={() => void copyAppInvite()}>{t.appInviteAction}</button>
+    <dialog className="decision-dialog share-dialog" ref={dialog} aria-labelledby="app-invite-dialog-title"
+      aria-describedby={state?.kind === 'copied' || state?.kind === 'manual' ? 'app-invite-dialog-copy' : undefined}
+      onClose={() => { setState(null); button.current?.focus(); }}>
+      <h2 id="app-invite-dialog-title">{state ? {copied:t.appInviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[state.kind] : ''}</h2>
+      {(state?.kind === 'copied' || state?.kind === 'manual') && <p id="app-invite-dialog-copy">{t.appInviteValidity}</p>}
+      {state?.kind === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="app-invite-url">{t.inviteLink}</label>
+        <input ref={manual} id="app-invite-url" dir="ltr" readOnly value={state.url} onFocus={event => event.currentTarget.select()}/></div>}
+      <div className="decision-actions"><button type="button" autoFocus className="primary" onClick={() => dialog.current?.close()}>{t.close}</button></div>
+    </dialog>
+  </div>;
 }
 
 export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, onDeleted, onDeleteUncertain }: {

@@ -8,8 +8,8 @@ import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, captureInvitation, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, prepareShareSignup, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
-import type { ListSummary } from './lists';
+import { canCreateList, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, inviteSignupAvailable, joinList, listDirectory, ListsPanel, prepareShareSignup, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import type { Invitation, ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
 
@@ -56,7 +56,7 @@ function Gate({ title, children, login = false, greeting, empty = false }: { tit
   </main>;
 }
 
-function Login({ callback, invitation }: { callback: SignInCallback; invitation: string | null }) {
+function Login({ callback, invitation }: { callback: SignInCallback; invitation: Invitation | null }) {
   const { messages: t } = useLocale();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +64,15 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   const [sent, setSent] = useState(false);
   const [googleFailure, setGoogleFailure] = useState(callback === 'google_error');
   const [needsInvitation, setNeedsInvitation] = useState(callback === 'invitation_needed');
-  const [signupOpen, setSignupOpen] = useState(false);
+  const [inviteStatus, setInviteStatus] = useState<'checking' | 'signup' | 'existing' | 'unknown'>('checking');
+  useEffect(() => {
+    if (!invitation || !googleEnabled) return;
+    let active = true;
+    setInviteStatus('checking'); setSignupEmail(''); setSignupFailure(false);
+    void inviteSignupAvailable(invitation).then(eligible => { if (active) setInviteStatus(eligible ? 'signup' : 'existing'); },
+      () => { if (active) setInviteStatus('unknown'); });
+    return () => { active = false; };
+  }, [invitation]);
   const [signupEmail, setSignupEmail] = useState('');
   const [signupFailure, setSignupFailure] = useState(false);
 
@@ -101,26 +109,12 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
     finally { setBusy(false); }
   }
 
-  return <Gate title={t.signInTitle} login>
-    <p className="signin-audience">{t.signInInviteOnly}</p>
-    {invitation && <p className="invite-note">{t.inviteSignIn}</p>}
-    {googleEnabled && <button type="button" className="google-login" disabled={busy} onClick={() => void loginWithGoogle()}>
-      <img src="/brand/google-g.png" width="20" height="20" alt=""/>
-      <span>{t.continueGoogle}</span>
-    </button>}
-    {invitation && googleEnabled && <div className="invite-signup">
-      {!signupOpen ? <button type="button" className="quiet" disabled={busy} onClick={() => setSignupOpen(true)}>{t.shareSignupOpen}</button> :
-        <form className="signin-email" onSubmit={event => { event.preventDefault(); void loginWithGoogle(true); }}>
-          <p>{t.shareSignupHint}</p>
-          <label htmlFor="invite-signup-email">{t.shareSignupEmail}</label>
-          <input id="invite-signup-email" type="email" value={signupEmail} onChange={event => setSignupEmail(event.target.value)} required maxLength={254}
-            dir="ltr" autoComplete="email" autoCapitalize="none" spellCheck={false}/>
-          <button type="submit" className="primary" disabled={busy}>{t.shareSignupContinue}</button>
-        </form>}
-      {signupFailure && <p role="status" className="signup-status">{t.shareSignupUnavailable}</p>}
-    </div>}
-    {needsInvitation && <p className="signup-status" role="status">{invitation ? t.inviteSignupNext : t.inviteLinkNeeded}</p>}
-    {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
+  const showSignup = Boolean(invitation && googleEnabled && (inviteStatus === 'signup' || inviteStatus === 'unknown'));
+  const googleButton = googleEnabled && <button type="button" className="google-login" disabled={busy || Boolean(invitation && inviteStatus === 'checking')} onClick={() => void loginWithGoogle()}>
+    <img src="/brand/google-g.png" width="20" height="20" alt=""/>
+    <span>{invitation ? t.existingGoogle : t.continueGoogle}</span>
+  </button>;
+  const existingLogin = <> {googleButton}
     {!sent ? <>
       {googleEnabled && <p className="signin-divider"><span>{t.emailAlternative}</span></p>}
       <form className="signin-email" onSubmit={sendLink}>
@@ -137,6 +131,28 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
       </div>
     </>}
     {error && <p className="signin-error" role="alert">{t[error]}</p>}
+  </>;
+  return <Gate title={t.signInTitle} login>
+    <p className="signin-audience">{t.signInInviteOnly}</p>
+    {invitation && <p className="invite-note">{invitation.appOnly ? t.appInviteReceived : t.inviteSignIn}</p>}
+    {invitation && googleEnabled && inviteStatus === 'checking' && <p role="status">{t.wait}</p>}
+    {showSignup && <div className="invite-signup">
+      <h2>{t.shareSignupTitle}</h2>
+      <form className="signin-email" onSubmit={event => { event.preventDefault(); void loginWithGoogle(true); }}>
+        <label htmlFor="invite-signup-email">{t.shareSignupEmail}</label>
+        <input id="invite-signup-email" aria-describedby="invite-signup-hint" type="email" value={signupEmail}
+          onChange={event => setSignupEmail(event.target.value)} required maxLength={254}
+          dir="ltr" autoComplete="email" autoCapitalize="none" spellCheck={false}/>
+        <p id="invite-signup-hint">{t.shareSignupHint}</p>
+        <button type="submit" className="primary" disabled={busy}>{t.shareSignupContinue}</button>
+      </form>
+      {signupFailure && <p role="status" className="signup-status">{t.shareSignupUnavailable}</p>}
+    </div>}
+    {needsInvitation && <p className="signup-status" role="status">{showSignup ? t.inviteSignupNext : t.inviteLinkNeeded}</p>}
+    {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
+    {showSignup ? <details className="existing-signin" open={sent || error !== null || undefined}><summary>{t.existingAccount}</summary>
+      {invitation?.appOnly ? googleButton : existingLogin}</details> :
+      invitation?.appOnly ? inviteStatus === 'existing' && <><p role="status" className="signup-status">{t.appInviteInactive}</p>{googleButton}</> : existingLogin}
   </Gate>;
 }
 
@@ -173,6 +189,7 @@ function SharedList({ userId, current, controls, greeting }: { userId: string; c
     finally { setSigningOut(false); }
   }
   const account = <footer className="account">
+    <AppInviteAction/>
     <button type="button" className="quiet" disabled={!canSignOut} onClick={signOut}>{t.signOut}</button>
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
     {exitError && <span role="alert">{t.signOutFailed}</span>}
@@ -195,7 +212,7 @@ function SharedList({ userId, current, controls, greeting }: { userId: string; c
   </div> : undefined}/>;
 }
 
-function Workspace({ userId, invitation, clearInvitation, identity }: { userId: string; invitation: string | null; clearInvitation: () => void; identity?: Identity }) {
+function Workspace({ userId, invitation, clearInvitation, identity }: { userId: string; invitation: Invitation | null; clearInvitation: () => void; identity?: Identity }) {
   const { messages: t } = useLocale();
   const [lists, setLists] = useState<ListSummary[] | null>(() => navigator.onLine ? null : readRememberedLists(userId));
   const directoryRef = useRef(lists ?? readRememberedLists(userId));
@@ -255,7 +272,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     if (!navigator.onLine) { setInviteError('offline'); return; }
     setJoining(true);
     try {
-      const id = await joinList(invitation);
+      const id = await joinList(invitation.code);
       // Do not discard an edit made in the current list while acceptance was in flight.
       select(id);
       clearInvitation();
@@ -264,7 +281,9 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       setInviteError((error as { code?: string } | null)?.code === '42501' ? 'rejected' : 'network');
     } finally { setJoining(false); }
   }
-  const pendingInvite = (locked: boolean) => invitation && <aside className="invite-card" aria-label={t.inviteTitle}>
+  useEffect(() => { if (invitation?.appOnly) clearInvitation(); }, [invitation]);
+  const appInvite = <AppInviteAction/>;
+  const pendingInvite = (locked: boolean) => invitation && !invitation.appOnly && <aside className="invite-card" aria-label={t.inviteTitle}>
     <strong>{t.inviteTitle}</strong><p>{t.inviteSignIn}</p>
     <div className="list-control-row">
       <button type="button" className="primary" disabled={joining || locked} onClick={() => void accept()}>{t.inviteAccept}</button>
@@ -302,8 +321,9 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       {leaveError && <p role="alert">{t.signOutFailed}</p>}
     </div>
   </Gate>;
-  const title = invitation ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
+  const title = invitation && !invitation.appOnly ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
   return <Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
+    {appInvite}
     {canStart && lists && <button type="button" className="primary" onClick={() => setCreating(true)}>{t.createList}</button>}
     {deleted && <p role="status">{t.listDeleted}</p>}
     <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>

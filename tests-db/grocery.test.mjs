@@ -447,3 +447,35 @@ test('direct links are one use, expire, revoke, and never bypass onboarding or c
   await assert.rejects(()=>db.query('insert into auth.users values($1,$2,now())',[randomUUID(),'full@example.invalid']),{code:'23514'});
   await db.query('delete from auth.users where id=any($1::uuid[])',[fill]);
 });
+
+
+test('app-only invitations bind to Google, consume once and grant list creation without sharing a list', async () => {
+  await db.exec("alter table auth.users add column raw_app_meta_data jsonb not null default '{}'::jsonb");
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224000900_app_invitations.sql',import.meta.url),'utf8'));
+  const role = await as(owner, () => scalar('select public.supreme_can_invite_users() data'));
+  assert.equal(role,true);
+  await as(otherMember,()=>assert.rejects(()=>scalar('select public.supreme_create_app_invitation() data'),{code:'42501'}));
+  await as(null,()=>assert.rejects(()=>scalar('select public.supreme_create_app_invitation() data'),{code:'42501'}));
+  const {code, expiresAt}=await as(owner,()=>scalar('select public.supreme_create_app_invitation() data'));
+  assert.ok(Date.parse(expiresAt)-Date.now()>6.99*86400_000);
+  const status = () => as(null,()=>scalar('select public.supreme_invite_signup_available($1,true) data',[code]));
+  const prepare = email => as(null,()=>scalar('select public.supreme_prepare_app_signup($1,$2) data',[code,email]));
+  const email='app-invite-fixture@example.invalid', newUser=randomUUID();
+  assert.equal(await status(),true);
+  assert.ok((await hook(email,'google')).error);
+  assert.equal(await prepare(email),true);
+  assert.equal(await prepare('other@example.invalid'),false);
+  assert.ok((await hook(email,'email')).error);
+  assert.deepEqual(await hook(email,'google'),{});
+  await db.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values ($1,$2,now(),$3)",[newUser,email,{provider:'google'}]);
+  assert.equal(await status(),false);
+  assert.equal(await prepare(email),false);
+  assert.ok((await hook(email,'google')).error);
+  await as(newUser, async()=>{
+    assert.deepEqual(await scalar('select public.grocery_list_directory() data'),[]);
+    assert.equal(await scalar('select public.grocery_can_create_list() data'),true);
+    assert.equal(await scalar('select public.supreme_can_invite_users() data'),false);
+  });
+  await db.query('delete from auth.users where id=$1',[newUser]);
+  assert.equal(await status(),false);
+});

@@ -40,6 +40,7 @@ function server() {
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
   let verifyCount = 0;
+  const appInvites=new Map<string,{email:string|null;used:boolean}>();
   const signInRequests = new Set<string>();
   const attempts = new Map<string, number>();
   let googleAccount = relative;
@@ -77,7 +78,9 @@ function server() {
           expect(url.searchParams.get('prompt')).toBe('select_account');
           const returnTo = new URL(url.searchParams.get('redirect_to')!);
           expect(returnTo.href).toBe(`${site}/`);
-          if ([...invites.values()].some(invite => !invite.accepted && invite.email === googleAccount)) {
+          const appInvite=[...appInvites.values()].find(invite => !invite.used && invite.email===googleAccount);
+          if (appInvite || [...invites.values()].some(invite => !invite.accepted && invite.email === googleAccount)) {
+            if (appInvite) { appInvite.used=true; previousMembers.add(googleAccount); }
             signInRequests.add(googleAccount);
             returnTo.searchParams.set('code', `test-${googleAccount}`);
           } else returnTo.searchParams.set('error', 'access_denied');
@@ -136,6 +139,25 @@ function server() {
           const invite={list:p_list,email:null,direct:true,mayOnboard:user===buyer,expiresAt:new Date(Date.now()+7*86400_000).toISOString()};
           invites.set(code,invite);
           return reply({code,expiresAt:invite.expiresAt,mayOnboard:invite.mayOnboard});
+        }
+        case 'supreme_can_invite_users': return reply(user===buyer);
+        case 'supreme_create_app_invitation': {
+          if (user!==buyer) return reply({ code:'42501' },403);
+          const code=crypto.randomUUID();
+          appInvites.set(code,{email:null,used:false});
+          return reply({code,expiresAt:new Date(Date.now()+7*86400_000).toISOString()});
+        }
+        case 'supreme_invite_signup_available': {
+          const {p_code,p_app_only}=req.postDataJSON();
+          const app=appInvites.get(p_code), list=invites.get(p_code);
+          return reply(p_app_only ? Boolean(app && !app.used) : Boolean(list?.mayOnboard && !list.accepted));
+        }
+        case 'supreme_prepare_app_signup': {
+          const {p_code,p_email}=req.postDataJSON();
+          const app=appInvites.get(p_code);
+          if (!app || app.used || (app.email!==null && app.email!==p_email)) return reply(false);
+          app.email=p_email;
+          return reply(true);
         }
         case 'grocery_prepare_share_signup': {
           const { p_code, p_email } = req.postDataJSON();
@@ -620,7 +642,9 @@ test('owner creates and switches lists, shares with one verified Google account,
     await friend.goto(link);
     await expect(friend.getByText(/יש לך הזמנה לרשימה/)).toBeVisible();
     expect(new URL(friend.url()).hash).toBe('');
-    await friend.getByRole('button', {name:/עוד אין לך חשבון/}).click();
+    await expect(friend.getByRole('heading', {name:'הרשמה עם Google'})).toBeVisible();
+    await expect(friend.getByText(/לא נשלח מייל/)).toBeVisible();
+    await expect(friend.getByRole('button', {name:'כניסה לחשבון קיים עם Google'})).toBeHidden();
     await friend.locator('.signin').screenshot({ path: testInfo.outputPath(isMobile?'ui-signup-android.png':'ui-signup-desktop.png') });
     await friend.getByLabel('כתובת המייל של חשבון Google').fill(relative);
     await friend.getByRole('button', {name:'המשך להרשמה עם Google'}).click();
@@ -750,4 +774,42 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await page.getByRole('button', {name:'סימון Cheese כנקנה',exact:true}).click();
     await expect(page.locator('.history-list .reuse bdi')).toHaveText(['Cheese','Apples']);
   } finally { await second.close(); }
+});
+
+
+test('onboarder copies an app-only Google invite, admits one account, and shares no list', async ({page, context, browser, isMobile}, testInfo) => {
+  const backend=server();
+  await backend.connect(context);
+  await login(page,buyer);
+  await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
+  await add(page,'Private sample');
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
+  await page.getByRole('button',{name:'הזמנת משתמש',exact:true}).click();
+  const copied=page.getByRole('dialog',{name:'קישור ההזמנה הועתק'});
+  await expect(copied.getByText(/בלי לשתף רשימות/)).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath(`app-inviter-${isMobile?'android':'desktop'}.png`)});
+  const link=await page.evaluate(()=>navigator.clipboard.readText());
+  expect(new URL(link).hash).toMatch(/^#appInvite=[0-9a-f-]+$/);
+  const recipient=await browser.newContext({viewport:{width:isMobile?320:1024,height:790}});
+  const second=await browser.newContext();
+  try {
+    await backend.connect(recipient); await backend.connect(second);
+    const friend=await recipient.newPage();
+    let otp=0;
+    friend.on('request',r=>{ if (new URL(r.url()).pathname.endsWith('/otp')) otp++; });
+    await friend.goto(link);
+    await expect(friend.getByRole('heading',{name:'הרשמה עם Google'})).toBeVisible();
+    await expect(friend.getByText(/לא נשלח מייל/)).toBeVisible();
+    await friend.screenshot({path:testInfo.outputPath(`app-recipient-${isMobile?'android':'desktop'}.png`)});
+    await friend.getByLabel('כתובת המייל של חשבון Google').fill(relative);
+    await friend.getByRole('button',{name:'המשך להרשמה עם Google'}).click();
+    await expect(friend.locator('.empty-directory')).toBeVisible();
+    await expect(friend.getByRole('button',{name:'הצטרפות לרשימה'})).toHaveCount(0);
+    await expect(friend.getByText('Private sample')).toHaveCount(0);
+    await expect(friend.getByRole('button',{name:'הזמנת משתמש',exact:true})).toHaveCount(0);
+    expect(otp).toBe(0);
+    const other=await second.newPage(); await other.goto(link);
+    await expect(other.getByText(/ההזמנה כבר שומשה/)).toBeVisible();
+    await expect(other.getByRole('heading',{name:'הרשמה עם Google'})).toHaveCount(0);
+  } finally { await second.close(); await recipient.close(); }
 });

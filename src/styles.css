@@ -245,3 +245,9 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .signin-login h1{margin-block-end:7px}
 .signin-login .signin-audience{text-align:center;margin-block-end:19px;font-weight:650}
 .signin-login .signup-status{margin-block:10px 3px;border-radius:9px;background:#edf2e8;padding:8px 11px;line-height:1.45}
+
+.invite-signup h2{margin:4px 0 8px;font-size:17px}
+.existing-signin{margin-block:12px;text-align:start}
+.existing-signin summary{font-size:14px;cursor:pointer;margin-block-end:8px}
+.app-invite-action{margin-block:4px 8px}
+.app-invite-action > .quiet{font-size:13px;border:1px solid var(--line);border-radius:8px;padding-inline:10px}
