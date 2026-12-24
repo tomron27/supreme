@@ -20,12 +20,18 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
   const [purge,setPurge]=useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [detailsStatus,setDetailsStatus]=useState<{id:string;copied:boolean}|null>(null);
   const [status, setStatus] = useState<'error' | 'limit' | 'copyError' | 'copied' | 'revoked' | null>(null);
   const open = useRef(false);
   const raw = useRef<HTMLTextAreaElement>(null);
+  const labelInput=useRef<HTMLInputElement>(null);
   const chosen = lists.find(list => list.id === pick);
   const labelFor = (list:ListSummary) => list.legacy?t.shoppingList:list.name;
-  const connection = secret ? `Supreme URL: ${location.origin}/agent.html\nSupreme access key: ${secret}` : '';
+  const setupUrl=`${location.origin}/agent.html`;
+  const connection = secret ? `Supreme URL: ${setupUrl}\nSupreme access key: ${secret}` : '';
+  const listName=(token:TokenInfo)=>{const list=lists.find(l=>l.id===token.listId); return list?labelFor(list):token.listName;};
+  const existingDetails=(token:TokenInfo)=>[`Supreme URL: ${setupUrl}`,`Supreme connection: ${token.label}`,
+    listName(token)?`Supreme list: ${listName(token)}`:null,'Open the setup URL and use the Supreme access key already saved in your agent vault. If the key is lost, create a replacement connection. No access key is included here.'].filter(Boolean).join('\n');
   const docs = <a href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiDocs}</a>;
 
   async function refresh() {
@@ -73,10 +79,25 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
     catch { setStatus('copyError'); requestAnimationFrame(()=>raw.current?.focus()); }
   }
 
+  async function copyExisting(token:TokenInfo) {
+    try { await navigator.clipboard.writeText(existingDetails(token)); setDetailsStatus({id:token.id,copied:true}); }
+    catch { setDetailsStatus({id:token.id,copied:false}); }
+  }
+
+  function prepareReplacement(token:TokenInfo) {
+    if (!chosen || chosen.id!==token.listId || busy || secret) return;
+    const base=token.label.slice(0,60-t.apiReplacementSuffix.length).trimEnd();
+    setLabel(base+t.apiReplacementSuffix);
+    setWrite(token.canWrite); setShare(token.canShare && chosen.role==='owner');
+    setManage(Boolean(token.canManage)); setPurge(Boolean(token.canDeleteHistory));
+    setStatus(null); setDetailsStatus(null);
+    requestAnimationFrame(()=>labelInput.current?.focus());
+  }
+
   return <details className="api-settings" onToggle={event => {
     open.current = event.currentTarget.open;
     if (open.current) { setStatus(null); void refresh().catch(() => { if (open.current) setStatus('error'); }); }
-    else { setSecret(null); setTokens(null); setStatus(null); setLabel(''); setWrite(true); setShare(false); setManage(false); setPurge(false); setAdvanced(false); setPick(defaultList || ''); }
+    else { setSecret(null); setTokens(null); setStatus(null); setDetailsStatus(null); setLabel(''); setWrite(true); setShare(false); setManage(false); setPurge(false); setAdvanced(false); setPick(defaultList || ''); }
   }}>
     <summary>{t.apiTitle}</summary>
     <p>{t.apiIntro} {docs}</p>
@@ -90,7 +111,7 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
         </select>
       </>}
       <label htmlFor={`${id}-label`}>{t.apiLabel}</label>
-      <input id={`${id}-label`} maxLength={60} value={label} disabled={busy} onChange={e=>setLabel(e.target.value)} required/>
+      <input id={`${id}-label`} ref={labelInput} maxLength={60} value={label} disabled={busy} onChange={e=>setLabel(e.target.value)} required/>
       <p className="api-default">{[write?t.apiDefaultAccess:t.apiRead,manage?t.apiManageShort:'',purge?t.apiDeleteHistoryShort:'',share?t.apiShareShort:''].filter(Boolean).join(' · ')}</p>
       <button className="primary" type="submit" disabled={busy || !chosen || !label.trim()}>{t.apiMint}</button>
       <details className="api-advanced" open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}>
@@ -99,6 +120,7 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
         <label className="api-permission"><input type="checkbox" checked={manage} disabled={busy} onChange={e=>setManage(e.target.checked)}/>{t.apiManage}</label>
         <label className="api-permission"><input type="checkbox" checked={purge} disabled={busy} onChange={e=>setPurge(e.target.checked)}/>{t.apiDeleteHistory}</label>
         {chosen?.role==='owner' && <label className="api-permission"><input type="checkbox" checked={share} disabled={busy} onChange={e=>setShare(e.target.checked)}/>{t.apiShare}</label>}
+        <p className="api-agent-link"><a href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiAgentLink}</a> {t.apiAgentLinkHint}</p>
       </details>
     </form>}
     {secret && <section className="api-secret" aria-label={t.apiHandoff}>
@@ -113,9 +135,20 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
     </p>}
     {tokens && tokens.length > 0 && <ul className="api-tokens" aria-label={t.apiTitle}>
       {tokens.map(token => <li key={token.id}>
-        <div><strong><bdi>{token.label}</bdi></strong><p><bdi>{lists.find(l => l.id === token.listId)?.legacy ? t.shoppingList : token.listName || t.noAccess}</bdi></p>
-          <p>{[t.apiReadShort,token.canWrite ? t.apiWriteShort : '',token.canManage?t.apiManageShort:'',token.canDeleteHistory?t.apiDeleteHistoryShort:'',token.canShare ? t.apiShareShort : ''].filter(Boolean).join(' · ')}</p></div>
-        <button className="quiet" type="button" disabled={busy} aria-label={t.apiRevokeNamed(token.label)} onClick={() => void revoke(token.id)}>{t.apiRevoke}</button>
+        <div className="api-token-row">
+          <div><strong><bdi>{token.label}</bdi></strong><p><bdi>{listName(token) || t.noAccess}</bdi></p>
+            <p>{[t.apiReadShort,token.canWrite?t.apiWriteShort:'',token.canManage?t.apiManageShort:'',token.canDeleteHistory?t.apiDeleteHistoryShort:'',token.canShare?t.apiShareShort:''].filter(Boolean).join(' · ')}</p></div>
+          <button className="quiet" type="button" disabled={busy} aria-label={t.apiRevokeNamed(token.label)} onClick={()=>void revoke(token.id)}>{t.apiRevoke}</button>
+        </div>
+        <details className="api-existing-details">
+          <summary>{t.apiConnection}</summary>
+          <p>{docs}</p>
+          <p>{t.apiExistingHint}</p>
+          <button className="quiet" type="button" onClick={()=>void copyExisting(token)}>{t.apiExistingCopy}</button>
+          {detailsStatus?.id===token.id && (detailsStatus.copied?<p role="status">{t.apiExistingCopied}</p>:
+            <><p role="alert">{t.apiCopyError}</p><textarea aria-label={t.apiConnection} dir="ltr" readOnly value={existingDetails(token)} onFocus={e=>e.currentTarget.select()}/></>)}
+          {chosen?.id===token.listId && <button className="quiet" type="button" disabled={busy || Boolean(secret)} onClick={()=>prepareReplacement(token)}>{t.apiReplacement}</button>}
+        </details>
       </li>)}
     </ul>}
   </details>;

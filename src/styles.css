@@ -202,11 +202,15 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .api-settings .api-target,.api-settings .api-default{margin:0}
 .api-advanced{border-block-start:1px solid var(--line);margin-block-start:5px}
 .api-advanced summary{color:var(--green);font-weight:600}
-.api-secret textarea{inline-size:100%;min-block-size:88px;box-sizing:border-box;resize:vertical;padding:6px;border:1px solid var(--line);border-radius:7px;font:inherit}
+.api-advanced .api-agent-link{margin-block:8px 2px}.api-agent-link a{font-weight:650}
 .api-secret{padding:10px;border:1px solid #72927b;border-radius:9px}
 .api-secret .api-handoff-title,.api-handoff-steps{margin:0}.api-handoff-steps{padding-inline-start:23px;color:var(--muted);line-height:1.45}.api-handoff-steps li+li{margin-block-start:5px}
-.api-tokens li{display:flex;align-items:center;justify-content:space-between;gap:9px;border-top:1px solid var(--line);padding-block:7px;overflow-wrap:anywhere}
-.api-tokens li button{flex:none}
+.api-tokens li{border-top:1px solid var(--line);padding-block:7px;overflow-wrap:anywhere}
+.api-token-row{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.api-token-row button{flex:none}
+.api-existing-details summary{font-weight:600;color:var(--green)}
+.api-existing-details .quiet{margin-inline-end:5px}
+.api-settings textarea{inline-size:100%;min-block-size:88px;box-sizing:border-box;resize:vertical;padding:6px;border:1px solid var(--line);border-radius:7px;font:inherit}
 
 .stage-label{display:inline-flex;align-items:center;background:#f5eedc;border:1px solid #e7dcc0;color:#584929;border-radius:999px;padding:4px 8px;font-size:11px;font-weight:650;line-height:1.25;text-align:center}
 .signed-in{margin:-3px 2px 11px;color:#405b4d;font-size:14px;font-weight:670;overflow-wrap:anywhere}
