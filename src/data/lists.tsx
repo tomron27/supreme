@@ -118,74 +118,55 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
   lists: ListSummary[]; current: ListSummary; blocked: boolean; onSelect: (id: string) => void;
   onOpenCreate: () => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
 }) {
-  const { messages: t, language } = useLocale();
+  const { messages: t } = useLocale();
   const deletion = useRef<HTMLDialogElement>(null);
+  const shareDialog = useRef<HTMLDialogElement>(null);
+  const shareButton = useRef<HTMLButtonElement>(null);
   const deletePending = useRef(false);
   const [deleteError, setDeleteError] = useState(false);
-  const [link, setLink] = useState<ShareLink | null>(null);
   const [busy, setBusy] = useState(false);
-  const shareAction = useRef(0);
   const inShareAction = useRef(false);
   const manual = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<'error' | 'offline' | 'copied' | 'manual' | 'revoked' | null>(null);
+  const [share, setShare] = useState<{ result: 'error' | 'offline' | 'copied' | 'manual'; url?: string } | null>(null);
   useEffect(() => {
-    if (current.role !== 'owner' || !navigator.onLine) return;
-    const version = shareAction.current;
-    let active = true;
-    void getShareLink(current.id,false).then(value => { if (active && version === shareAction.current) setLink(value); }).catch(() => {});
-    return () => { active = false; };
-  }, [current.id, current.role]);
-  useEffect(() => { if (status === 'manual') { manual.current?.focus(); manual.current?.select(); } }, [status]);
+    if (!share) return;
+    const dialog = shareDialog.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    if (share.result === 'manual') { manual.current?.focus(); manual.current?.select(); }
+  }, [share]);
+  function endShare() { setShare(null); shareButton.current?.focus(); }
   async function copyLink() {
     if (busy || blocked || inShareAction.current || current.role !== 'owner') return;
-    if (!navigator.onLine) { setStatus('offline'); return; }
-    shareAction.current++;
+    if (!navigator.onLine) { setShare({result:'offline'}); return; }
     inShareAction.current = true;
-    setBusy(true); setStatus(null);
+    setBusy(true);
     try {
       const pending = getShareLink(current.id,true);
       let copy: Promise<boolean> | undefined;
       // Some browsers require the clipboard call itself to stay inside the click.
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        const text = pending.then(value => new Blob([linkFor(value!.code)], {type:'text/plain'}));
+        const text = pending.then(value => {
+          if (!value) throw Error('No invitation returned');
+          return new Blob([linkFor(value.code)], {type:'text/plain'});
+        });
         void text.catch(() => {});
         try { copy = navigator.clipboard.write([new ClipboardItem({'text/plain':text})]).then(() => true, () => false); }
         catch { /* Use the text or manual fallback. */ }
       }
       const value = await pending;
       if (!value) throw Error('No invitation returned');
-      setLink(value);
-      if (!(copy && await copy)) await navigator.clipboard.writeText(linkFor(value.code)).catch(() => { throw Error('Clipboard unavailable'); });
-      setStatus('copied');
-    } catch {
-      // A completed invitation is loaded again so the owner can select or revoke it.
-      try { const value = await getShareLink(current.id,false); setLink(value); setStatus(value ? 'manual' : 'error'); }
-      catch { setStatus('error'); }
-    } finally { inShareAction.current = false; setBusy(false); }
-  }
-  async function revoke() {
-    if (!link || busy || blocked || inShareAction.current) return;
-    if (!navigator.onLine) { setStatus('offline'); return; }
-    shareAction.current++;
-    inShareAction.current = true;
-    setBusy(true); setStatus(null);
-    try {
-      const result = await client!.rpc('grocery_revoke_invite', { p_list: current.id, p_code: link.code }).abortSignal(AbortSignal.timeout(10000));
-      if (result.error) throw result.error;
-      if (result.data !== true) {
-        const latest = await getShareLink(current.id,false);
-        setLink(latest);
-        if (latest?.code === link.code) throw Error('Revocation not confirmed');
-        setStatus(null); return;
-      }
-      setLink(null); setStatus('revoked');
-    } catch { setStatus('error'); }
+      const url = linkFor(value.code);
+      try {
+        if (!(copy && await copy)) await navigator.clipboard.writeText(url);
+        setShare({result:'copied'});
+      } catch { setShare({result:'manual',url}); }
+    } catch { setShare({result:'error'}); }
     finally { inShareAction.current = false; setBusy(false); }
   }
   async function deleteSelected() {
     if (busy || blocked || current.role !== 'owner' || deletePending.current || !deletion.current?.open) return;
     setDeleteError(false);
-    if (!navigator.onLine) { setStatus('offline'); setDeleteError(true); return; }
+    if (!navigator.onLine) { setDeleteError(true); return; }
     deletePending.current = true;
     setBusy(true);
     try {
@@ -196,7 +177,7 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
     } catch { setDeleteError(true); onDeleteUncertain(); }
     finally { deletePending.current = false; setBusy(false); }
   }
-  const expiry = link ? new Intl.DateTimeFormat(language, {dateStyle:'medium',timeStyle:'short'}).format(new Date(link.expiresAt)) : '';
+  const shareTitle = share ? {copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
   return <section className="list-controls" aria-label={t.listPicker}>
     <div className="list-control-row">
       <label>
@@ -207,7 +188,7 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
       </label>
       <button type="button" className="quiet new-list-link" disabled={blocked || busy} onClick={onOpenCreate}>{t.createList}</button>
       {current.role === 'owner' && <>
-        <button type="button" className="quiet share-link-action" disabled={blocked || busy} onClick={() => void copyLink()}>{t.manageInvite}</button>
+        <button type="button" className="quiet share-link-action" ref={shareButton} disabled={blocked || busy} onClick={() => void copyLink()}>{t.manageInvite}</button>
         <button type="button" className="quiet list-delete" disabled={blocked || busy} onClick={() => {
           setDeleteError(false); deletion.current?.showModal();
         }}>{t.deleteList}</button>
@@ -224,13 +205,15 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, on
       </>}
     </div>
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
-    {link && <div className="share-link-card">
-      <p><strong>{t.shareValidity}</strong> <span>{t.shareExpires(<bdi>{expiry}</bdi>)}</span></p>
-      <p>{link.mayOnboard ? t.shareAllowedNew : t.shareExistingOnly}</p>
-      {status === 'manual' && <><label htmlFor="list-invite-url">{t.inviteLink}</label>
-        <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={linkFor(link.code)} onFocus={event => event.currentTarget.select()}/></>}
-      <button type="button" className="quiet" disabled={busy || blocked} onClick={() => void revoke()}>{t.revokeInvite}</button>
-    </div>}
-    {status && <p role="status" className="list-control-note">{{ error: t.listsCannotUpdate, offline: t.listsOffline, copied: t.inviteCopied, manual: t.inviteCopyManually, revoked: t.inviteRevoked }[status]}</p>}
+    {current.role === 'owner' && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
+      aria-describedby={share?.result === 'copied' ? 'share-dialog-copy' : undefined} onClose={endShare}>
+      <h2 id="share-dialog-title">{shareTitle}</h2>
+      {share?.result === 'copied' && <p id="share-dialog-copy">{t.shareValidity}</p>}
+      {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
+        <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
+      <div className="decision-actions">
+        <button type="button" autoFocus className="primary" onClick={() => shareDialog.current?.close()}>{t.close}</button>
+      </div>
+    </dialog>}
   </section>;
 }

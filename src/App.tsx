@@ -384,12 +384,12 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       {dialog?.kind === 'near' && <>
         <h2 id="decision-title">{t.similarItem}</h2>
         <p id="decision-text">{t.similarPrompt(dialog.inHistory, <bdi>{dialog.existing}</bdi>, <bdi>{dialog.choice.name}</bdi>)}</p>
-        <div className="decision-actions">
+        <div className="decision-actions decision-options">
           <button className="primary initial-dialog-action" type="button" onClick={() => {
             closeDialog(); choose({ type: dialog.inHistory ? 'history' : 'active', name: dialog.existing }, dialog.inHistory, true);
           }}>{dialog.inHistory ? t.restoreExisting : t.jumpToItem}</button>
-          <button className="quiet" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true); }}>{t.addSeparate}</button>
-          <button className="quiet" type="button" onClick={closeDialog}>{t.cancel}</button>
+          <button className="quiet decision-secondary" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true); }}>{t.addSeparate}</button>
+          <button className="quiet decision-cancel" type="button" onClick={closeDialog}>{t.cancel}</button>
         </div>
       </>}
       {dialog?.kind === 'rename' && <>

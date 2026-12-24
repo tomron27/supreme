@@ -428,7 +428,7 @@ test('tap the row to buy; X removes only from its section without a prompt', asy
   await expect.poll(() => backend.snapshot.items.find(item => item.name === 'גבינה')?.purchases).toEqual([]);
 });
 
-test('Hebrew singular and plural trigger a warning; extending a name stays separate', async ({ context, page }, testInfo) => {
+test('Hebrew singular and plural trigger a warning; extending a name stays separate', async ({ context, page, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await login(page, buyer);
@@ -437,7 +437,7 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
   await add(page, 'בננות');
   const decision = page.getByRole('dialog');
   await expect(decision).toContainText('כבר יש ברשימה פריט בשם בננה');
-  if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('duplicate-warning-android.png') });
+  await decision.screenshot({ path: testInfo.outputPath(isMobile?'duplicate-android.png':'duplicate-desktop.png') });
   await decision.getByRole('button', { name: 'מעבר לפריט הקיים' }).click();
   await expect(row(page, 'בננה, כמות 1')).toBeFocused();
   await expect(row(page, 'בננות, כמות 1')).toHaveCount(0);
@@ -451,6 +451,38 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
   await expect(row(page, 'עגבניות, כמות 1')).toBeVisible();
 });
 
+
+test('opening and closing rename, item editor, and diagnostic detail stays aligned', async ({context,page,isMobile},testInfo) => {
+  const backend=server();
+  await backend.connect(context);
+  if(isMobile)await page.setViewportSize({width:320,height:790});
+  await login(page,buyer);
+  await add(page,'בננה');
+  await add(page,'חלב');
+  const pencil=page.getByRole('button',{name:'עריכת חלב',exact:true});
+  await pencil.click();
+  const form=page.getByRole('form',{name:'עריכת חלב'});
+  await expect(form.getByLabel('כמות',{exact:true})).toBeFocused();
+  await form.screenshot({path:testInfo.outputPath(isMobile?'ui-editor-android.png':'ui-editor-desktop.png')});
+  await form.getByLabel('שם הפריט',{exact:true}).fill('בננות');
+  await form.getByRole('button',{name:'שמירה',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'כבר יש פריט בשם דומה'});
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('לשמור בכל זאת בשם בננות');
+  await dialog.screenshot({path:testInfo.outputPath(isMobile?'ui-rename-android.png':'ui-rename-desktop.png')});
+  await dialog.getByRole('button',{name:'חזרה לעריכה'}).click();
+  await expect(dialog).toHaveCount(0);
+  await form.getByRole('button',{name:'ביטול',exact:true}).click();
+  await expect(pencil).toBeFocused();
+  await expect(form).toHaveCount(0);
+  const details=page.locator('.diagnostics');
+  await details.locator('summary').click();
+  await expect(details.getByRole('button',{name:'הורדת יומן'})).toBeVisible();
+  await details.screenshot({path:testInfo.outputPath(isMobile?'ui-diagnostics-android.png':'ui-diagnostics-desktop.png')});
+  await details.locator('summary').click();
+  await expect(details.getByRole('button',{name:'הורדת יומן'})).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+});
 
 test('diagnostic export contains operation outcomes but not emails or grocery contents', async ({ page, context }) => {
   const backend = server();
@@ -528,7 +560,7 @@ test('owner creates and switches lists, shares with one verified Google account,
   await page.getByRole('button', { name: 'חזרה לרשימות', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'רשימת הקניות', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
-  if (!isMobile) await page.screenshot({ path: testInfo.outputPath('new-list-desktop.png') });
+  await page.locator('.signin').screenshot({ path: testInfo.outputPath(isMobile?'ui-create-android.png':'ui-create-desktop.png') });
   await page.getByLabel('שם הרשימה', { exact: true }).fill('Saturday Market');
   await page.getByRole('button', { name: 'יצירת רשימה', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
@@ -538,20 +570,25 @@ test('owner creates and switches lists, shares with one verified Google account,
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:site});
   const share = page.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true });
   await share.click();
-  await expect(page.getByText('הקישור הועתק.',{exact:true})).toBeVisible();
-  await expect(page.getByText(/תקף ל-7 ימים/)).toBeVisible();
+  const copied=page.getByRole('dialog',{name:'הקישור הועתק'});
+  await expect(copied.getByText(/בתוקף ל-7 ימים/)).toBeVisible();
+  await expect(copied.getByRole('button',{name:'סגירה'})).toBeFocused();
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 790 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     const brand = (await page.locator('.brand').boundingBox())!;
     const actions = (await page.locator('.topbar-actions').boundingBox())!;
     expect(actions.x + actions.width).toBeLessThanOrEqual(brand.x);
-    await page.screenshot({ path: testInfo.outputPath('share-controls-android.png') });
+    await page.screenshot({ path: testInfo.outputPath('share-popup-android.png') });
   }
   const link = await page.evaluate(()=>navigator.clipboard.readText());
   await expect(page.getByLabel('כתובת המייל של המוזמן')).toHaveCount(0);
   await expect(page.getByLabel('קישור הזמנה',{exact:true})).toHaveCount(0);
-  if(!isMobile) await page.screenshot({path:testInfo.outputPath('share-controls-desktop.png')});
+  if(!isMobile) await page.screenshot({path:testInfo.outputPath('share-popup-desktop.png')});
+  await expect(page.getByRole('button',{name:'ביטול ההזמנה'})).toHaveCount(0);
+  await copied.getByRole('button',{name:'סגירה'}).click();
+  await expect(copied).toHaveCount(0);
+  await expect(share).toBeFocused();
   expect(new URL(link).search).toBe('');
   expect(new URL(link).hash).toMatch(/^#invite=[a-f0-9-]+$/);
   expect(link).not.toContain(relative);
@@ -561,10 +598,11 @@ test('owner creates and switches lists, shares with one verified Google account,
     await backend.connect(unwanted); await backend.connect(invited);
     const friend = await invited.newPage();
     await friend.goto(link);
-    await expect(friend.getByText(/כדי להשתמש בהזמנה, יש להיכנס/)).toBeVisible();
+    await expect(friend.getByText(/יש לך הזמנה לרשימה/)).toBeVisible();
     expect(new URL(friend.url()).hash).toBe('');
     await friend.getByRole('button', {name:/עוד אין לך חשבון/}).click();
-    await friend.getByLabel('כתובת הגוגל שלך').fill(relative);
+    await friend.locator('.signin').screenshot({ path: testInfo.outputPath(isMobile?'ui-signup-android.png':'ui-signup-desktop.png') });
+    await friend.getByLabel('כתובת המייל של חשבון Google').fill(relative);
     await friend.getByRole('button', {name:'המשך להרשמה עם Google'}).click();
     await friend.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
     await expect(friend.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
@@ -588,10 +626,10 @@ test('owner creates and switches lists, shares with one verified Google account,
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
     await share.click();
-    await expect(page.getByText('הקישור הועתק.',{exact:true})).toBeVisible();
-    await page.reload();
-    await page.getByRole('button',{name:'ביטול ההזמנה'}).click();
-    await expect(page.getByText('ההזמנה בוטלה.',{exact:true})).toBeVisible();
+    await expect(copied).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(copied).toHaveCount(0);
+    await expect(share).toBeFocused();
   } finally { await unwanted.close(); await invited.close(); }
 });
 
@@ -622,7 +660,7 @@ test('only the owner can confirm list deletion, and members can create after the
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'למחוק את הרשימה?'});
     await expect(dialog).toContainText('רשימת הקניות');
-    await expect(dialog).toContainText('כל הפריטים לקנייה וכל הפריטים שנקנו');
+    await expect(dialog).toContainText('כולל מה שכבר נקנה');
     await expect(dialog.getByRole('button',{name:'ביטול',exact:true})).toBeFocused();
     await page.screenshot({path:testInfo.outputPath(isMobile?'delete-list-mobile.png':'delete-list-desktop.png')});
     await dialog.getByRole('button',{name:'ביטול',exact:true}).click();

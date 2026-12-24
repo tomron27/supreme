@@ -167,12 +167,9 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .list-controls,.invite-card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:9px 11px;margin-block:0 12px;min-width:0}
 .list-control-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .list-control-row>label{min-width:0;flex:1 0 min(10rem,100%)}
-.list-control-row select,.list-control-form input,.list-invite-link input{inline-size:100%;min-block-size:44px;min-width:0;border:1px solid #cbdacb;border-radius:8px;padding-inline:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
+.list-control-row select{inline-size:100%;min-block-size:44px;min-width:0;border:1px solid #cbdacb;border-radius:8px;padding-inline:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
 .list-control-row .quiet{font-size:13px;padding-inline:8px;font-weight:700}
-.list-control-form,.list-invite-link{display:grid;gap:5px;margin-block-start:8px}
-.list-control-form label,.list-invite-link label{font-size:13px;font-weight:700}
-.list-control-form .primary{justify-self:start;font-size:14px}
-.list-control-note,.list-invite-link p,.invite-card p{font-size:13px;color:var(--muted)}
+.list-control-note,.invite-card p{font-size:13px;color:var(--muted)}
 .invite-card .list-control-row{margin-block-start:4px}
 .signin-login h1{text-align:center;margin-block-end:22px}
 .signin-login .google-login{width:100%;min-block-size:46px;padding:0 12px;gap:10px;background:#fff;border:1px solid #747775;color:#1f1f1f;font:500 14px/20px 'Google Sans',Heebo,Arial,sans-serif}
@@ -208,9 +205,31 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .decision-actions .danger{background:#842d22}
 .decision-actions .danger:hover:not(:disabled){background:#6b231b}
 @media(min-width:760px){.hero-compact{inline-size:calc(100% - 36px);min-height:174px;padding-block:16px;margin-block-end:20px}.hero-compact .grocery-art{max-height:154px}}
-.share-link-card{font-size:13px;border-block-start:1px solid var(--line);padding-block-start:6px;margin-block-start:3px;color:#405b4d}
-.share-link-card p + p{margin-block-start:3px}
-.share-link-card input{display:block;inline-size:100%;min-block-size:44px;padding:6px 9px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);font-size:16px}
-.share-link-card .quiet{padding-inline:7px;margin-inline-start:-7px}
 .invite-signup{margin-block:.5rem;font-size:14px}
 .invite-signup > .quiet{padding-inline:8px;border:1px solid var(--line)}
+
+/* Shared spacing, alignment and visual treatment for dialogs and short forms. */
+.decision-dialog{padding:clamp(16px,4vw,24px);border-radius:20px;line-height:1.5}
+.decision-dialog h2{line-height:1.25;margin-block-end:7px}
+.decision-dialog p{font-size:15px;line-height:1.55}
+.decision-actions{margin-block-start:17px;gap:7px}
+.decision-actions .quiet,.decision-actions .primary{min-block-size:44px;padding-inline:12px}
+.decision-actions .decision-secondary{border:1px solid #cbdacb}
+.decision-actions .decision-cancel{margin-inline-start:auto}
+.decision-dialog .signin-error{color:#842d22;margin-block-start:8px}
+.editor label{line-height:1.35}
+.editor .edit-actions{gap:7px;margin-block-start:12px}
+.editor .edit-actions button{min-block-size:44px}
+.new-list-form{margin-block-start:12px}
+.new-list-actions{margin-block-start:4px}
+.invite-signup{border-radius:11px;background:#f5f7ef;padding:8px 10px}
+.invite-signup > .quiet{display:flex;inline-size:100%;border-color:transparent;font-weight:700}
+.invite-signup .signin-email{margin:0}
+.diagnostics[open]{padding:8px 10px;border:1px solid #dde5d8;border-radius:11px;background:#f5f7ef;text-align:start}
+.diagnostics[open] summary{font-weight:700}
+.diagnostics[open] .signin-options{justify-content:flex-start;flex-wrap:wrap}
+@media(max-width:360px){.decision-actions{gap:5px}.decision-actions .quiet,.decision-actions .primary{padding-inline:9px}.decision-options .decision-cancel{margin-inline-start:auto}}
+
+.share-dialog{max-inline-size:360px}
+.share-dialog .decision-actions{justify-content:flex-end}
+.share-manual input{display:block;inline-size:100%;min-block-size:44px;padding:6px 9px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);font-size:16px}
