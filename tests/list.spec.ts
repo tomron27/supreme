@@ -4,10 +4,10 @@ import { readFile } from 'node:fs/promises';
 
 const entry = (page: Page) => page.getByRole('combobox', { name: 'שם פריט' });
 const row = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true });
-const rowMenu = (page: Page, item: string) => page.getByRole('button', { name: `פעולות עבור ${item}`, exact: true });
+const editTarget = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
 const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
-async function edit(page: Page, item: string) { await rowMenu(page, item).click(); await page.getByRole('button', { name: `עריכת ${item}`, exact: true }).click(); }
+async function edit(page: Page, item: string) { await editTarget(page, item).click(); }
 
 
 async function hasNoOverflow(page: Page) {
@@ -23,7 +23,7 @@ test('same exact name routes to current row, variants remain distinct', async ({
   if (isMobile) await existing.tap();
   else await existing.click();
   await expect(row(page, 'חלב, כמות 2')).toBeFocused();
-  await expect(rowMenu(page, 'חלב')).toHaveAttribute('aria-expanded', 'false');
+  await expect(editTarget(page, 'חלב')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(4);
   for (const name of ['חלב ללא לקטוז', 'חלב שיבולת שועל']) {
     await entry(page).fill(name);
@@ -49,7 +49,7 @@ test('restoring with keyboard copies the last saved quantity and note', async ({
   await expect(page.getByLabel('כמות', { exact: true })).toHaveValue('5');
   await expect(page.getByLabel('הערה', { exact: true })).toHaveValue('לא בשלות מדי');
   await page.getByRole('button', { name: 'שמירה' }).click();
-  await expect(rowMenu(page, 'בננות')).toBeFocused();
+  await expect(editTarget(page, 'בננות')).toBeFocused();
   await page.reload();
   await expect(row(page, 'בננות, כמות 5')).toContainText('לא בשלות מדי');
   await expect(page.getByRole('list', { name: 'פריטים שאפשר להחזיר' })).not.toContainText('בננות');
@@ -125,7 +125,6 @@ test('a saved edit for a previously purchased item survives removing it without 
   await page.getByLabel('כמות', { exact: true }).fill('4');
   await page.getByLabel('הערה', { exact: true }).fill('הערה אחרונה');
   await page.getByRole('button', { name: 'שמירה' }).click();
-  await rowMenu(page, 'בננות').click();
   await page.getByRole('button', { name: 'הסר בננות', exact: true }).click();
   await page.reload();
   await restore.click();
@@ -146,7 +145,6 @@ test('cancel edits; revise quantity and note; remove without recording purchase'
   await page.getByLabel('הערה', { exact: true }).fill('רק במבצע');
   await page.getByRole('button', { name: 'שמירה' }).click();
   await expect(row(page, 'פסטה, כמות 3')).toContainText('רק במבצע');
-  await rowMenu(page, 'פסטה').click();
   await page.getByRole('button', { name: 'הסר פסטה', exact: true }).click();
   await expect(row(page, 'פסטה, כמות 3')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'החזרת פסטה לרשימה' })).toHaveCount(0);
@@ -239,8 +237,9 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   const milkX = async (selector: string) => (await milk.locator(selector).boundingBox())!.x;
   expect(await milkX('.check-button')).toBeGreaterThan(await milkX('.item-text'));
   expect(await milkX('.item-text')).toBeGreaterThan(await milkX('.quantity'));
-  expect(await milkX('.quantity')).toBeGreaterThan(await milkX('.row-actions'));
-  expect(await x('.history-list bdi')).toBeGreaterThan(await x('.reuse'));
+  expect(await milkX('.quantity')).toBeGreaterThan(await milkX('.item-remove'));
+  expect(await x('.history-list bdi')).toBeLessThan(await x('.reuse'));
+  expect(await x('.reuse')).toBe(await x('.check-button'));
   await expect(entry(page)).toHaveCSS('direction', 'rtl');
 
   await entry(page).fill('חלב');
@@ -313,7 +312,7 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await expect(page.getByRole('button', { name: 'מעבר לעברית' })).toHaveAttribute('lang', 'he');
   await topMenu(page).click();
   expect(await x('.brand-icon')).toBeLessThan(await x('.brand-wordmark'));
-  expect(await x('.check-button')).toBeLessThan(await x('.row-actions'));
+  expect(await x('.check-button')).toBeLessThan(await x('.item-remove'));
   const desktop = page.viewportSize()!.width >= 760;
   expect(await x('.shopping')).toBe(await x('.history'));
   if (desktop) {
@@ -335,7 +334,6 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await expect(itemEntry).toHaveCSS('direction', 'rtl');
   await itemEntry.press('Enter');
   await expect(page.getByRole('status')).toHaveText('חלב שקדים was added to the list');
-  await page.getByRole('button', { name: 'Actions for חלב שקדים' }).click();
   await page.getByRole('button', { name: 'Edit חלב שקדים' }).click();
   await page.getByRole('group', { name: 'Unit of measure' }).getByRole('button', { name: 'kg' }).click();
   await page.getByLabel('Quantity', { exact: true }).fill('1.25');
@@ -366,7 +364,6 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await page.getByRole('button', { name: 'Restore Bananas to the list' }).click();
   await expect(row(page, 'Bananas, Quantity 5')).toContainText('Not too ripe');
   const editBananas = page.getByRole('button', { name: 'Edit Bananas' });
-  await page.getByRole('button', { name: 'Actions for Bananas', exact: true }).click();
   await editBananas.click();
   await page.getByRole('form', { name: 'Edit Bananas' }).getByLabel('Item name', { exact: true }).fill('Milk');
   await expect(page.getByText('An item already has this name.')).toBeVisible();
@@ -376,11 +373,8 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await page.getByRole('button', { name: 'Mark Bananas as bought' }).click();
   await expect(page.getByRole('button', { name: 'Restore Bananas to the list' })).toBeVisible();
   const history = page.getByRole('region', { name: 'Bought', exact: true });
-  await history.getByRole('button', { name: 'Actions for Bananas', exact: true }).click();
   await expect(history.getByRole('button', { name: 'Remove Bananas', exact: true })).toBeVisible();
-  await history.getByRole('button', { name: 'Actions for Bananas', exact: true }).press('Escape');
   await history.getByRole('button', { name: 'Restore Bananas to the list' }).click();
-  await page.getByRole('button', { name: 'Actions for Bananas', exact: true }).click();
   await page.getByRole('region', { name: 'To buy', exact: true }).getByRole('button', { name: 'Remove Bananas', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const toast = page.locator('.toast');
@@ -399,7 +393,7 @@ test('shopping rows are compact with full-size controls and wrap long names', as
   const simple = row(page, 'אורז, כמות 1');
   await expect(simple).toBeVisible();
   await expect.poll(async () => Math.round((await simple.boundingBox())!.height)).toBe(52);
-  for (const selector of ['.purchase-button', '.row-actions > .list-menu-trigger']) {
+  for (const selector of ['.purchase-button', '.item-remove']) {
     const box = (await simple.locator(selector).boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -520,6 +514,10 @@ test('touch hold enters reorder, a swipe scrolls, and a drag survives Done and r
     await page.reload();
     await expect(items).toHaveText(reordered);
     await items.first().tap();
+    await expect(page.locator('.editor')).toBeVisible();
+    await expect(items).toHaveText(reordered);
+    await page.getByRole('button', { name: 'ביטול', exact: true }).tap();
+    await page.locator('.active-list .check-button').first().tap();
     await expect(items).toHaveText(reordered.slice(1));
     await expect(done).toHaveCount(0);
     await hasNoOverflow(page);

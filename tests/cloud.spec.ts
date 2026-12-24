@@ -22,7 +22,7 @@ const entry = (page: Page) => page.getByRole('combobox', { name: 'שם פריט'
 const row = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true });
 const buy = (page: Page, item: string) => page.getByRole('button', { name: `סימון ${item} כנקנה`, exact: true });
 async function add(page: Page, name: string) { await entry(page).fill(name); await entry(page).press('Enter'); }
-const rowMenu = (page: Page, item: string) => page.getByRole('button', { name: `פעולות עבור ${item}`, exact: true });
+const editTarget = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
 const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
 async function openSettings(page: Page) {
@@ -30,8 +30,7 @@ async function openSettings(page: Page) {
   await page.getByRole('button', { name: /^(הגדרות חשבון|Account settings)$/ }).click();
 }
 async function edit(page: Page, name: string, quantity: string, note: string) {
-  await rowMenu(page, name).click();
-  await page.getByRole('button', { name: `עריכת ${name}`, exact: true }).click();
+  await editTarget(page, name).click();
   await page.getByLabel('כמות', { exact: true }).fill(quantity);
   await page.getByLabel('הערה', { exact: true }).fill(note);
   await page.getByRole('button', { name: 'שמירה' }).click();
@@ -236,15 +235,16 @@ function server() {
           return reply(member(list,user) ? snapshots.get(list) : null);
         }
         case 'grocery_replace_bought_for':
+        case 'grocery_move_bought_for':
         case 'grocery_apply_for': {
           const data = req.postDataJSON();
           const list: string = data.p_list;
           if (!member(list,user)) return reply({ code: '42501', message: 'No membership' }, 403);
           let snapshot = snapshots.get(list)!;
           const op: Operation = {
-            id: data.p_operation_id, kind: data.p_kind, name: data.p_name, generation: data.p_generation,
+            id: data.p_operation_id, kind: req.url().endsWith('/grocery_move_bought_for') ? 'move_history' : data.p_kind, name: data.p_name, generation: data.p_generation,
             before: data.p_before, beforeGeneration: data.p_before_generation, replaceBoughtGeneration: data.p_bought_generation,
-            ...(data.p_quantity !== null ? { details: { quantity: data.p_quantity, note: data.p_note, unit: data.p_unit }, newName: data.p_new_name ?? undefined } : {}),
+            ...(data.p_quantity != null ? { details: { quantity: data.p_quantity, note: data.p_note, unit: data.p_unit }, newName: data.p_new_name ?? undefined } : {}),
           };
           const key = `${list}:${user}:${op.id}`;
           attempts.set(key, 1 + (attempts.get(key) ?? 0));
@@ -427,34 +427,14 @@ test('offline outbox survives a reload, retries a lost acknowledgment and record
   await expect(row(page, 'אורז, כמות 3')).toContainText('בסמטי');
 });
 
-async function hold(page: Page, target: ReturnType<Page['locator']>, touch: boolean) {
-  const box = (await target.boundingBox())!;
-  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
-  if (touch) {
-    const cdp = await page.context().newCDPSession(page);
-    try {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await expect(page.getByLabel('שם הפריט', { exact: true })).toBeVisible();
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    } finally { await cdp.detach(); }
-  } else {
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    try { await expect(page.getByLabel('שם הפריט', { exact: true })).toBeVisible(); }
-    finally { await page.mouse.up(); }
-  }
-}
-
-test('history row short tap restores, long press edits without restoring, and rename and kg sync', async ({ context, isMobile, page }, testInfo) => {
+test('history row short tap edits without restoring, plus restores, and rename and kg sync', async ({ context, isMobile, page }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await login(page, buyer);
   await expect(entry(page)).toBeVisible();
   await add(page, 'תפוזים');
-  if (isMobile) {
-    await page.getByRole('button', { name: 'פעולות עבור תפוזים', exact: true }).tap();
-    await page.getByRole('button', { name: 'עריכת תפוזים', exact: true }).tap();
-  } else await hold(page, row(page, 'תפוזים, כמות 1').locator('.item-text'), false);
+  if (isMobile) await editTarget(page, 'תפוזים').tap();
+  else await editTarget(page, 'תפוזים').click();
   const name = page.getByLabel('שם הפריט', { exact: true });
   await name.fill('תפוזים לסחיטה');
   await expect(page.getByRole('button', { name: 'יח׳' })).toHaveAttribute('aria-pressed', 'true');
@@ -465,9 +445,8 @@ test('history row short tap restores, long press edits without restoring, and re
   const newName = 'תפוזים לסחיטה';
   await expect(row(page, `${newName}, כמות 0.5 ק״ג`)).toContainText('טריים');
   await buy(page, newName).click();
-  const history = page.getByRole('button', { name: `החזרת ${newName} לרשימה` });
-  const historyNameText = history.locator('bdi');
-  await hold(page, historyNameText, isMobile);
+  if (isMobile) await editTarget(page, newName).tap();
+  else await editTarget(page, newName).click();
   await expect(buy(page, newName)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'ק״ג' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('כמות', { exact: true })).toHaveValue('0.5');
@@ -476,7 +455,7 @@ test('history row short tap restores, long press edits without restoring, and re
   await page.getByLabel('כמות', { exact: true }).fill('0.8');
   await page.getByLabel('הערה', { exact: true }).fill('גדולים');
   await page.getByRole('button', { name: 'שמירה' }).click();
-  const restoreThroughName = page.getByRole('button', { name: 'החזרת תפוזים למיץ לרשימה' }).locator('bdi');
+  const restoreThroughName = page.getByRole('button', { name: 'החזרת תפוזים למיץ לרשימה' });
   if (isMobile) await restoreThroughName.tap();
   else await restoreThroughName.click();
   await expect(row(page, 'תפוזים למיץ, כמות 0.8 ק״ג')).toContainText('גדולים');
@@ -484,7 +463,7 @@ test('history row short tap restores, long press edits without restoring, and re
   expect(backend.snapshot.items.find(item => item.name === 'תפוזים למיץ')?.purchases).toEqual([{ quantity: .5, note: 'טריים', unit: 'kg' }]);
 });
 
-test('tap the row to buy; X removes only from its section without a prompt', async ({ context, page, isMobile }, testInfo) => {
+test('tap the row to edit; checkbox buys and X removes only from its section', async ({ context, page, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await login(page, buyer);
@@ -498,16 +477,17 @@ test('tap the row to buy; X removes only from its section without a prompt', asy
   const name = shopping.getByText('גבינה', { exact: true });
   await expect.poll(async () => (await name.boundingBox())?.height ?? Infinity).toBeLessThan(30);
   if (isMobile) await name.tap(); else await name.click();
+  await expect(page.getByRole('form', { name: 'עריכת גבינה' })).toBeVisible();
+  await expect(bought.getByRole('button', { name: 'החזרת גבינה לרשימה' })).toHaveCount(0);
+  await buy(page, 'גבינה').click();
   const restore = bought.getByRole('button', { name: 'החזרת גבינה לרשימה' });
   await expect(restore).toBeVisible();
-  await rowMenu(page, 'גבינה').click();
   await bought.getByRole('button', { name: 'עריכת גבינה', exact: true }).click();
   await page.getByLabel('שם הפריט', { exact: true }).fill('ביצה');
   await expect(page.getByText('כבר יש פריט בשם הזה.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'שמירה' })).toBeDisabled();
   await restore.click();
   await expect(restore).toHaveCount(0);
-  await rowMenu(page, 'גבינה').click();
   await shopping.getByRole('button', { name: 'הסר גבינה', exact: true }).click();
   await expect(restore).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -515,7 +495,6 @@ test('tap the row to buy; X removes only from its section without a prompt', asy
   await expect.poll(async () => (await shopping.getByText('ביצה', { exact: true }).boundingBox())?.height ?? Infinity).toBeLessThan(30);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: testInfo.outputPath(isMobile ? 'item-actions-mobile.png' : 'item-actions-desktop.png'), fullPage: true });
-  await rowMenu(page, 'גבינה').click();
   await bought.getByRole('button', { name: 'הסר גבינה', exact: true }).click();
   await expect(restore).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -557,11 +536,10 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   await add(page,'בננה');
   await add(page,'חלב');
   const pencil=page.getByRole('button',{name:'עריכת חלב',exact:true});
-  await rowMenu(page, 'חלב').click();
   await pencil.click();
   const form=page.getByRole('form',{name:'עריכת חלב'});
-  await expect(pencil).toHaveCount(0);
-  await expect(rowMenu(page, 'חלב')).toBeVisible();
+  await expect(pencil).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: 'הסר חלב' })).toBeVisible();
   await expect(form.getByLabel('כמות',{exact:true})).toBeFocused();
   await page.locator('[data-sort-item="חלב"]').screenshot({path:testInfo.outputPath(isMobile?'single-remove-android.png':'single-remove-desktop.png')});
   await form.getByLabel('שם הפריט',{exact:true}).fill('בננות');
@@ -573,7 +551,7 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   await dialog.getByRole('button',{name:'חזרה לעריכה'}).click();
   await expect(dialog).toHaveCount(0);
   await form.getByRole('button',{name:'ביטול',exact:true}).click();
-  await expect(rowMenu(page, 'חלב')).toBeFocused();
+  await expect(editTarget(page, 'חלב')).toBeFocused();
   await expect(form).toHaveCount(0);
   await openSettings(page);
   const details=page.locator('.diagnostics');
@@ -893,7 +871,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await login(page, buyer);
     await login(friend, partner);
     for (const name of ['Apples','Bread','Cheese']) await add(page, name);
-    const active = (tab: Page) => tab.locator('[data-sort-item] .item-name');
+    const active = (tab: Page) => tab.locator('.active-list .item-name');
     await expect(active(friend)).toHaveText(['Apples','Bread','Cheese']);
     const done = page.getByRole('button', { name: 'סיום', exact: true });
     if (isMobile) {
@@ -948,7 +926,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await expect(active(page)).toHaveText(['Bread','Cheese','Apples','Dates']);
     await page.getByRole('button', {name:'סימון Apples כנקנה',exact:true}).click();
     await page.getByRole('button', {name:'סימון Cheese כנקנה',exact:true}).click();
-    await expect(page.locator('.history-list .reuse bdi')).toHaveText(['Cheese','Apples']);
+    await expect(page.locator('.history-list .item-name')).toHaveText(['Cheese','Apples']);
   } finally { await second.close(); }
 });
 
@@ -1047,7 +1025,6 @@ test('rename to exact bought name can be canceled or confirmed without keeping t
   await buy(page, 'טחינה').click();
   await add(page, 'קישואים');
   await expect.poll(() => backend.snapshot.items.length).toBe(2);
-  await rowMenu(page, 'קישואים').click();
   await page.getByRole('button', { name: 'עריכת קישואים', exact: true }).click();
   const editor = page.getByRole('form', { name: 'עריכת קישואים' });
   await editor.getByLabel('שם הפריט', { exact: true }).fill('טחינה');
@@ -1072,4 +1049,61 @@ test('rename to exact bought name can be canceled or confirmed without keeping t
   expect(backend.snapshot.items[0]).toMatchObject({ name: 'טחינה', active: true, quantity: 3, note: 'הערה חדשה', purchases: [], lastBought: null });
   await buy(page, 'טחינה').click();
   await expect.poll(() => backend.snapshot.items[0]?.purchases).toEqual([{ quantity: 3, note: 'הערה חדשה' }]);
+});
+
+test('bought and to-buy reorder independently with native long holds and keep their shared order', async ({ page, context, browser, isMobile }) => {
+  const backend = server();
+  await backend.connect(context);
+  const second = await browser.newContext();
+  const cdp = isMobile ? await context.newCDPSession(page) : null;
+  const holdRow = async (button: ReturnType<Page['locator']>, done: ReturnType<Page['locator']>) => {
+    await button.scrollIntoViewIfNeeded();
+    const box = (await button.boundingBox())!;
+    const p = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+    else { await page.mouse.move(p.x, p.y); await page.mouse.down(); }
+    try { await expect(done).toBeVisible(); }
+    finally { if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.mouse.up(); }
+  };
+  const dragToTop = async (handle: ReturnType<Page['locator']>, row: ReturnType<Page['locator']>) => {
+    if (!cdp) { await handle.press('Home'); return; }
+    const src = (await handle.boundingBox())!, target = (await row.boundingBox())!;
+    const x = Math.round(src.x + src.width / 2), y = Math.round(src.y + src.height / 2), end = Math.round(target.y + target.height / 4);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{x,y}] });
+    for (let i=1; i<=5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{x,y:Math.round(y+(end-y)*i/5)}] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  try {
+    await backend.connect(second);
+    const peer = await second.newPage();
+    await login(page,buyer); await login(peer,partner);
+    for (const name of ['Apples','Bread','Cheese','Dates','Eggs','Figs']) await add(page,name);
+    for (const name of ['Dates','Eggs','Figs']) await buy(page,name).click();
+    const active = (tab: Page) => tab.locator('.active-list .item-name');
+    const bought = (tab: Page) => tab.locator('.history-list .item-name');
+    await expect(active(peer)).toHaveText(['Apples','Bread','Cheese']);
+    await expect(bought(peer)).toHaveText(['Figs','Eggs','Dates']);
+    const activeDone = page.locator('.shopping .reorder-done'), boughtDone = page.locator('.history .reorder-done');
+    await holdRow(editTarget(page,'Dates'), boughtDone);
+    await expect(activeDone).toHaveCount(0);
+    await expect(page.locator('.editor')).toHaveCount(0);
+    await dragToTop(page.getByRole('button',{name:'הזזת Dates',exact:true}),page.locator('.history-list li').first());
+    await expect(bought(peer)).toHaveText(['Dates','Figs','Eggs']);
+    await expect(active(peer)).toHaveText(['Apples','Bread','Cheese']);
+    await boughtDone.click();
+    await holdRow(editTarget(page,'Cheese'),activeDone);
+    await expect(boughtDone).toHaveCount(0);
+    await dragToTop(page.getByRole('button',{name:'הזזת Cheese',exact:true}),page.locator('.active-list li').first());
+    await activeDone.click();
+    await expect(active(peer)).toHaveText(['Cheese','Apples','Bread']);
+    await peer.reload();
+    await expect(active(peer)).toHaveText(['Cheese','Apples','Bread']);
+    await expect(bought(peer)).toHaveText(['Dates','Figs','Eggs']);
+    await page.reload();
+    await expect(bought(page)).toHaveText(['Dates','Figs','Eggs']);
+    await page.getByRole('button',{name:'סידור ידני של נקנה',exact:true}).press('Enter');
+    await expect(boughtDone).toBeFocused();
+    await boughtDone.press('Enter');
+    await expect(boughtDone).toHaveCount(0);
+  } finally { if (cdp) await cdp.detach(); await second.close(); }
 });

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
 import type { VisibleItem } from './data/list';
 
 type Drag = { pointer: number; item: VisibleItem; startX: number; startY: number; x: number; y: number; dragging: boolean };
 
-export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem, before: VisibleItem | null) => void, enabled = true) {
+export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem, before: VisibleItem | null) => void, enabled: boolean, listElement: RefObject<HTMLUListElement | null>) {
   const active = useRef<Drag | null>(null);
   const frame = useRef<number | undefined>(undefined);
   const latest = useRef({ items, onMove, enabled });
@@ -22,7 +22,7 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
 
   function findTarget(drag: Drag): { before: VisibleItem | null } | null {
     const hit = document.elementFromPoint(drag.x, drag.y);
-    const list = document.querySelector('.active-list');
+    const list = listElement.current;
     if (!list || !hit) return null;
     const rows = latest.current.items.filter(row => row.name !== drag.item.name);
     const row = hit.closest<HTMLElement>('li[data-sort-item]');
