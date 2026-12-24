@@ -1,4 +1,8 @@
-import mark from './supreme-mark.svg?inline';
+import inlineMark from './supreme-mark.svg?inline';
+import hostedMark from './supreme-mark.svg?no-inline';
+
+// The standalone demo embeds the icon; staging uses a same-origin asset under CSP.
+const mark = import.meta.env.MODE === 'staging' ? hostedMark : inlineMark;
 
 export function Brand() {
   return <div className="brand">

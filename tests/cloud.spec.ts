@@ -173,6 +173,8 @@ test('one-time email link gate, no shared data for nonmembers, sign-out hides an
   if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('shared-android.png') });
   await page.getByRole('button', { name: 'יציאה' }).click();
   await expect(page.getByRole('heading', { name: 'כניסה לרשימת הקניות' })).toBeVisible();
+  const logo = page.locator('img.brand-icon');
+  await expect.poll(() => logo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('login-android.png') });
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('supreme:')))).toEqual([]);
 });
