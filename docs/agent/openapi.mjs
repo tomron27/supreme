@@ -33,6 +33,11 @@ const itemOperation={oneOf:[configuration('add',{},['generation']),configuration
   configuration('remove'),configuration('undo'),configuration('delete_history')]};
 const operationBatch=object({operations:array(itemOperation,{minItems:1,maxItems:16,description:'One operation for a single change, or up to 16 in order; use a different operationId for each element. Total body maximum 4096 bytes.'})});
 const operationResults=object({results:array(object({operationId:uuid,applied:{type:'boolean'}})),revision});
+const importStatus=string({enum:['to_buy','bought','both']});
+const nonnegative={type:'integer',minimum:0};
+const importInput=object({batchId:uuid,dryRun:{type:'boolean'},items:array(object({name:itemName,status:importStatus}),{minItems:1,maxItems:80})});
+const importResult=object({batchId:uuid,dryRun:{type:'boolean'},replayed:{type:'boolean'},revision,inserted:nonnegative,wouldInsert:nonnegative,existing:nonnegative,duplicates:nonnegative,
+  items:array(object({index:nonnegative,name:itemName,status:importStatus,existing:{type:'boolean'}}))});
 const listParam=[{name:'listId',in:'path',required:true,schema:uuid}];
 export const spec={
   openapi:'3.1.0',info:{title:'Supreme Agent API',version:'1.0.0',description:'Private access to a single Supreme list. The key is issued in the app and is only sent in the Authorization header. Protect it as a secret. Read list state before mutations. List and account management are not available through this API.'},
@@ -48,6 +53,8 @@ export const spec={
     '/lists/{listId}/items':{parameters:listParam,post:post('addOrRestoreItem','Add or restore an item (write permission)',mutation,results)},
     '/lists/{listId}/items/bought':{parameters:listParam,post:post('markItemBought','Mark an item bought (write permission)',{...mutation,required:['name','operationId','generation']},results)},
     '/lists/{listId}/operations':{parameters:listParam,post:{...post('applyListOperations','Apply one or more item actions in order',operationBatch,operationResults),description:'Add and buy require add/mark bought permission. Edit, historical edit, move, remove and undo require edit and organize. Deleting bought history requires a separate permission. A stale item returns applied:false; successful operations still commit. A request-wide error commits no item changes.'}},
+    '/lists/{listId}/import':{parameters:listParam,post:{...post('importListItems','Preview or import new items by final state (write permission)',importInput,importResult),
+      description:'At most 80 rows and 16 KiB per request. The import-only budget is 200 input rows per user per minute. Existing names are skipped without changes. Reuse the same batchId and items for 24-hour safe retries. A dry run never writes list items.'}},
     '/lists/{listId}/invitations':{parameters:listParam,post:post('inviteExistingAccount','Create a share invitation for an existing account (owner and share permission)',object({email:string({format:'email',maxLength:254})}),object({invitationCode:uuid}))}
   }
 };

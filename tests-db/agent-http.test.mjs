@@ -120,3 +120,22 @@ test('setup exchange only uses a typed POST and passes only the digest to the br
   assert.equal((await request(()=>({status:401,error:'invalid_setup'}),req)).status,401);
   assert.deepEqual((await request(()=>{throw Error('internal diagnosis');},req)).body,{error:'unavailable'});
 });
+
+test('import verifies typed requests and only relaxes the body bound for the import route',async()=>{
+  const headers={authorization,'content-type':'application/json'}, url=`${root}/${id}/import`;
+  const batchId=randomUUID(), items=Array.from({length:80},(_,i)=>({name:`Fixture ${i} ${'x'.repeat(62)}`,status:'bought'}));
+  const body={batchId,dryRun:true,items}; assert.ok(JSON.stringify(body).length>4096);
+  const accepted=await request((hash,route,input)=>{
+    assert.deepEqual(route,{id,action:'import'});assert.deepEqual(input,body);
+    assert.deepEqual(hash,createHash('sha256').update(credential).digest());return {status:200,data:{wouldInsert:80}};
+  },{method:'POST',url:url+`?listId=${id}`,headers,body});
+  assert.equal(accepted.status,200); assert.equal(accepted.headers['Cache-Control'],'no-store');
+  for(const invalid of [{...body,dryRun:'true'},{...body,batchId:'fake'},{...body,items:[...items,items[0]]},{...body,items:[{name:'a',status:'buy'}]},{...body,items:[{name:'a',status:'bought',gen:id}]},{...body,other:id}]){
+    const r=await request(()=>assert.fail('Invalid import should not reach DB'),{method:'POST',url,headers,body:invalid}); assert.equal(r.status,400);
+  }
+  const big={...body,items:items.map(()=>({name:'🐱'.repeat(75),status:'both'}))};
+  assert.equal((await request(()=>assert.fail('Oversize'),{method:'POST',url,headers,body:big})).status,400);
+  assert.equal((await request(()=>assert.fail('Wrong method'),{method:'GET',url,headers})).status,404);
+  assert.deepEqual((await request(()=>({status:409,error:'batch_conflict'}),{method:'POST',url,headers,body})).body,{error:'batch_conflict'});
+  assert.equal((await request(()=>({status:429,error:'rate_limited'}),{method:'POST',url,headers,body})).headers['Retry-After'],'60');
+});

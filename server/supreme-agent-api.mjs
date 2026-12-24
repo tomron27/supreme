@@ -6,24 +6,24 @@ const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const setupPattern=/^sup_setup_[0-9a-f]{64}$/;
 const token = /^Bearer (sup_v1_[0-9a-f]{64})$/;
 const limit = 4096;
-const errors = new Set(['invalid_token','rate_limited','permission_denied','list_unavailable','invalid_request','item_limit','unknown_endpoint']);
+const errors = new Set(['invalid_token','rate_limited','permission_denied','list_unavailable','invalid_request','item_limit','unknown_endpoint','batch_conflict','import_receipt_limit']);
 let pool;
 
 function parseRoute(method, path) {
   if (path === '/api/v1/lists' && method === 'GET') return {action:'lists'};
-  const match = /^\/api\/v1\/lists\/([0-9a-f-]+)(?:\/(items|items\/bought|invitations|operations))?$/i.exec(path);
+  const match = /^\/api\/v1\/lists\/([0-9a-f-]+)(?:\/(items|items\/bought|invitations|operations|import))?$/i.exec(path);
   if (!match || !uuid.test(match[1])) return null;
   const [, id, tail] = match;
   if (method === 'GET' && !tail) return {action:'read',id};
   if (method !== 'POST') return null;
-  const action = {items:'add','items/bought':'buy',invitations:'invite',operations:'operations'}[tail];
+  const action = {items:'add','items/bought':'buy',invitations:'invite',operations:'operations',import:'import'}[tail];
   return action ? {action,id} : null;
 }
 
-async function body(req) {
+async function body(req, maxBytes=limit) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) return null;
   const length = req.headers['content-length'];
-  if (length !== undefined && (!/^\d+$/.test(length) || Number(length)>limit)) return null;
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length)>maxBytes)) return null;
   // Read native request bytes first. Vercel's request.body getter parses the
   // entire payload and would lose the raw byte count before validation.
   const decode = bytes => JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
@@ -35,7 +35,7 @@ async function body(req) {
     for await (const part of stream) {
       const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
       total+=chunk.length;
-      if (total>limit) return null;
+      if (total>maxBytes) return null;
       chunks.push(chunk);
     }
     if (length !== undefined && total !== Number(length)) return null;
@@ -72,6 +72,9 @@ function validate(action,value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const keys = Object.keys(value);
   if (action==='operations') return validateOperations(value);
+  if (action==='import') return keys.length===3 && id(value.batchId) && typeof value.dryRun==='boolean' && Array.isArray(value.items)
+    && value.items.length>=1 && value.items.length<=80 && value.items.every(item=>item && typeof item==='object' && !Array.isArray(item)
+      && Object.keys(item).length===2 && name(item.name) && ['to_buy','bought','both'].includes(item.status));
   if (action==='invite') return keys.length===1 && typeof value.email==='string' && value.email.length<=254 && email.test(value.email) && !/\p{Cc}/u.test(value.email);
   return keys.every(k=>['name','operationId','generation'].includes(k)) &&
     typeof value.name==='string' && value.name===value.name.trim() && value.name===value.name.normalize('NFC') &&
@@ -91,7 +94,8 @@ async function run(hash,route,value) {
     await c.query('begin');
     await c.query("set local statement_timeout='4s'");
     const r=route.action==='setup' ? await c.query('select supreme_gateway.redeem_agent_setup($1) as result',[hash]) : route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
-      [hash,route.id,JSON.stringify(value.operations)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
+      [hash,route.id,JSON.stringify(value.operations)]) : route.action==='import' ? await c.query('select supreme_gateway.import_items($1,$2,$3,$4,$5::jsonb) as result',
+      [hash,route.id,value.batchId,value.dryRun,JSON.stringify(value.items)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
       [hash,route.action,route.id??null,value.operationId??null,value.name??null,value.generation??null,value.email??null]);
     await c.query('commit'); ok=true; return r.rows[0]?.result;
   } finally { if(!ok)try{await c.query('rollback');}catch{} c.release(ok?undefined:true); }
@@ -116,7 +120,7 @@ export function makeHandler(dispatch=run) {
     if (!route || (q >= 0 && !platformSegment)) return fail(404,'unknown_endpoint');
     let value={};
     if (req.method==='POST') {
-      try { value=await body(req); if(!validate(route.action,value))return fail(400,'invalid_request'); }
+      try { value=await body(req,route.action==='import'?16384:limit); if(!validate(route.action,value))return fail(400,'invalid_request'); }
       catch { return fail(400,'invalid_request'); }
     }
     try {

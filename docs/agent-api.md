@@ -19,6 +19,7 @@ Setup gives the agent its own key for the same list and permissions. **Disconnec
 | `POST /api/v1/lists/{listId}/items` | Send `{name,operationId}` for a new item. To restore an existing historical item, include its current `generation`. Needs item-write permission. |
 | `POST /api/v1/lists/{listId}/items/bought` | Send `{name,operationId,generation}` to mark an active item bought. Read its generation first. Needs item-write permission. |
 | `POST /api/v1/lists/{listId}/operations` | Send `{operations:[...]}` for one item operation or an ordered batch of up to 16. See below. |
+| `POST /api/v1/lists/{listId}/import` | Preview or import new items directly into `to_buy`, `bought`, or `both`. Requires item-write permission. See below. |
 | `POST /api/v1/lists/{listId}/invitations` | Send `{email}` for a confirmed, already-registered Supreme user. This needs share permission and the token's current owner must own the list. Returns `{invitationCode}`. Build the link as `https://<deployment>/#invite=<invitationCode>`. Hand the link to the intended person only if your user authorizes that disclosure. The API does not send mail or admit new accounts. |
 
 An item mutation returns `{applied,revision}`. For `applied:false`, retrieve a fresh snapshot instead of assuming the operation landed. For a network retry of the same mutation, reuse the exact `operationId` and payload. Use a new ID after intentionally changing an operation. An invitation expires after seven days, cannot by itself grant access, and must be accepted by the matching signed-in email.
@@ -48,6 +49,20 @@ Example, two operations in one call:
 
 The key must have both **Add and mark bought** and **Edit and organize** for this example.
 
-Common errors: `401 invalid_token`, `403 permission_denied`, `404 list_unavailable`, `400 invalid_request`, `409 item_limit`, `429 rate_limited`, and `503 unavailable`. Honor `Retry-After`. Do not retry persistent 4xx failures. The DB limit is 60 operation units per minute across all of one user's tokens. Normal requests use one unit; each operation in a batch uses one. JSON bodies are limited to 4 KB. API add stops at 500 distinct saved items per list.
+## Import a grocery export
+
+Use `POST /api/v1/lists/{listId}/import` rather than adding and buying each item separately. Choose a fresh UUID `batchId` for each chunk, save the exact chunk locally, and send `dryRun:true` to check the plan without changing the list. Send the same body with `dryRun:false` to commit. For example:
+
+```json
+{"batchId":"35590d4d-8e9f-4e44-9af0-7c12252e0001","dryRun":true,"items":[{"name":"Apples","status":"to_buy"},{"name":"Eggs","status":"bought"},{"name":"Milk","status":"both"}]}
+```
+
+`to_buy` makes an active item; `bought` records one purchase and leaves the item inactive; `both` does both. Imports are for status, not historical dates or individual purchase events. Items get the default quantity of one. Pick names before importing: exact variants aren't inferred. Duplicate names in one chunk are grouped ignoring case and repeated spaces, keeping the first spelling and combining requested states. Any matching name already on the list is skipped, even if removed; the import won't change its state, count, order or notes. If a product appears in both sections of an export, group it into the same chunk or submit it once with `both`.
+
+The response reports `wouldInsert` for previews or `inserted` for commits, plus `existing`, `duplicates`, list `revision`, and one entry per distinct submitted name with `index` (zero-based first input row), planned `status`, and `existing`. A preview is advisory: items may change before commit. To resume after a timeout or interruption, send the same `batchId` and `items` with `dryRun:false`. For 24 hours the server returns the original result with `replayed:true` without writing again. Reusing a committed ID with different inputs yields `409 batch_conflict`; use a fresh ID for a different chunk. After 24 hours, reconcile with a fresh list snapshot before retrying a stale batch. Keep chunk IDs and completion markers until the import finishes.
+
+Each chunk is atomic. Limits are 80 input rows or 16 KiB per request, whichever comes first. Preview, commit and retry share an import-only budget of 200 input rows per user per minute. The ordinary 60-operation limit is unchanged. The list cap of 500 saved names still applies. `409 import_receipt_limit` means 512 import batches in the last 24 hours; wait until a receipt expires. `GET /api/v1/lists` returns list names; the individual list snapshot returns only `id`, `revision`, and `items`.
+
+Common errors: `401 invalid_token`, `403 permission_denied`, `404 list_unavailable`, `400 invalid_request`, `409 item_limit`, `429 rate_limited`, and `503 unavailable`. Honor `Retry-After`. Do not retry persistent 4xx failures. The DB limit is 60 operation units per minute across all of one user's tokens. Normal requests use one unit; each operation in a batch uses one. Other write requests accept up to 4 KiB. API add stops at 500 distinct saved items per list.
 
 Deployment and release checks are in the [staging runbook](staging.md#agent-api-rollout).
