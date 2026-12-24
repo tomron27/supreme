@@ -729,7 +729,7 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   await settings.getByText('חיבור לסוכן',{exact:true}).click();
   await expect(settings.getByText('Agent test list',{exact:true})).toBeVisible();
   await expect(settings.getByRole('checkbox')).toHaveCount(0);
-  const mandatoryName=settings.getByLabel('שם החיבור (חובה)');
+  const mandatoryName=settings.getByLabel('שם החיבור');
   const createAccess=settings.getByRole('button',{name:'יצירת גישה לסוכן'});
   await expect(mandatoryName).toBeVisible();
   await expect(mandatoryName).toHaveAttribute('required','');

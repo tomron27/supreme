@@ -7,7 +7,7 @@ export const en = {
   apiList: "Which list should the agent access?",
   apiChooseList: "Choose a list",
   apiTarget: "List:",
-  apiLabel: "Connection name (required)",
+  apiLabel: "Connection name",
   apiAdvanced: "Advanced",
   apiAgentLink: "Agent setup link",
   apiAgentLinkHint: "You can share the link. It does not contain the access key.",

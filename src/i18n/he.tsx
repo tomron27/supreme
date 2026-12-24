@@ -8,7 +8,7 @@ export const he: Messages = {
   apiList: "לאיזו רשימה לתת גישה?",
   apiChooseList: "בחירת רשימה",
   apiTarget: "הרשימה:",
-  apiLabel: "שם החיבור (חובה)",
+  apiLabel: "שם החיבור",
   apiAdvanced: "אפשרויות מתקדמות",
   apiAgentLink: "קישור לסוכן",
   apiAgentLinkHint: "אפשר לשתף את הקישור. הוא לא כולל מפתח גישה.",
