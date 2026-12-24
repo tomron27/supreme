@@ -1,5 +1,9 @@
+import { CategoryIcon } from './CategoryIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import { CategoryDictionaryPanel, categoriesTitle } from './CategoryDictionaryPanel';
+import { categorize, categoryLabel } from './categoryDictionary';
+import { useCategories } from './data/categories';
 import { ListExport } from './ListExport';
 import { Icon } from './art';
 import { ListMenu } from './ListMenu';
@@ -107,11 +111,13 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
   const [alphabetical, setAlphabetical] = useState(false);
+  const [categoryOpen,setCategoryOpen] = useState(false);
+  const dictionary = useCategories(shared);
   const [reorderMode, setReorderMode] = useState(false);
   const settings = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const displayed = alphabetical ? list.active.slice().sort((a, b) => alphabet[language].compare(a.name, b.name)) : list.active;
+  const displayedItems = alphabetical ? list.active.slice().sort((a, b) => alphabet[language].compare(a.name, b.name)) : list.active;
   const activeList = useRef<HTMLUListElement>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const revealRestored = useRef<string | null>(null);
@@ -284,11 +290,14 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
-    return <button className="row-edit-target" type="button" aria-label={t.editItem(item.name)} aria-expanded={isEditing(item, scope)}
+    const { category } = categorize(item.name, dictionary.entries);
+    const label = categoryLabel(category, language);
+    return <button className="row-edit-target" type="button" aria-label={t.editItem(item.name)} aria-expanded={isEditing(item, scope)} aria-description={label}
       onClick={() => openEditor(item, scope)}>
+      <span className="item-identity"><span className="item-category-icon" aria-hidden="true" title={label}><CategoryIcon category={category}/></span>
       <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>
         {scope === 'active' && item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}
-      </span>
+      </span></span>
       {scope === 'active' && (unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
         <bdi className={item.quantity === 1 ? 'quantity quantity-single' : 'quantity'} aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>)}
     </button>;
@@ -354,6 +363,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const actions = <>
     <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle}
       aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{language === 'he' ? t.exportShort : t.exportTitle}</button>
+    <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)}>{categoriesTitle(language)}</button>
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
     <button type="button" className="quiet" lang={other.language} aria-label={other.messages.switchTo}
       onClick={toggle}><bdi dir={other.direction}>{other.messages.languageName}</bdi></button>
@@ -406,7 +416,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         <p id="sort-hint" className="sr-only">{t.sortHint}</p>
         {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
           <ul ref={activeList} className={`active-list${canReorder ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
-            {displayed.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
+            {displayedItems.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow scope="active" onEdit={() => openEditor(item, 'active')}
                 onLongPress={() => { if (!canReorder && !editing && list.active.length > 1) startReorder(); }}>
@@ -452,6 +462,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       </section>
     </div>
 
+    <CategoryDictionaryPanel open={categoryOpen} onClose={() => {setCategoryOpen(false);focusListMenu();}} dictionary={dictionary}/>
+
     <dialog className="decision-dialog" ref={dialogElement} aria-labelledby="decision-title" aria-describedby="decision-text" onCancel={event => { event.preventDefault(); closeDialog(); }}>
       {dialog?.kind === 'near' && <>
         <h2 id="decision-title">{t.similarItem}</h2>
@@ -483,7 +495,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         </div>
       </>}
     </dialog>
-    {exportOpen && <ListExport title={title} active={displayed} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); focusListMenu(); }}/>}
+    {exportOpen && <ListExport title={title} active={displayedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); focusListMenu(); }}/>}
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
       <h2 id="compact-settings-title">{t.accountSettings}</h2>
       {account}

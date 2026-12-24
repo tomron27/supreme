@@ -27,6 +27,7 @@ before(async () => {
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001400_confirm_bought_replacement.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001500_bought_reorder.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001600_keep_to_buy_slot.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001800_personal_category_dictionary.sql', import.meta.url), 'utf8'));
 });
 after(() => db.close());
 
@@ -781,4 +782,29 @@ test('bought stays chronological; restoring keeps the parked slot after new item
   });
   await as(outsider, () => assert.rejects(() => moveBought('Bread',randomUUID(),null,null), {code:'42501'}));
   await as(null, () => assert.rejects(() => moveBought('Bread',randomUUID(),null,null), {code:'42501'}));
+});
+
+test('personal category overrides stay private across accounts and reset cleanly', async () => {
+  const read = () => scalar('select public.grocery_my_categories() data');
+  const set = (name,category) => scalar('select public.grocery_set_my_category($1,$1,$2) data', [name,category]);
+  await as(owner, async () => {
+    await set('טחינה','snacks');
+    await set('שם חדש','produce');
+    assert.equal((await read()).length,2);
+    await assert.rejects(() => set('טחינה','not-allowed'), {code:'23514'});
+    await assert.rejects(() => db.query('insert into public.grocery_category_overrides values ($1,$2,$2,$3)',[otherMember,'foreign','pantry']),{code:'42501'});
+  });
+  await as(otherMember, async () => {
+    assert.deepEqual(await read(),[]);
+    await set('טחינה','drinks');
+    assert.equal((await db.query('select count(*)::int as n from public.grocery_category_overrides')).rows[0].n,1);
+    assert.equal((await read())[0].category,'drinks');
+  });
+  await as(owner, async () => {
+    assert.equal((await read()).find(row=>row.key==='טחינה').category,'snacks');
+    await set('טחינה',null);
+    assert.equal((await read()).find(row=>row.key==='טחינה'),undefined);
+  });
+  await as(otherMember, async () => assert.equal((await read())[0].category,'drinks'));
+  await as(null, async () => { await assert.rejects(read,{code:'42501'}); await assert.rejects(() => set('טחינה','produce'),{code:'42501'}); });
 });

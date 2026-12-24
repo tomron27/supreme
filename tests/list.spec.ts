@@ -392,7 +392,7 @@ test('shopping rows are compact with full-size controls and wrap long names', as
   await entry(page).press('Enter');
   const simple = row(page, 'אורז, כמות 1');
   await expect(simple).toBeVisible();
-  await expect.poll(async () => Math.round((await simple.boundingBox())!.height)).toBe(52);
+  await expect.poll(async () => Math.round((await simple.boundingBox())!.height)).toBe(51); // New rows prepend, so the first row has no top border.
   for (const selector of ['.purchase-button', '.item-remove']) {
     const box = (await simple.locator(selector).boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -611,5 +611,61 @@ test('preview: newest on top and a restored item returns to its previous slot', 
   await tap(page.getByRole('button',{name:'סימון פסטה כנקנה',exact:true}));
   await tap(page.getByRole('button',{name:'סימון חלב כנקנה',exact:true}));
   await expect(history).toHaveText(['חלב','פסטה','בננות']);
+  await hasNoOverflow(page);
+});
+
+test('original Hebrew dictionary supports personal correction, new terms, inline icons and reset', async ({page,isMobile},testInfo) => {
+  if (isMobile) await page.setViewportSize({width:390,height:840});
+  await page.goto('/');
+  const take = (name:string) => page.screenshot({path:testInfo.outputPath(`${name}-${isMobile?'touch':'desktop'}.png`),fullPage:true,animations:'disabled'});
+  const show = async () => {
+    await topMenu(page).click();
+    await page.getByRole('button',{name:'קטגוריות',exact:true}).click();
+    return page.getByRole('dialog',{name:'קטגוריות',exact:true});
+  };
+  await entry(page).fill('טחינה');await entry(page).press('Enter');
+  const names=page.locator('.active-list .item-name');
+  const manual=await names.allTextContents();
+  const icon=editTarget(page,'טחינה').locator('.item-category-icon svg');
+  await expect(icon).toHaveAttribute('data-category','pantry');
+  const dialog=await show();
+  const item=dialog.getByLabel('שם הפריט',{exact:true});
+  const pick=dialog.getByLabel('קטגוריה אישית',{exact:true});
+  const save=dialog.getByRole('button',{name:'שמירת שיוך אישי',exact:true});
+  await item.fill('  טְחִינָה ');
+  await expect(dialog.locator('.category-result')).toContainText('מזווה ובישול');
+  await expect(dialog.locator('[data-source=base]')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await take('categories-default');
+  await pick.selectOption('snacks');await save.click();
+  await expect(dialog.locator('[data-source=personal]')).toContainText('חטיפים ומתוקים');
+  await item.fill('הגרנולה של הבית');
+  await expect(dialog.locator('[data-source=unknown]')).toContainText('ללא קטגוריה');
+  await pick.selectOption('pantry');await save.click();
+  await expect(dialog.locator('[data-source=personal]')).toContainText('מזווה ובישול');
+  await item.fill('טחינה');
+  await expect(dialog.locator('[data-source=personal]')).toContainText('חטיפים ומתוקים');
+  await take('categories-personal');
+  await dialog.getByRole('button',{name:'סגירה',exact:true}).click();
+  await expect(icon).toHaveAttribute('data-category','snacks');
+  await expect(names).toHaveText(manual);
+  await page.reload();
+  await expect(icon).toHaveAttribute('data-category','snacks');
+  await expect(names).toHaveText(manual);
+  await expect(page.locator('.active-list .item-category-icon')).toHaveCount(manual.length);
+  await expect(page.locator('.history-list .item-category-icon')).toHaveCount(3);
+  await expect(page.locator('.active-list > li:not(.item)')).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'חטיפים ומתוקים',exact:true})).toHaveCount(0);
+  await take('categories-inline');
+  await show();await item.fill('טחינה');
+  await expect(dialog.locator('[data-source=personal]')).toBeVisible();
+  await dialog.getByRole('button',{name:'הסרת שיוך אישי',exact:true}).click();
+  await expect(dialog.locator('[data-source=base]')).toContainText('מזווה ובישול');
+  await item.fill('עגבניות שרי קטנות');await expect(dialog.locator('[data-source=base]')).toContainText('פירות וירקות');
+  await item.fill('ברוקולי קפוא');await expect(dialog.locator('[data-source=base]')).toContainText('קפואים');
+  await item.fill('קינוח של רוני');await expect(dialog.locator('[data-source=unknown]')).toContainText('ללא קטגוריה');
+  await dialog.getByRole('button',{name:'סגירה',exact:true}).click();
+  await expect(icon).toHaveAttribute('data-category','pantry');
+  await expect(names).toHaveText(manual);
   await hasNoOverflow(page);
 });

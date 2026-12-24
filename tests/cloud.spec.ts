@@ -37,6 +37,7 @@ async function edit(page: Page, name: string, quantity: string, note: string) {
 }
 
 function server() {
+  const categoryChoices = new Map<string,Map<string,{key:string;name:string;category:string}>>();
   const legacy = 'list-id';
   const lists = new Map([[legacy, { name: 'Shopping list', legacy: true, owner: buyer, editors: new Set([partner]) }]]);
   const snapshots = new Map<string, Snapshot>([[legacy, { id: legacy, revision: 0, items: [] }]]);
@@ -136,6 +137,15 @@ function server() {
           return reply(fakeSession(refresh_token.split(':')[1]));
         }
         case 'logout': return route.fulfill({ status: 204, headers: cors });
+        case 'grocery_my_categories': return user ? reply([...categoryChoices.get(user)?.values() ?? []]) : reply({code:'42501'},403);
+        case 'grocery_set_my_category': {
+          if (!user) return reply({code:'42501'},403);
+          const {p_key,p_name,p_category} = req.postDataJSON();
+          const personal = categoryChoices.get(user) ?? new Map();
+          if (p_category === null) personal.delete(p_key);
+          else personal.set(p_key,{key:p_key,name:p_name,category:p_category});
+          categoryChoices.set(user,personal); return reply(null);
+        }
         case 'supreme_record_diagnostics': return reply(null);
         case 'supreme_list_api_tokens': return reply([...apiTokens.values()].filter(t => t.owner === user).map(({ owner, ...token }) => token));
         case 'supreme_create_agent_connection': {
@@ -1085,4 +1095,41 @@ test('bought is newest first; separate browsers preserve parked To Buy slots thr
     await expect(active(peer)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);
     await expect(bought(peer)).toHaveText([]);
   } finally { await second.close(); }
+});
+
+test('category overrides follow one user to another browser without changing a shared list or a member', async ({browser,context,page}) => {
+  const backend=server(); await backend.connect(context);
+  const other=await browser.newContext(); const same=await browser.newContext();
+  const open = async (tab:Page) => {
+    await topMenu(tab).click();await tab.getByRole('button',{name:'קטגוריות',exact:true}).click();
+    const dialog=tab.getByRole('dialog',{name:'קטגוריות',exact:true});
+    await dialog.getByLabel('שם הפריט',{exact:true}).fill('טחינה');
+    return dialog;
+  };
+  try {
+    await backend.connect(other);await backend.connect(same);
+    const friend=await other.newPage(), mirror=await same.newPage();
+    await login(page,buyer);await login(friend,partner);
+    await add(page,'טחינה');await expect(row(friend,'טחינה, כמות 1')).toBeVisible();
+    const revision=backend.snapshot.revision;
+    const inlineIcon=(tab:Page) => row(tab,'טחינה, כמות 1').locator('.item-category-icon svg');
+    await expect(inlineIcon(friend)).toHaveAttribute('data-category','pantry');
+    const owner=await open(page);
+    await owner.getByLabel('קטגוריה אישית',{exact:true}).selectOption('snacks');
+    await owner.getByRole('button',{name:'שמירת שיוך אישי',exact:true}).click();
+    await expect(owner.locator('.category-result')).toContainText('חטיפים ומתוקים');
+    await owner.getByRole('button',{name:'סגירה',exact:true}).click();
+    await expect(inlineIcon(page)).toHaveAttribute('data-category','snacks');
+    await login(mirror,buyer);
+    await expect(inlineIcon(mirror)).toHaveAttribute('data-category','snacks');
+    await expect(inlineIcon(friend)).toHaveAttribute('data-category','pantry');
+    const secondBrowser=await open(mirror);
+    await expect(secondBrowser.locator('.category-result')).toContainText('חטיפים ומתוקים');
+    const member=await open(friend);
+    await expect(member.locator('.category-result')).toContainText('מזווה ובישול');
+    await expect(member.locator('.category-result')).toContainText('שיוך מובנה');
+    await secondBrowser.getByRole('button',{name:'הסרת שיוך אישי',exact:true}).click();
+    await expect(secondBrowser.locator('.category-result')).toContainText('מזווה ובישול');
+    expect(backend.snapshot.revision).toBe(revision);
+  } finally { await other.close();await same.close(); }
 });
