@@ -251,9 +251,9 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
-    const open = isEditing(item, scope);
-    return <button className="item-edit quiet" type="button" data-row-control aria-label={t.editItem(item.name)} aria-expanded={open}
-      onClick={() => { if (open) closeEditor(); else openEditor(item, scope); }}><Icon name={open ? 'close' : 'edit'} size={18}/></button>;
+    if (isEditing(item, scope)) return <span className="edit-spacer" data-row-control aria-hidden="true"/>;
+    return <button className="item-edit quiet" type="button" data-row-control aria-label={t.editItem(item.name)} aria-expanded={false}
+      onClick={() => openEditor(item, scope)}><Icon name="edit" size={18}/></button>;
   }
 
   function rowRemoveButton(item: VisibleItem, scope: Scope) {

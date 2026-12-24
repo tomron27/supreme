@@ -504,8 +504,10 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   const pencil=page.getByRole('button',{name:'עריכת חלב',exact:true});
   await pencil.click();
   const form=page.getByRole('form',{name:'עריכת חלב'});
+  await expect(pencil).toHaveCount(0);
+  await expect(page.locator('.item-line').filter({has:page.getByRole('button',{name:'הסר חלב',exact:true})}).locator('.item-remove')).toHaveCount(1);
   await expect(form.getByLabel('כמות',{exact:true})).toBeFocused();
-  await form.screenshot({path:testInfo.outputPath(isMobile?'ui-editor-android.png':'ui-editor-desktop.png')});
+  await page.locator('[data-sort-item="חלב"]').screenshot({path:testInfo.outputPath(isMobile?'single-remove-android.png':'single-remove-desktop.png')});
   await form.getByLabel('שם הפריט',{exact:true}).fill('בננות');
   await form.getByRole('button',{name:'שמירה',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'כבר יש פריט בשם דומה'});
