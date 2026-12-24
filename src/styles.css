@@ -202,3 +202,9 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .new-list-actions .quiet{padding-inline:10px}
 @media(min-width:760px){.stage-label{font-size:12px;padding-inline:10px}.signed-in{font-size:15px}}
 @media(max-width:359px){.stage-label{font-size:10px;padding-inline:5px}.shopping,.history{padding:10px}}
+
+.hero-compact{inline-size:calc(100% - 6px);margin-inline:auto;min-height:134px;padding-block:15px}
+.list-control-row .list-delete{color:#842d22;padding-inline:10px}
+.decision-actions .danger{background:#842d22}
+.decision-actions .danger:hover:not(:disabled){background:#6b231b}
+@media(min-width:760px){.hero-compact{inline-size:calc(100% - 36px);min-height:174px;padding-block:16px;margin-block-end:20px}.hero-compact .grocery-art{max-height:154px}}

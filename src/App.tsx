@@ -288,8 +288,9 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   return <main className="shell">
     <TopBar demo={!shared} staging={shared}/>
     {greeting}
+    {controls}
 
-    <section className="hero" aria-labelledby="title">
+    <section className={shared ? "hero hero-compact" : "hero"} aria-labelledby="title">
       <div className="hero-copy">
         <div className="hero-kicker"><span/> {shared ? t.ourList : t.myList}</div>
         <h1 id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>
@@ -298,7 +299,6 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       <GroceryArt/>
     </section>
 
-    {controls}
     {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}
     {message}
     <div className="workspace">

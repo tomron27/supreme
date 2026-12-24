@@ -33,6 +33,8 @@ function server() {
   const legacy = 'list-id';
   const lists = new Map([[legacy, { name: 'Shopping list', legacy: true, owner: buyer, editors: new Set([partner]) }]]);
   const snapshots = new Map<string, Snapshot>([[legacy, { id: legacy, revision: 0, items: [] }]]);
+  const previousMembers = new Set<string>();
+  let deleteCalls = 0;
   const invites = new Map<string, { list: string; email: string }>();
   const receipts = new Map<string, boolean>();
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
@@ -105,12 +107,24 @@ function server() {
         case 'supreme_record_diagnostics': return reply(null);
         case 'grocery_list_directory': return reply([...lists.entries()].filter(([id]) => member(id, user))
           .map(([id,l]) => ({ id, name: l.name, legacy: l.legacy, role: l.owner === user ? 'owner' : 'editor' })));
+        case 'grocery_can_create_list': return reply(Boolean(user && (previousMembers.has(user) || [...lists.keys()].some(id => member(id,user)))));
         case 'grocery_create_list': {
-          if (!user || ![...lists.keys()].some(id => member(id,user))) return reply({ code: '42501' },403);
+          if (!user || !previousMembers.has(user) && ![...lists.keys()].some(id => member(id,user))) return reply({ code: '42501' },403);
           const id = crypto.randomUUID();
           lists.set(id, { name: req.postDataJSON().p_name.trim(), legacy: false, owner: user, editors: new Set() });
           snapshots.set(id, { id, revision: 0, items: [] });
           return reply(id);
+        }
+        case 'grocery_delete_list': {
+          const { p_list } = req.postDataJSON();
+          const list = lists.get(p_list);
+          if (!list || !user || list.owner !== user) return reply({ code: '42501' },403);
+          deleteCalls++;
+          previousMembers.add(list.owner);
+          for (const editor of list.editors) previousMembers.add(editor);
+          lists.delete(p_list); snapshots.delete(p_list);
+          for (const [code,invite] of invites) if (invite.list === p_list) invites.delete(code);
+          return reply(true);
         }
         case 'grocery_create_invite': {
           const { p_list, p_email } = req.postDataJSON();
@@ -181,7 +195,7 @@ function server() {
       });
     });
   }
-  return { connect, get snapshot() { return snapshots.get(legacy)!; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
+  return { connect, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
     breakNextResponse() { loseResponse = true; } };
 }
@@ -549,6 +563,56 @@ test('owner creates and switches lists, shares with one verified Google account,
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
   } finally { await unwanted.close(); await invited.close(); }
+});
+
+test('only the owner can confirm list deletion, and members can create after the last list goes', async ({ browser, context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  if (isMobile) await page.setViewportSize({ width: 320, height: 790 });
+  await login(page,buyer);
+  const editor = await browser.newContext();
+  try {
+    await backend.connect(editor);
+    const peer = await editor.newPage();
+    await login(peer,partner);
+    await expect(entry(peer)).toBeVisible();
+    await expect(peer.getByRole('button',{name:'מחיקת רשימה',exact:true})).toHaveCount(0);
+    const controls = page.getByRole('region',{name:'רשימות הקניות שלך'});
+    const hero = page.locator('.hero');
+    await expect(controls).toBeVisible();
+    const c=(await controls.boundingBox())!, h=(await hero.boundingBox())!;
+    expect(h.y).toBeGreaterThanOrEqual(c.y+c.height);
+    expect(h.width).toBeLessThan(c.width);
+    await add(page,'אפרסק');
+    await buy(page,'אפרסק').click();
+    await add(page,'מלפפון');
+    await expect.poll(()=>backend.snapshot.items.length).toBe(2);
+    await expect.poll(()=> page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({path:testInfo.outputPath(isMobile?'compact-mobile.png':'compact-desktop.png'),fullPage:true});
+    await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'למחוק את הרשימה?'});
+    await expect(dialog).toContainText('רשימת הקניות');
+    await expect(dialog).toContainText('כל הפריטים לקנייה וכל הפריטים שנקנו');
+    await expect(dialog.getByRole('button',{name:'ביטול',exact:true})).toBeFocused();
+    await page.screenshot({path:testInfo.outputPath(isMobile?'delete-list-mobile.png':'delete-list-desktop.png')});
+    await dialog.getByRole('button',{name:'ביטול',exact:true}).click();
+    await expect(dialog).toHaveCount(0);
+    expect(backend.deleteCalls).toBe(0);
+    await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
+    await dialog.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    expect(backend.deleteCalls).toBe(1);
+    await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('supreme:shared:')))).toEqual([]);
+    // Another device refreshes its own directory and can't access the deleted data.
+    await peer.reload();
+    await expect(peer.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    await expect(entry(peer)).toHaveCount(0);
+    await peer.getByRole('button',{name:'רשימה חדשה'}).click();
+    await peer.getByLabel('שם הרשימה',{exact:true}).fill('New private list');
+    await peer.getByRole('button',{name:'יצירת רשימה'}).click();
+    await expect(peer.getByRole('heading',{name:'New private list'})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+  } finally { await editor.close(); }
 });
 
 test('touch drag or keyboard reorders the same list across browsers and persists', async ({ browser, context, page, isMobile }, testInfo) => {

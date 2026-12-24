@@ -21,8 +21,8 @@ export function rememberLists(userId: string, lists: ListSummary[]) {
 export function readSelectedList(userId: string) {
   try { return localStorage.getItem(selectionKey(userId)); } catch { return null; }
 }
-export function rememberSelectedList(userId: string, id: string) {
-  try { localStorage.setItem(selectionKey(userId), id); } catch { /* Optional preference. */ }
+export function rememberSelectedList(userId: string, id: string | null) {
+  try { if (id) localStorage.setItem(selectionKey(userId), id); else localStorage.removeItem(selectionKey(userId)); } catch { /* Optional preference. */ }
 }
 export function clearListDirectory(userId: string) {
   try { localStorage.removeItem(preferencesKey(userId)); localStorage.removeItem(selectionKey(userId)); } catch { /* Optional cache. */ }
@@ -54,6 +54,12 @@ export async function listDirectory(): Promise<ListSummary[]> {
   if (error || !Array.isArray(data)) throw error ?? new Error('No list directory');
   return data as ListSummary[];
 }
+export async function canCreateList(): Promise<boolean> {
+  const { data, error } = await client!.rpc('grocery_can_create_list').abortSignal(AbortSignal.timeout(8000));
+  if (error) throw error;
+  return data === true;
+}
+
 export async function joinList(code: string): Promise<string> {
   const result = await client!.rpc('grocery_accept_invite', { p_code: code }).abortSignal(AbortSignal.timeout(10000));
   if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Invitation not available');
@@ -93,12 +99,15 @@ export function CreateListScreen({ onCreated, onBack }: { onCreated: (list: List
   </>;
 }
 
-export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate }: {
+export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate, onDeleted, onDeleteUncertain }: {
   lists: ListSummary[]; current: ListSummary; blocked: boolean; onSelect: (id: string) => void;
-  onOpenCreate: () => void;
+  onOpenCreate: () => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
 }) {
   const { messages: t } = useLocale();
   const [shareOpen, setShareOpen] = useState(false);
+  const deletion = useRef<HTMLDialogElement>(null);
+  const deletePending = useRef(false);
+  const [deleteError, setDeleteError] = useState(false);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,6 +139,20 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate }: 
     } catch { setStatus('error'); }
     finally { setBusy(false); }
   }
+  async function deleteSelected() {
+    if (busy || blocked || current.role !== 'owner' || deletePending.current || !deletion.current?.open) return;
+    setDeleteError(false);
+    if (!navigator.onLine) { setStatus('offline'); setDeleteError(true); return; }
+    deletePending.current = true;
+    setBusy(true);
+    try {
+      const result = await client!.rpc('grocery_delete_list', { p_list: current.id }).abortSignal(AbortSignal.timeout(10000));
+      if (result.error || result.data !== true) throw result.error ?? new Error('List was not deleted');
+      deletion.current?.close();
+      onDeleted(current.id);
+    } catch { setDeleteError(true); onDeleteUncertain(); }
+    finally { deletePending.current = false; setBusy(false); }
+  }
   const invitation = code ? linkFor(code) : '';
   return <section className="list-controls" aria-label={t.listPicker}>
     <div className="list-control-row">
@@ -140,7 +163,22 @@ export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate }: 
         </select>
       </label>
       <button type="button" className="quiet new-list-link" disabled={blocked || busy} onClick={onOpenCreate}>{t.createList}</button>
-      {current.role === 'owner' && <button type="button" className="quiet" aria-expanded={shareOpen} disabled={blocked || busy} onClick={toggleShare}>{t.manageInvite}</button>}
+      {current.role === 'owner' && <>
+        <button type="button" className="quiet" aria-expanded={shareOpen} disabled={blocked || busy} onClick={toggleShare}>{t.manageInvite}</button>
+        <button type="button" className="quiet list-delete" disabled={blocked || busy} onClick={() => {
+          setDeleteError(false); deletion.current?.showModal();
+        }}>{t.deleteList}</button>
+        <dialog className="decision-dialog" ref={deletion} aria-labelledby="delete-list-title" aria-describedby="delete-list-copy"
+          onCancel={event => { if (deletePending.current) event.preventDefault(); }}>
+          <h2 id="delete-list-title">{t.deleteListQuestion}</h2>
+          <p id="delete-list-copy">{t.deleteListWarning(<bdi dir="auto">{current.legacy ? t.shoppingList : current.name}</bdi>)}</p>
+          {deleteError && <p className="signin-error" role="alert">{t.deleteListFailed}</p>}
+          <div className="decision-actions">
+            <button type="button" autoFocus className="quiet" disabled={busy} onClick={() => deletion.current?.close()}>{t.cancel}</button>
+            <button type="button" className="primary danger" disabled={busy || blocked} onClick={() => void deleteSelected()}>{t.deleteList}</button>
+          </div>
+        </dialog>
+      </>}
     </div>
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
     {shareOpen && <>

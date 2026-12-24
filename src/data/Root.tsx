@@ -3,11 +3,11 @@ import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
 import { TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
-import { clearCloudCache, useCloudList } from './cloud';
+import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { captureInvitation, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { canCreateList, captureInvitation, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import type { ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
@@ -173,6 +173,9 @@ function SharedList({ userId, current, controls, greeting }: { userId: string; c
 function Workspace({ userId, invitation, clearInvitation, identity }: { userId: string; invitation: string | null; clearInvitation: () => void; identity?: Identity }) {
   const { messages: t } = useLocale();
   const [lists, setLists] = useState<ListSummary[] | null>(() => navigator.onLine ? null : readRememberedLists(userId));
+  const directoryRef = useRef(lists ?? readRememberedLists(userId));
+  const [canStart, setCanStart] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [selected, setSelected] = useState(() => readSelectedList(userId));
   const [directoryFailed, setDirectoryFailed] = useState(false);
   const [leaveError, setLeaveError] = useState(false);
@@ -184,23 +187,38 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   const request = useRef(0);
   const current = lists?.find(list => list.id === selected) ?? lists?.[0];
 
+  function updateDirectory(next: ListSummary[]) {
+    const keep = new Set(next.map(list => list.id));
+    for (const removed of directoryRef.current ?? []) if (!keep.has(removed.id)) clearCloudListCache(userId, removed.id, removed.legacy);
+    directoryRef.current = next;
+    setLists(next); rememberLists(userId, next);
+  }
   async function refresh() {
     if (!navigator.onLine) { setLists(previous => previous ?? readRememberedLists(userId)); return; }
     const version = ++request.current;
     try {
       const directory = await listDirectory();
       if (request.current !== version) return;
-      setLists(directory); rememberLists(userId, directory); setDirectoryFailed(false);
-      if (directory.length === 0) clearCloudCache(userId);
+      updateDirectory(directory); setDirectoryFailed(false);
+      if (!directory.length) {
+        if (!navigator.onLine) return;
+        const allowed = await canCreateList();
+        if (request.current === version) setCanStart(allowed);
+      }
     } catch { if (request.current === version) setDirectoryFailed(true); }
   }
   useEffect(() => {
     void refresh();
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const onDirectoryChanged = (event: StorageEvent) => {
+      const remembered = readRememberedLists(userId);
+      if (event.key === `supreme:lists:v1:${userId}` && remembered && JSON.stringify(remembered) !== JSON.stringify(directoryRef.current)) void refresh();
+    };
+    window.addEventListener('storage', onDirectoryChanged);
     window.addEventListener('online', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     const timer = setInterval(onVisible, 60000);
-    return () => { request.current++; clearInterval(timer); window.removeEventListener('online', onVisible); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { request.current++; clearInterval(timer); window.removeEventListener('storage', onDirectoryChanged); window.removeEventListener('online', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, [userId]);
   function select(id: string) {
     if (blocked.current) return;
@@ -232,18 +250,28 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   if (creating && lists) return <Gate title={t.createList} greeting={greeting}>
     <CreateListScreen onBack={() => setCreating(false)} onCreated={list => {
       request.current++;
-      const next = [...lists, list];
-      setLists(next); rememberLists(userId, next); select(list.id); setCreating(false); void refresh();
+      const next = [...(directoryRef.current ?? []), list];
+      updateDirectory(next); select(list.id); setCreating(false); setDeleted(false); void refresh();
     }}/>
   </Gate>;
   if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} controls={isBlocked => {
     blocked.current = isBlocked;
     return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} blocked={isBlocked || joining} onSelect={select}
-      onOpenCreate={() => { if (!blocked.current) setCreating(true); }}/></>;
+      onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onDeleteUncertain={() => { void refresh(); }}
+      onDeleted={id => {
+        request.current++;
+        const next = (directoryRef.current ?? []).filter(list => list.id !== id);
+        updateDirectory(next);
+        const fallback = next[0]?.id ?? null;
+        setSelected(fallback); rememberSelectedList(userId, fallback); setDeleted(true); setCanStart(true);
+        void refresh();
+      }}/>{deleted && <p role="status" className="list-control-note">{t.listDeleted}</p>}</>;
   }}/>;
   blocked.current = false;
-  const title = invitation ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? t.noAccess : t.connecting;
-  return <Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? t.notAuthorized : t.loadingList}</p>}
+  const title = invitation ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
+  return <Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
+    {canStart && lists && <button type="button" className="primary" onClick={() => setCreating(true)}>{t.createList}</button>}
+    {deleted && <p role="status">{t.listDeleted}</p>}
     <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
     {leaveError && <p role="alert">{t.signOutFailed}</p>}
   </Gate>;

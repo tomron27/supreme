@@ -352,6 +352,55 @@ test('registration capacity is enforced at actual Auth insertion; admin and onbo
   assert.equal(await scalar('select count(*)::int data from auth.users'),10);
   await db.query('delete from auth.users where id=$1',[filler[0]]);
   assert.deepEqual(await hook(newEmail,'google'),{});
-  await db.query('insert into auth.users values ($1,$2,now())',[randomUUID(),newEmail]);
+  const newcomer=randomUUID();
+  await db.query('insert into auth.users values ($1,$2,now())',[newcomer,newEmail]);
   await as(owner, async () => assert.equal((await capacity()).registered,10));
+  await db.query('delete from auth.users where id=any($1::uuid[])',[[...filler,newcomer]]);
+  await as(owner, async () => assert.equal((await capacity()).registered,4));
+});
+
+test('whole-list deletion is owner-only, cascades only through that list, and preserves existing members’ ability to start a list', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224000700_list_deletion.sql', import.meta.url), 'utf8'));
+  const disposableOwner=randomUUID(), disposableEditor=randomUUID(), stranger=randomUUID();
+  for (const [id,email] of [[disposableOwner,'delete-owner@example.invalid'],[disposableEditor,'delete-editor@example.invalid'],[stranger,'delete-outsider@example.invalid']]) {
+    await db.query('insert into auth.users values($1,$2,now())',[id,email]);
+  }
+  const deleted=(await db.query("insert into public.grocery_lists(name) values('Delete me') returning id")).rows[0].id;
+  const untouched=(await db.query("insert into public.grocery_lists(name) values('Keep me') returning id")).rows[0].id;
+  await db.query("insert into public.grocery_members(list_id,user_id,role) values($1,$2,'owner'),($1,$3,'editor'),($4,$5,'owner')",[deleted,disposableOwner,disposableEditor,untouched,owner]);
+  const destroy=async id=>(await db.query('select public.grocery_delete_list($1) as data',[id])).rows[0].data;
+  const mayStart=async ()=>(await db.query('select public.grocery_can_create_list() as data')).rows[0].data;
+  const change=async (id,action,name,generation=null,op=randomUUID())=>(await db.query('select public.grocery_apply_for($1,$2,$3,$4,$5) as data',[id,op,action,name,generation])).rows[0].data;
+  const generation=randomUUID();
+  await as(owner,async()=>{ await change(untouched,'add','Keep'); });
+  await as(disposableOwner,async()=>{
+    await change(deleted,'add','Current');
+    await change(deleted,'add','Bought',null,generation);
+    assert.equal((await change(deleted,'buy','Bought',generation)).applied,true);
+    assert.ok((await db.query('select public.grocery_create_invite($1,$2) as data',[deleted,'invitee@example.invalid'])).rows[0].data);
+    await assert.rejects(()=>destroy(untouched),{code:'42501'});
+    await assert.rejects(()=>db.query('delete from public.grocery_lists where id=$1',[deleted]),{code:'42501'});
+  });
+  await as(disposableEditor,async()=>await assert.rejects(()=>destroy(deleted),{code:'42501'}));
+  await as(stranger,async()=>{
+    assert.equal(await mayStart(),false);
+    await assert.rejects(()=>destroy(deleted),{code:'42501'});
+    await assert.rejects(()=>db.query("select public.grocery_create_list('Unauthorized')"),{code:'42501'});
+  });
+  await as(null,async()=>await assert.rejects(()=>destroy(deleted),{code:'42501'}));
+  await as(disposableOwner,async()=>{
+    assert.equal(await destroy(deleted),true);
+    assert.equal(await mayStart(),true);
+    await assert.rejects(()=>destroy(deleted),{code:'42501'});
+    assert.equal((await db.query('select public.grocery_snapshot_for($1) as data',[deleted])).rows[0].data,null);
+  });
+  for (const table of ['public.grocery_members','supreme_private.items','supreme_private.purchases','supreme_private.operation_receipts','supreme_private.list_invites']) {
+    assert.equal((await db.query(`select count(*)::int as count from ${table} where list_id=$1`,[deleted])).rows[0].count,0);
+  }
+  assert.equal((await db.query('select count(*)::int as count from supreme_private.items where list_id=$1',[untouched])).rows[0].count,1);
+  await as(disposableEditor,async()=>{
+    assert.equal(await mayStart(),true);
+    assert.ok((await db.query("select public.grocery_create_list('My new private list') as data")).rows[0].data);
+  });
+  await as(stranger,async()=>assert.equal(await mayStart(),false));
 });

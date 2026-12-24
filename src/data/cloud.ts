@@ -18,6 +18,13 @@ export function clearCloudCache(userId: string) {
   for (const key of [...keys(namespace(userId)), ...keys(legacyNamespace(userId))]) localStorage.removeItem(key);
 }
 
+export function clearCloudListCache(userId: string, listId: string, legacy: boolean) {
+  try {
+    const prefixes = [`${namespace(userId)}${listId}:`, ...(legacy ? [legacyNamespace(userId)] : [])];
+    for (const prefix of prefixes) for (const key of keys(prefix)) localStorage.removeItem(key);
+  } catch { /* Optional local cache. */ }
+}
+
 function createStore(userId: string, listId: string, legacy: boolean) {
   const prefix = `${namespace(userId)}${listId}:`;
   const cacheKey = `${prefix}snapshot`;
