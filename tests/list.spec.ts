@@ -337,3 +337,31 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await expect(row(page, 'Bananas, Quantity 5')).toBeVisible();
   await hasNoOverflow(page);
 });
+
+test('shopping rows are compact with full-size controls and wrap long names', async ({ page, isMobile }, testInfo) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 840 });
+  await page.goto('/');
+  const list = page.locator('.active-list');
+  await entry(page).fill('אורז');
+  await entry(page).press('Enter');
+  const simple = row(page, 'אורז, כמות 1');
+  await expect(simple).toBeVisible();
+  await expect.poll(async () => Math.round((await simple.boundingBox())!.height)).toBe(48);
+  for (const selector of ['.purchase-button', '.item-edit', '.item-remove', '.sort-handle']) {
+    const box = (await simple.locator(selector).boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  const name = 'תפוחי עץ ירוקים פריכים לאפייה ולהכנת עוגה';
+  await entry(page).fill(name);
+  await entry(page).press('Enter');
+  const long = row(page, `${name}, כמות 1`);
+  await expect(long.locator('.item-name')).toHaveText(name);
+  await edit(page, name).click();
+  await page.getByLabel('הערה', { exact: true }).fill('לבחור פירות בגודל דומה');
+  await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(long.locator('.item-note')).toHaveText('לבחור פירות בגודל דומה');
+  if (isMobile) expect((await long.boundingBox())!.height).toBeGreaterThan(48);
+  await hasNoOverflow(page);
+  await list.screenshot({ path: testInfo.outputPath(`supreme-compact-${isMobile ? 'mobile' : 'desktop'}.png`) });
+});
