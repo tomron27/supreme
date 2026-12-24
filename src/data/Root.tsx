@@ -32,11 +32,10 @@ function Diagnostics() {
   </details>;
 }
 
-function Gate({ title, children }: { title: string; children?: ReactNode }) {
-  const { messages: t } = useLocale();
+function Gate({ title, children, login = false }: { title: string; children?: ReactNode; login?: boolean }) {
   return <main className="shell">
     <TopBar/>
-    <section className="signin" aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
+    <section className={login ? 'signin signin-login' : 'signin'} aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
   </main>;
 }
 
@@ -77,19 +76,20 @@ function Login({ linkFailed, invitation }: { linkFailed: boolean; invitation: st
     finally { setBusy(false); }
   }
 
-  return <Gate title={t.signInTitle}>
+  return <Gate title={t.signInTitle} login>
     {invitation && <p className="invite-note">{t.inviteSignIn}</p>}
-    {googleEnabled && <div className="google-login">
-      <button type="button" className="primary" disabled={busy} onClick={() => void loginWithGoogle()}>{t.continueGoogle}</button>
-      <p>{t.emailAlternative}</p>
-    </div>}
+    {googleEnabled && <button type="button" className="google-login" disabled={busy} onClick={() => void loginWithGoogle()}>
+      <img src="/brand/google-g.png" width="20" height="20" alt=""/>
+      <span>{t.continueGoogle}</span>
+    </button>}
     {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
     {!sent ? <>
-      <p>{t.signInHint}</p>
-      <form onSubmit={sendLink}>
+      {googleEnabled && <p className="signin-divider"><span>{t.emailAlternative}</span></p>}
+      <form className="signin-email" onSubmit={sendLink}>
+        <p id="auth-email-hint">{t.signInHint}</p>
         <label htmlFor="auth-email">{t.email}</label>
-        <input id="auth-email" type="email" maxLength={254} autoComplete="email" autoCapitalize="none" spellCheck={false} dir="ltr" required value={email} onChange={event => setEmail(event.target.value)}/>
-        <button className="primary" disabled={busy} type="submit">{t.sendLink}</button>
+        <input id="auth-email" aria-describedby="auth-email-hint" type="email" maxLength={254} autoComplete="email" autoCapitalize="none" spellCheck={false} dir="ltr" required value={email} onChange={event => setEmail(event.target.value)}/>
+        <button className={googleEnabled ? 'signin-email-button' : 'primary'} disabled={busy} type="submit">{t.sendLink}</button>
       </form>
     </> : <>
       <p role="status">{t.linkSent(<bdi>{email}</bdi>)}</p>

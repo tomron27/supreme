@@ -16,6 +16,7 @@
     "test:db": "node --test tests-db/*.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/google-sans": "5.3.5",
     "@fontsource-variable/heebo": "5.2.8",
     "@supabase/supabase-js": "2.121.0",
     "react": "19.2.7",

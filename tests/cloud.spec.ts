@@ -232,7 +232,15 @@ test('one-time email link gate, no shared data for nonmembers, sign-out hides an
   const logo = page.locator('img.brand-icon');
   await expect.poll(() => logo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.topbar .device')).toHaveCount(0);
-  if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('login-android.png') });
+  const googleLogo = page.getByRole('button', { name: /Google/ }).locator('img');
+  await expect.poll(() => googleLogo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('.signin-login h1')).toHaveCSS('text-align', 'center');
+  await expect(page.locator('#auth-email')).toHaveCSS('text-align', 'right');
+  if (testInfo.project.name === 'Android emulation') {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: testInfo.outputPath('login-android.png') });
+  }
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('supreme:')))).toEqual([]);
 });
 
@@ -429,13 +437,17 @@ test('diagnostic export contains operation outcomes but not emails or grocery co
   await expect(page.getByText('היומן נוקה מהמכשיר.')).toBeVisible();
 });
 
-test('English covers sign-in, diagnostics, list status and sign-out without losing the preference', async ({ context, page }) => {
+test('English covers sign-in, diagnostics, list status and sign-out without losing the preference', async ({ context, page }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await page.goto(site);
   await page.getByRole('button', { name: 'Switch to English' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await expect(page.getByRole('button', { name: 'Continue with Google' }).locator('img')).toBeVisible();
+  await expect(page.locator('.signin-login h1')).toHaveCSS('text-align', 'center');
+  await expect(page.locator('#auth-email')).toHaveCSS('text-align', 'left');
+  if (testInfo.project.name === 'Desktop Chrome') await page.screenshot({ path: testInfo.outputPath('login-desktop-en.png') });
   await page.getByText('Diagnostics', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Download log' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear from device' }).click();
