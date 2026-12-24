@@ -445,7 +445,7 @@ test('history row short tap edits without restoring, plus restores, and rename a
   await add(page, 'תפוזים');
   if (isMobile) await editTarget(page, 'תפוזים').tap();
   else await editTarget(page, 'תפוזים').click();
-  const name = page.getByLabel('שם הפריט', { exact: true });
+  const name = page.locator('.editor').getByLabel('שם הפריט', { exact: true });
   await name.fill('תפוזים לסחיטה');
   await expect(page.getByRole('button', { name: 'יח׳' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'ק״ג' }).click();
@@ -493,7 +493,7 @@ test('tap the row to edit; checkbox buys and X removes only from its section', a
   const restore = bought.getByRole('button', { name: 'החזרת גבינה לרשימה' });
   await expect(restore).toBeVisible();
   await bought.getByRole('button', { name: 'עריכת גבינה', exact: true }).click();
-  await page.getByLabel('שם הפריט', { exact: true }).fill('ביצה');
+  await page.locator('.editor').getByLabel('שם הפריט', { exact: true }).fill('ביצה');
   await expect(page.getByText('כבר יש פריט בשם הזה.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'שמירה' })).toBeDisabled();
   await restore.click();
@@ -883,37 +883,20 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     for (const name of ['Cheese','Bread','Apples']) await add(page, name);
     const active = (tab: Page) => tab.locator('.active-list .item-name');
     await expect(active(friend)).toHaveText(['Apples','Bread','Cheese']);
-    const done = page.getByRole('button', { name: 'סיום', exact: true });
-    if (isMobile) {
-      const box = (await active(page).last().boundingBox())!;
-      const session = await context.newCDPSession(page);
-      try {
-        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }] });
-        await expect(done).toBeVisible();
-        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      } finally { await session.detach(); }
-    } else {
-      await sortMenu(page).click();
-      await page.getByRole('button', { name: 'שינוי סדר', exact: true }).click();
-      await expect(done).toBeFocused();
-    }
-    const handle = page.getByRole('button', { name: 'הזזת Cheese', exact: true });
-    await handle.scrollIntoViewIfNeeded();
-    if (isMobile) {
-      const source = (await handle.boundingBox())!;
-      const anchor = (await page.locator('[data-sort-item="Apples"]').boundingBox())!;
-      const x = Math.round(source.x + source.width / 2), y = Math.round(source.y + source.height / 2);
-      const endY = Math.round(anchor.y + anchor.height / 4);
-      const session = await context.newCDPSession(page);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      for (let i = 1; i <= 7; i++) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: Math.round(y + (endY - y) * i / 7) }] });
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await session.detach();
-    } else await handle.press('Home');
+    const cheese=page.getByRole('button',{name:'עריכת Cheese',exact:true});
+    if(isMobile){
+      const source=(await cheese.boundingBox())!,anchor=(await page.locator('[data-sort-item="Apples"]').boundingBox())!;
+      const x=Math.round(source.x+source.width/2),y=Math.round(source.y+source.height/2),endY=Math.round(anchor.y+anchor.height/4);
+      const session=await context.newCDPSession(page);
+      try{
+        await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        await expect(page.locator('.drag-ghost')).toHaveText('Cheese');
+        for(let i=1;i<=7;i++) await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:Math.round(y+(endY-y)*i/7)}]});
+        await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      }finally{await session.detach();}
+    }else await cheese.press('Alt+Home');
     await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
-    await done.click();
-    await expect(done).toHaveCount(0);
     await sortMenu(page).click();
     await page.getByRole('button', { name:'מיון לפי א-ב', exact:true }).click();
     await expect(active(page)).toHaveText(['Apples','Bread','Cheese']);
@@ -925,9 +908,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await friend.reload();
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
     await context.setOffline(true);
-    await sortMenu(page).click();
-    await page.getByRole('button', { name: 'שינוי סדר', exact: true }).click();
-    await page.getByRole('button', { name: 'הזזת Bread', exact: true }).press('Home');
+    await page.getByRole('button', { name: 'עריכת Bread', exact: true }).press('Alt+Home');
     await expect(active(page)).toHaveText(['Bread','Cheese','Apples']);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
     await context.setOffline(false);
@@ -1079,10 +1060,7 @@ test('bought is newest first; separate browsers preserve parked To Buy slots thr
     await expect(page.locator('.history .sort-handle,.history .reorder-done,.history-sort')).toHaveCount(0);
     await add(peer,'Eggs');
     await expect(active(page)).toHaveText(['Eggs','Apples','Dates']);
-    await sortMenu(page).click();
-    await page.getByRole('button',{name:'שינוי סדר',exact:true}).click();
-    await page.getByRole('button',{name:'הזזת Dates',exact:true}).press('ArrowUp');
-    await page.getByRole('button',{name:'סיום',exact:true}).click();
+    await page.getByRole('button',{name:'עריכת Dates',exact:true}).press('Alt+ArrowUp');
     await expect(active(peer)).toHaveText(['Eggs','Dates','Apples']);
     await peer.getByRole('button',{name:'החזרת Cheese לרשימה',exact:true}).click();
     await expect(active(page)).toHaveText(['Eggs','Dates','Apples','Cheese']);
