@@ -311,3 +311,64 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
   .shopping-print p{margin:0;white-space:pre-wrap}
   .shopping-print .print-quantity{white-space:nowrap;font-weight:650}
 }
+
+/* Shopping surface: one list title, quick add, and secondary actions on demand. */
+body:has(.compact-shell){background:#f5f7f3}
+.compact-shell{position:relative;--paper:#fff;--line:#e0e7de;--muted:#516358}
+.compact-shell .topbar{min-height:54px;margin-block-end:13px;border-block-end:1px solid #e1e8df;padding-block-end:9px}
+.compact-shell .brand{gap:8px}.compact-shell .brand-icon{inline-size:31px}.compact-shell .brand-wordmark{inline-size:109px}
+.compact-shell .compact-title{font-size:24px;font-weight:760;letter-spacing:-.045em;line-height:44px;margin-block-end:13px}
+.compact-shell .compact-list-controls{padding:0;margin:0 0 13px;background:transparent;border:0;box-shadow:none}
+.compact-list-controls .list-control-row{min-height:44px;display:block}
+.compact-list-controls .list-control-row>label{display:inline-flex;position:relative;align-items:center;max-inline-size:100%}
+.compact-list-controls .list-control-row select{appearance:none;background:transparent;inline-size:auto;max-inline-size:100%;border:0;border-radius:4px;padding:0;padding-inline-end:29px;font-size:24px;font-weight:760;letter-spacing:-.045em;color:var(--ink);text-overflow:ellipsis}
+.compact-picker-chevron{position:absolute;inset-inline-end:5px;pointer-events:none;color:#486456;display:grid;place-items:center}
+.compact-shell .sync-message{padding:7px 9px;margin-block-end:11px;border-radius:9px;font-size:12px;background:#eaf1e7}
+.compact-shell .workspace{gap:18px}.compact-shell :is(.shopping,.history){background:transparent;border:0;padding:0;box-shadow:none}
+.compact-shell .composer-wrap{margin-block-end:15px}
+.compact-shell .composer{background:#fff;border:1px solid #dce5da;border-radius:13px;padding:4px;box-shadow:none}
+.compact-shell .add-input{font-size:16px;padding-inline:11px}
+.compact-shell .add-button{inline-size:44px;min-inline-size:44px;padding:0;border-radius:9px}.compact-shell .add-button span{display:none}
+.compact-shell .section-title{gap:7px;margin:0 0 4px;min-height:44px}
+.compact-shell .section-title h2{font-size:17px;font-weight:760;letter-spacing:-.025em}
+.compact-shell .counter{background:#e8efe5;color:#3c5e4c;min-width:21px;height:21px;padding:0 5px;font-size:11px;font-weight:700}
+.compact-shell :is(.active-list,.history-list){gap:0;background:#fff;border:1px solid var(--line);border-radius:14px}
+.compact-shell .item{border:0;border-radius:0;box-shadow:none;background:#fff}
+.compact-shell .item:first-child{border-start-start-radius:13px;border-start-end-radius:13px}
+.compact-shell .item:last-child{border-end-start-radius:13px;border-end-end-radius:13px}
+.compact-shell .item+.item{border-block-start:1px solid #ebefea}
+.compact-shell .item.highlight{background:#e9f2e4}
+.compact-shell .item-line{grid-template-columns:minmax(0,1fr) 44px;gap:0;padding-inline:7px 1px;min-height:51px}
+.compact-shell .sortable-list .item-line{grid-template-columns:minmax(0,1fr) repeat(2,44px)}
+.compact-shell .purchase-button{grid-template-columns:34px minmax(0,1fr) auto;gap:4px}
+.compact-shell .purchase-button:has(.quantity-single){grid-template-columns:34px minmax(0,1fr)}
+.compact-shell .checkbox{width:21px;height:21px;border-radius:6px;border-color:#789786;background:#fff}
+.compact-shell .item-name{font-size:16px;font-weight:660}.compact-shell .item-text{gap:1px;padding-block:4px}.compact-shell .item-note{font-size:12px}
+.compact-shell .purchase-button .quantity{font-size:11px;padding:3px 6px;min-width:28px;background:#edf2eb;border-radius:6px;line-height:1.25}
+.compact-shell .purchase-button .quantity-single{display:none}
+.compact-shell .history-icon{background:transparent;inline-size:17px;block-size:22px;color:#698475}.compact-shell .history-icon svg{width:17px;height:17px}
+.compact-shell .history-toggle.quiet{background:transparent}.compact-shell .history-toggle svg{width:17px;height:17px}
+.compact-shell .history-list li{display:block;min-height:46px;padding:0;border-top:none;font-size:14px}
+.compact-shell .history-list li+li{border-block-start:1px solid #ebefea}
+.compact-shell .history-line{grid-template-columns:minmax(0,1fr) 44px;gap:0;padding-inline:9px 1px}
+.compact-shell .history-line .reuse{font-size:14px;color:#2e5140;justify-content:space-between;padding-inline:3px}.compact-shell .history-line .reuse svg{width:15px;height:15px}
+.list-menu{position:relative;min-inline-size:0}
+.compact-top-menu{position:absolute;inset-block-start:calc(16px + env(safe-area-inset-top));inset-inline-end:0;z-index:5}
+.list-menu .list-menu-trigger{justify-content:center;min-inline-size:44px;min-block-size:44px;color:#28513f;padding-inline:0}
+.compact-top-menu .list-menu-trigger,.compact-sort .list-menu-trigger{border:1px solid #dce5da;background:#fff;border-radius:10px}
+.compact-sort .list-menu-trigger{gap:7px;font-size:13px;font-weight:670;padding-inline:11px}
+.compact-sort .sort-state{display:inline-grid;place-items:center;background:#e8efe5;border-radius:5px;padding-inline:5px;font-size:11px}
+.list-menu-panel{position:absolute;inset-inline-end:0;inset-block-start:calc(100% + 4px);z-index:5;display:grid;gap:1px;inline-size:max-content;max-inline-size:min(80vw,280px);padding:5px;background:#fff;border:1px solid #dce5db;border-radius:12px;box-shadow:0 8px 22px #14291b22}
+.list-menu-panel[hidden]{display:none}
+.list-menu-panel button,.compact-list-controls .list-menu-panel .quiet{width:100%;min-block-size:44px;justify-content:flex-start;gap:8px;padding-inline:10px;background:transparent;white-space:normal;overflow-wrap:anywhere;text-align:start;font-size:14px;font-weight:610;text-decoration:none}
+.list-menu-panel button svg{flex:none}
+.list-menu-panel button[aria-pressed='true'],.list-menu-panel button:hover:not(:disabled){background:#edf2e9}
+.compact-shell .compact-settings{max-block-size:85dvh;overflow:auto}
+.compact-settings .account{margin:5px 0 10px;justify-content:start}
+.compact-settings .api-settings,.compact-settings .diagnostics{margin-block:9px}
+@media(min-width:760px){
+  .compact-shell{width:min(100% - 72px,760px)}
+  .compact-top-menu{inset-block-start:27px}.compact-shell .compact-title,.compact-list-controls .list-control-row select{font-size:27px}
+  .compact-shell .item-name{font-size:17px}
+}
+.compact-stage-note{font-size:12px;color:var(--muted)}

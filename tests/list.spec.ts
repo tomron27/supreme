@@ -4,7 +4,11 @@ import { readFile } from 'node:fs/promises';
 
 const entry = (page: Page) => page.getByRole('combobox', { name: 'שם פריט' });
 const row = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true });
-const edit = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
+const rowMenu = (page: Page, item: string) => page.getByRole('button', { name: `פעולות עבור ${item}`, exact: true });
+const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
+const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
+async function edit(page: Page, item: string) { await rowMenu(page, item).click(); await page.getByRole('button', { name: `עריכת ${item}`, exact: true }).click(); }
+
 
 async function hasNoOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -19,7 +23,7 @@ test('same exact name routes to current row, variants remain distinct', async ({
   if (isMobile) await existing.tap();
   else await existing.click();
   await expect(row(page, 'חלב, כמות 2')).toBeFocused();
-  await expect(edit(page, 'חלב')).toHaveAttribute('aria-expanded', 'false');
+  await expect(rowMenu(page, 'חלב')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(4);
   for (const name of ['חלב ללא לקטוז', 'חלב שיבולת שועל']) {
     await entry(page).fill(name);
@@ -41,11 +45,11 @@ test('restoring with keyboard copies the last saved quantity and note', async ({
   await expect(page.getByRole('option', { name: /בננות נקנה בעבר/ })).toHaveAttribute('aria-selected', 'true');
   await entry(page).press('Enter');
   await expect(row(page, 'בננות, כמות 5')).toContainText('לא בשלות מדי');
-  await edit(page, 'בננות').click();
+  await edit(page, 'בננות');
   await expect(page.getByLabel('כמות', { exact: true })).toHaveValue('5');
   await expect(page.getByLabel('הערה', { exact: true })).toHaveValue('לא בשלות מדי');
   await page.getByRole('button', { name: 'שמירה' }).click();
-  await expect(edit(page, 'בננות')).toBeFocused();
+  await expect(rowMenu(page, 'בננות')).toBeFocused();
   await page.reload();
   await expect(row(page, 'בננות, כמות 5')).toContainText('לא בשלות מדי');
   await expect(page.getByRole('list', { name: 'פריטים שאפשר להחזיר' })).not.toContainText('בננות');
@@ -62,7 +66,7 @@ test('buy silently moves to history; restoring uses the newest quantity and note
   await expect(page.locator('.sr-only[role=status]')).toContainText('סומן כנקנה');
   await restoreMilk.click();
   await expect(row(page, 'חלב, כמות 2')).toContainText('3% שומן');
-  await edit(page, 'חלב').click();
+  await edit(page, 'חלב');
   await page.getByLabel('כמות', { exact: true }).fill('4');
   await page.getByLabel('הערה', { exact: true }).fill('פתוח רק אם במבצע');
   await page.getByRole('button', { name: 'שמירה' }).click();
@@ -71,7 +75,7 @@ test('buy silently moves to history; restoring uses the newest quantity and note
   await page.reload();
   await restoreMilk.click();
   await expect(row(page, 'חלב, כמות 4')).toContainText('פתוח רק אם במבצע');
-  await edit(page, 'חלב').click();
+  await edit(page, 'חלב');
   await page.getByLabel('הערה', { exact: true }).clear();
   await page.getByRole('button', { name: 'שמירה' }).click();
   await buyMilk.click();
@@ -117,10 +121,11 @@ test('a saved edit for a previously purchased item survives removing it without 
   await page.goto('/');
   const restore = page.getByRole('button', { name: 'החזרת בננות לרשימה' });
   await restore.click();
-  await edit(page, 'בננות').click();
+  await edit(page, 'בננות');
   await page.getByLabel('כמות', { exact: true }).fill('4');
   await page.getByLabel('הערה', { exact: true }).fill('הערה אחרונה');
   await page.getByRole('button', { name: 'שמירה' }).click();
+  await rowMenu(page, 'בננות').click();
   await page.getByRole('button', { name: 'הסר בננות', exact: true }).click();
   await page.reload();
   await restore.click();
@@ -129,18 +134,19 @@ test('a saved edit for a previously purchased item survives removing it without 
 
 test('cancel edits; revise quantity and note; remove without recording purchase', async ({ page }) => {
   await page.goto('/');
-  await edit(page, 'פסטה').click();
+  await edit(page, 'פסטה');
   await page.getByRole('button', { name: 'הגדלת כמות' }).click();
   await page.getByLabel('הערה', { exact: true }).fill('רק במבצע');
   await page.getByRole('button', { name: 'ביטול' }).click();
   await expect(row(page, 'פסטה, כמות 1')).not.toContainText('רק במבצע');
-  await edit(page, 'פסטה').click();
+  await edit(page, 'פסטה');
   await page.getByLabel('כמות', { exact: true }).fill('0');
   await expect(page.getByRole('button', { name: 'שמירה' })).toBeDisabled();
   await page.getByLabel('כמות', { exact: true }).fill('3');
   await page.getByLabel('הערה', { exact: true }).fill('רק במבצע');
   await page.getByRole('button', { name: 'שמירה' }).click();
   await expect(row(page, 'פסטה, כמות 3')).toContainText('רק במבצע');
+  await rowMenu(page, 'פסטה').click();
   await page.getByRole('button', { name: 'הסר פסטה', exact: true }).click();
   await expect(row(page, 'פסטה, כמות 3')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'החזרת פסטה לרשימה' })).toHaveCount(0);
@@ -155,7 +161,7 @@ test('320px layout wraps long inputs and controls', async ({ page }) => {
   await entry(page).fill(name);
   await hasNoOverflow(page);
   await entry(page).press('Enter');
-  await edit(page, name).click();
+  await edit(page, name);
   const stepper = (await page.locator('.stepper').boundingBox())!;
   const noteField = (await page.locator('.note-field').boundingBox())!;
   expect(noteField.y).toBeGreaterThanOrEqual(stepper.y + stepper.height);
@@ -169,7 +175,7 @@ test('320px layout wraps long inputs and controls', async ({ page }) => {
 test('item editor keeps a separate mobile note row and a fixed-size quantity box', async ({ page, isMobile }, testInfo) => {
   await page.setViewportSize({width:isMobile ? 390 : 1280,height:900});
   await page.goto('/');
-  await edit(page,'פסטה').click();
+  await edit(page, 'פסטה');
   const stepper = page.locator('.stepper');
   const unitToggle = page.locator('.unit-toggle');
   const note = page.getByLabel('הערה',{exact:true});
@@ -222,9 +228,8 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   await expect(page.locator('.brand-wordmark')).toHaveText('SUPREME');
   await expect(page.locator('.brand-wordmark')).toHaveCSS('direction', 'ltr');
   expect(await x('.brand-icon')).toBeGreaterThan(await x('.brand-wordmark'));
-  await expect(page.locator('.topbar .device')).toHaveText('דמו מקומי');
-  expect(await x('.brand-wordmark')).toBeGreaterThan(await x('.device'));
-  expect(await x('.hero-copy')).toBeGreaterThan(await x('.grocery-art'));
+  expect(await x('.brand-wordmark')).toBeGreaterThan(await x('.compact-top-menu'));
+  await expect(page.locator('.hero')).toHaveCount(0);
   expect(await x('.shopping')).toBe(await x('.history'));
   const y = async (selector: string) => (await page.locator(selector).first().boundingBox())!.y;
   expect(await y('.history')).toBeGreaterThan(await y('.shopping'));
@@ -234,7 +239,7 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   const milkX = async (selector: string) => (await milk.locator(selector).boundingBox())!.x;
   expect(await milkX('.check-button')).toBeGreaterThan(await milkX('.item-text'));
   expect(await milkX('.item-text')).toBeGreaterThan(await milkX('.quantity'));
-  expect(await milkX('.quantity')).toBeGreaterThan(await milkX('.item-edit'));
+  expect(await milkX('.quantity')).toBeGreaterThan(await milkX('.row-actions'));
   expect(await x('.history-list bdi')).toBeGreaterThan(await x('.reuse'));
   await expect(entry(page)).toHaveCSS('direction', 'rtl');
 
@@ -247,7 +252,7 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   await expect(page.getByRole('option').first().locator('bdi').first()).toHaveCSS('direction', 'ltr');
   await entry(page).press('Enter');
 
-  await edit(page, name).click();
+  await edit(page, name);
   expect(await x('.stepper')).toBeGreaterThan(await x('.note-field'));
   expect(await x('.stepper button:first-child')).toBeLessThan(await x('#edit-quantity'));
   expect(await x('#edit-quantity')).toBeLessThan(await x('.stepper button:last-child'));
@@ -297,15 +302,18 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   const manifest = await (await request.get('/manifest.webmanifest')).json();
   expect(manifest).toMatchObject({ lang: 'he', dir: 'rtl', name: 'Supreme' });
 
+  await topMenu(page).click();
   await page.getByRole('button', { name: 'Switch to English' }).click();
   await expect(html).toHaveAttribute('lang', 'en');
   await expect(html).toHaveAttribute('dir', 'ltr');
   await expect(page).toHaveTitle('Supreme · My shopping list');
-  await expect(page.locator('.topbar .device')).toHaveText('Local demo');
+  await expect(page.getByText('Your list is saved in this browser only.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
+  await topMenu(page).click();
   await expect(page.getByRole('button', { name: 'מעבר לעברית' })).toHaveAttribute('lang', 'he');
+  await topMenu(page).click();
   expect(await x('.brand-icon')).toBeLessThan(await x('.brand-wordmark'));
-  expect(await x('.check-button')).toBeLessThan(await x('.item-edit'));
+  expect(await x('.check-button')).toBeLessThan(await x('.row-actions'));
   const desktop = page.viewportSize()!.width >= 760;
   expect(await x('.shopping')).toBe(await x('.history'));
   if (desktop) {
@@ -327,6 +335,7 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await expect(itemEntry).toHaveCSS('direction', 'rtl');
   await itemEntry.press('Enter');
   await expect(page.getByRole('status')).toHaveText('חלב שקדים was added to the list');
+  await page.getByRole('button', { name: 'Actions for חלב שקדים' }).click();
   await page.getByRole('button', { name: 'Edit חלב שקדים' }).click();
   await page.getByRole('group', { name: 'Unit of measure' }).getByRole('button', { name: 'kg' }).click();
   await page.getByLabel('Quantity', { exact: true }).fill('1.25');
@@ -340,6 +349,7 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await page.reload();
   await expect(html).toHaveAttribute('dir', 'ltr');
   await expect(mixedRow).toContainText('רק אם יש במבצע');
+  await topMenu(page).click();
   await page.getByRole('button', { name: 'מעבר לעברית' }).click();
   await expect(html).toHaveAttribute('dir', 'rtl');
   await expect(row(page, 'חלב שקדים, כמות 1.25 ק״ג')).toContainText('רק אם יש במבצע');
@@ -351,10 +361,12 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
 test('English editor, duplicate dialog, history and undo stay usable at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 830 });
   await page.goto('/');
+  await topMenu(page).click();
   await page.getByRole('button', { name: 'Switch to English' }).click();
   await page.getByRole('button', { name: 'Restore Bananas to the list' }).click();
   await expect(row(page, 'Bananas, Quantity 5')).toContainText('Not too ripe');
   const editBananas = page.getByRole('button', { name: 'Edit Bananas' });
+  await page.getByRole('button', { name: 'Actions for Bananas', exact: true }).click();
   await editBananas.click();
   await page.getByRole('form', { name: 'Edit Bananas' }).getByLabel('Item name', { exact: true }).fill('Milk');
   await expect(page.getByText('An item already has this name.')).toBeVisible();
@@ -364,8 +376,11 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await page.getByRole('button', { name: 'Mark Bananas as bought' }).click();
   await expect(page.getByRole('button', { name: 'Restore Bananas to the list' })).toBeVisible();
   const history = page.getByRole('region', { name: 'Bought', exact: true });
+  await history.getByRole('button', { name: 'Actions for Bananas', exact: true }).click();
   await expect(history.getByRole('button', { name: 'Remove Bananas', exact: true })).toBeVisible();
+  await history.getByRole('button', { name: 'Actions for Bananas', exact: true }).press('Escape');
   await history.getByRole('button', { name: 'Restore Bananas to the list' }).click();
+  await page.getByRole('button', { name: 'Actions for Bananas', exact: true }).click();
   await page.getByRole('region', { name: 'To buy', exact: true }).getByRole('button', { name: 'Remove Bananas', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const toast = page.locator('.toast');
@@ -383,8 +398,8 @@ test('shopping rows are compact with full-size controls and wrap long names', as
   await entry(page).press('Enter');
   const simple = row(page, 'אורז, כמות 1');
   await expect(simple).toBeVisible();
-  await expect.poll(async () => Math.round((await simple.boundingBox())!.height)).toBe(48);
-  for (const selector of ['.purchase-button', '.item-edit', '.item-remove', '.sort-handle']) {
+  await expect.poll(async () => Math.round((await simple.boundingBox())!.height)).toBe(52);
+  for (const selector of ['.purchase-button', '.row-actions > .list-menu-trigger']) {
     const box = (await simple.locator(selector).boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -394,7 +409,7 @@ test('shopping rows are compact with full-size controls and wrap long names', as
   await entry(page).press('Enter');
   const long = row(page, `${name}, כמות 1`);
   await expect(long.locator('.item-name')).toHaveText(name);
-  await edit(page, name).click();
+  await edit(page, name);
   await page.getByLabel('הערה', { exact: true }).fill('לבחור פירות בגודל דומה');
   await page.getByRole('button', { name: 'שמירה', exact: true }).click();
   await expect(long.locator('.item-note')).toHaveText('לבחור פירות בגודל דומה');
@@ -416,7 +431,7 @@ test('shopping rows are compact with full-size controls and wrap long names', as
       await list.screenshot({ path: testInfo.outputPath(`supreme-compact-mobile-${width}.png`) });
     }
   } else {
-    await expect(simple.locator('.quantity')).toBeVisible();
+    await expect(simple.locator('.quantity')).toBeHidden();
     await list.screenshot({ path: testInfo.outputPath('supreme-compact-desktop.png') });
   }
 });
@@ -428,12 +443,15 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   const items = page.locator('.active-list .item-name');
   const manual = page.getByRole('button', { name: 'נוכחי, לפי הסדר הידני' });
   const alpha = page.getByRole('button', { name: 'מיון לפי א-ב' });
+  await sortMenu(page).click();
+  await page.getByRole('button', { name: 'סידור ידני', exact: true }).click();
   await page.getByRole('button', { name: 'הזזת פסטה', exact: true }).press('Home');
   const expected = ['פסטה', 'עגבניות שרי', 'חלב', 'לחם מחמצת'];
   await expect(items).toHaveText(expected);
+  await sortMenu(page).click();
   await alpha.click();
-  await expect(alpha).toHaveAttribute('aria-pressed', 'true');
-  await expect(alpha).toBeFocused();
+  await expect(sortMenu(page)).toBeFocused();
+  await expect(sortMenu(page)).toContainText('א-ב');
   await expect(items).toHaveText(['חלב', 'לחם מחמצת', 'עגבניות שרי', 'פסטה']);
   await expect(page.locator('.sort-handle')).toHaveCount(0);
   await hasNoOverflow(page);
@@ -443,12 +461,12 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   expect(tools.x - card.x).toBeLessThan(26);
   if (Math.abs(tools.y - title.y) < 20) expect(tools.x + tools.width).toBeLessThan(title.x);
   else expect(tools.y).toBeGreaterThan(title.y + title.height);
-  await expect(page.getByRole('group', { name: 'מיון', exact: true })).toHaveText('מיון:נוכחי|א-ב');
-  await expect(page.getByRole('button', { name: 'ייצוא רשימה', exact: true })).toBeVisible();
+  await sortMenu(page).click();
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true');
   await manual.press('Enter');
-  await expect(manual).toHaveAttribute('aria-pressed', 'true');
   await expect(items).toHaveText(expected);
-  await expect(page.locator('.sort-handle')).toHaveCount(4);
+  await expect(page.locator('.sort-handle')).toHaveCount(0);
+  await sortMenu(page).click();
   await alpha.click();
   await page.reload();
   await expect(items).toHaveText(expected);
@@ -459,7 +477,9 @@ test('export previews the current view, copies text, downloads a file and prints
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.addInitScript(() => { window.print = () => document.documentElement.dataset.printCalled = 'yes'; });
   await page.goto('/');
+  await sortMenu(page).click();
   await page.getByRole('button', { name: 'מיון לפי א-ב' }).click();
+  await topMenu(page).click();
   const launcher = page.getByRole('button', { name: 'ייצוא רשימה', exact: true });
   await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'ייצוא הרשימה' });
@@ -485,7 +505,7 @@ test('export previews the current view, copies text, downloads a file and prints
   await expect(page.locator('.shopping')).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
   await dialog.getByRole('button', { name: 'סגירה' }).click();
-  await expect(launcher).toBeFocused();
+  await expect(topMenu(page)).toBeFocused();
   await expect(dialog).toHaveCount(0);
   await hasNoOverflow(page);
 });
@@ -493,7 +513,7 @@ test('export previews the current view, copies text, downloads a file and prints
 test('local demo allows saving an exact bought name only after confirmation', async ({ page }) => {
   await page.goto('/');
   const history = page.getByRole('region', { name: 'נקנה', exact: true });
-  await edit(page, 'פסטה').click();
+  await edit(page, 'פסטה');
   const editor = page.getByRole('form', { name: 'עריכת פסטה' });
   await editor.getByLabel('שם הפריט', { exact: true }).fill('בננות');
   const save = editor.getByRole('button', { name: 'שמירה', exact: true });

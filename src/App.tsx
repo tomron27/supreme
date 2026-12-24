@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { ListExport } from './ListExport';
-import { GroceryArt, Icon } from './art';
+import { Icon } from './art';
+import { ListMenu } from './ListMenu';
 import { TopBar } from './TopBar';
 import { useLocale } from './i18n/locale';
 import type { Messages } from './i18n/en';
@@ -84,15 +85,15 @@ function EditItem({ item, onSave, onCancel, existing }: {
 function ItemRow({ scope, onLongPress, onTap, children }: { scope: Scope; onLongPress: () => void; onTap?: () => void; children: ReactNode }) {
   const gestures = useLongPress(onLongPress);
   return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures} onClick={event => {
-    if (event.target instanceof Element && !event.target.closest('button')) onTap?.();
+    if (event.target instanceof Element && !event.target.closest('button,[data-row-control]')) onTap?.();
   }}>{children}</div>;
 }
 
-export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls, greeting }: {
+export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls }: {
   list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
-  title?: string; controls?: ReactNode; greeting?: ReactNode;
+  title?: string; controls?: (actions: ReactNode) => ReactNode;
 }) {
-  const { messages: t, direction, language } = useLocale();
+  const { messages: t, direction, language, other, toggle } = useLocale();
   const [query, setQuery] = useState('');
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
@@ -104,9 +105,12 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
   const [alphabetical, setAlphabetical] = useState(false);
+  const [reorderMode, setReorderMode] = useState(false);
+  const settings = useRef<HTMLDialogElement>(null);
+  const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const displayed = alphabetical ? list.active.slice().sort((a, b) => alphabet[language].compare(a.name, b.name)) : list.active;
-  const canReorder = !alphabetical && list.active.length > 1;
+  const canReorder = reorderMode && !alphabetical && list.active.length > 1;
   const reorder = useListReorder(list.active, (item, before) => {
     dispatch({ kind: 'move', name: item.name, expected: item.generation, before: before?.name ?? null, beforeExpected: before?.generation });
     setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
@@ -168,7 +172,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     }
     if (editing === null && focusAfterEdit.current) {
       const target = focusAfterEdit.current;
-      rows.current.get(`${target.scope}:${target.name}`)?.querySelector<HTMLButtonElement>('.item-edit')?.focus();
+      rows.current.get(`${target.scope}:${target.name}`)?.querySelector<HTMLButtonElement>('.row-actions .list-menu-trigger')?.focus();
       focusAfterEdit.current = null;
     }
   }, [editing]);
@@ -264,14 +268,14 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
-    if (isEditing(item, scope)) return <span className="edit-spacer" data-row-control aria-hidden="true"/>;
+    if (isEditing(item, scope)) return null;
     return <button className="item-edit quiet" type="button" data-row-control aria-label={t.editItem(item.name)} aria-expanded={false}
-      onClick={() => openEditor(item, scope)}><Icon name="edit" size={18}/></button>;
+      onClick={() => openEditor(item, scope)}><Icon name="edit" size={18}/>{t.editItem(item.name)}</button>;
   }
 
   function rowRemoveButton(item: VisibleItem, scope: Scope) {
     return <button className="item-remove quiet" type="button" data-row-control title={t.remove}
-      aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/></button>;
+      aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/>{t.removeItem(item.name)}</button>;
   }
 
   function buy(item: VisibleItem) {
@@ -298,37 +302,22 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     setUndo({ kind: 'undo', name: item.name, removal, position, item });
   }
 
-  return <main className="shell">
-    <TopBar demo={!shared} staging={shared}/>
-    {greeting}
-    {controls}
-
-    <section className={shared ? "hero hero-compact" : "hero"} aria-labelledby="title">
-      <div className="hero-copy">
-        <div className="hero-kicker"><span/> {shared ? t.ourList : t.myList}</div>
-        <h1 id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>
-        <p>{list.active.length === 0 ? t.noItems : list.active.length === 1 ? t.oneItem : t.itemsToBuy(<bdi dir="ltr">{list.active.length}</bdi>)}</p>
-      </div>
-      <GroceryArt/>
-    </section>
+  function focusListMenu() { shell.current?.querySelector<HTMLButtonElement>('.compact-top-menu .list-menu-trigger')?.focus({ preventScroll: true }); }
+  const actions = <>
+    <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle}
+      aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{t.exportTitle}</button>
+    {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
+    <button type="button" className="quiet" lang={other.language} dir={other.direction} aria-label={other.messages.switchTo}
+      onClick={toggle}>{other.messages.languageName}</button>
+  </>;
+  return <main className="shell compact-shell" ref={shell}>
+    <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{actions}</ListMenu>}/>
+    {controls ? controls(actions) : <h1 className="compact-title" id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>}
 
     {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}
     {message}
     <div className="workspace">
       <section className="shopping" aria-labelledby="active-title">
-        <div className="section-title shopping-title">
-          <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
-          <span className="counter" dir="ltr">{list.active.length}</span>
-          <div className="shopping-tools">
-            <div className="list-sort" role="group" aria-label={t.sortTitle}>
-              {language === 'he' && <span className="list-sort-caption" aria-hidden="true">{t.sortTitle}:</span>}
-              <button type="button" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
-              {language === 'he' && <span className="list-sort-divider" aria-hidden="true">|</span>}
-              <button type="button" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => setAlphabetical(true)}>{t.sortAlphabet}</button>
-            </div>
-            <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle} aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{t.exportShort}</button>
-          </div>
-        </div>
         <div className="composer-wrap">
           <form className="composer" onSubmit={submit} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) { setShowChoices(false); setChoiceIndex(-1); }
@@ -338,7 +327,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
               aria-expanded={dropdown} aria-controls={dropdown ? 'item-matches' : undefined}
               aria-activedescendant={dropdown && choiceIndex >= 0 ? `choice-${choiceIndex}` : undefined}
               type="text" dir={query ? 'auto' : direction} autoComplete="off" enterKeyHint="go" maxLength={MAX_NAME}
-              placeholder={t.entryPlaceholder} value={query} onFocus={() => setShowChoices(true)} onKeyDown={inputKeys}
+              placeholder={t.compactAdd} value={query} onFocus={() => setShowChoices(true)} onKeyDown={inputKeys}
               onChange={event => { setQuery(event.target.value); setShowChoices(true); setChoiceIndex(-1); }}/>
             <button className="primary add-button" type="submit" aria-label={activeMatch ? t.jumpToItem : historyMatch ? t.restoreToList : t.addItem}>
               <Icon name={activeMatch ? 'arrow' : historyMatch ? 'history' : 'plus'} size={20}/>
@@ -354,6 +343,17 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           </form>
         </div>
 
+        <div className="section-title shopping-title">
+          <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
+          <span className="counter" dir="ltr">{list.active.length}</span>
+          <div className="shopping-tools">
+            <ListMenu className="compact-sort" label={t.sortTitle} icon={<><Icon name="sort" size={17}/>{t.sortTitle}{alphabetical && <span className="sort-state">{t.sortAlphabet}</span>}</>}>
+              <button type="button" className="quiet" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
+              <button type="button" className="quiet" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => { setAlphabetical(true); setReorderMode(false); }}>{t.sortAlphabet}</button>
+              {list.active.length > 1 && <button type="button" className="quiet" onClick={() => { setAlphabetical(false); setReorderMode(!reorderMode); }}>{reorderMode ? t.reorderDone : t.reorderStart}</button>}
+            </ListMenu>
+          </div>
+        </div>
         <p id="sort-hint" className="sr-only">{t.sortHint}</p>
         {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
           <ul className={`active-list${canReorder ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
@@ -366,8 +366,9 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                   {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
                     <bdi className={item.quantity === 1 ? "quantity quantity-single" : "quantity"} aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
                 </button>
-                {rowEditButton(item, 'active')}
-                {rowRemoveButton(item, 'active')}
+                <ListMenu className="row-actions" label={t.rowActions(item.name)} icon={<Icon name="more" size={20}/>}>
+                  {rowEditButton(item, 'active')}{rowRemoveButton(item, 'active')}
+                </ListMenu>
                 {canReorder && <button type="button" className="sort-handle quiet" data-row-control aria-label={t.moveItem(item.name)} aria-describedby="sort-hint" {...reorder.handle(item)}>
                   <svg aria-hidden="true" viewBox="0 0 16 20" width="16" height="20" fill="currentColor"><circle cx="5" cy="4" r="1.4"/><circle cx="11" cy="4" r="1.4"/><circle cx="5" cy="10" r="1.4"/><circle cx="11" cy="10" r="1.4"/><circle cx="5" cy="16" r="1.4"/><circle cx="11" cy="16" r="1.4"/></svg>
                 </button>}
@@ -390,7 +391,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
               setHistoryExpanded(!historyExpanded);
             }}><Icon name="chevron" size={22}/></button>}
         </div>
-        {reusable.length > 0 && <p className="history-hint">{t.historyHint}</p>}
+        {reusable.length > 0 && <p className="sr-only">{t.historyHint}</p>}
         {reusable.length > 0 && <ul id="history-items" className="history-list" aria-label={t.restorableItems}>
           {(historyExpanded ? reusable : reusable.slice(0, 3)).map(record => {
             const item: VisibleItem = { ...restoreItem(record.name, record), generation: record.generation };
@@ -399,8 +400,9 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                 <button className="reuse quiet" type="button" aria-label={t.restoreItem(item.name)} onClick={() => choose({ type: 'history', name: item.name }, true)}>
                   <bdi dir="auto">{item.name}</bdi><Icon name="plus" size={18}/>
                 </button>
-                {rowEditButton(item, 'history')}
-                {rowRemoveButton(item, 'history')}
+                <ListMenu className="row-actions" label={t.rowActions(item.name)} icon={<Icon name="more" size={20}/>}>
+                  {rowEditButton(item, 'history')}{rowRemoveButton(item, 'history')}
+                </ListMenu>
               </ItemRow>
               {isEditing(item, 'history') && editForm(item, 'history')}
             </li>;
@@ -440,8 +442,12 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         </div>
       </>}
     </dialog>
-    {exportOpen && <ListExport title={title} active={displayed} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => setExportOpen(false)}/>}
-    {account ?? <footer><Icon name="local" size={17}/> {t.localFooter}</footer>}
+    {exportOpen && <ListExport title={title} active={displayed} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); focusListMenu(); }}/>}
+    {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
+      <h2 id="compact-settings-title">{t.accountSettings}</h2>
+      {account}
+      <div className="decision-actions"><button type="button" className="quiet" onClick={() => settings.current?.close()}>{t.close}</button></div>
+    </dialog> : <footer><Icon name="local" size={17}/> {t.localFooter}</footer>}
     <p className="sr-only" role="status">{announcement?.(t)}</p>
     {undo && <div className="toast"><span>{t.removedToast(<bdi>{undo.name}</bdi>)}</span><button type="button" onClick={() => {
       if (list.active.some(item => item.name === undo.name)) setAnnouncement(() => (messages: Messages) => messages.alreadyOnList);
