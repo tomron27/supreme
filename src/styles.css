@@ -262,3 +262,8 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .existing-signin summary{font-size:14px;cursor:pointer;margin-block-end:8px}
 .app-invite-action{margin-block:4px 8px}
 .app-invite-action > .quiet{font-size:13px;border:1px solid var(--line);border-radius:8px;padding-inline:10px}
+
+.google-invite-panel{margin-block:16px 8px;text-align:center}
+.google-invite-panel>div{inline-size:100%;display:flex;justify-content:center}
+.google-invite-panel iframe{max-inline-size:100%}
+.google-invite-panel>div[hidden]{display:none}

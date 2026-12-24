@@ -64,6 +64,15 @@ function server() {
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': testPolicy } });
     });
+    await context.route(`${site}/api/v1/internal/google-invite`, async route => {
+      const {kind,code,credential,nonce,...other}=route.request().postDataJSON();
+      expect(credential).toBe('header.identity.signature');
+      expect(nonce).toMatch(/^[0-9a-f]{64}$/);
+      expect(other).toEqual({});
+      const invite=kind==='app'?appInvites.get(code):invites.get(code);
+      if (invite && (invite.email===null||invite.email===googleAccount)) invite.email=googleAccount;
+      return route.fulfill({json:{ok:true}});
+    });
     await context.route(`${api}/**`, async route => {
       const req = route.request();
       const routePath = new URL(req.url()).pathname.split('/').at(-1);
@@ -97,6 +106,17 @@ function server() {
           return reply({});
         }
         case 'token': {
+          if (new URL(req.url()).searchParams.get('grant_type') === 'id_token') {
+            const payload=req.postDataJSON();
+            expect(payload.provider).toBe('google');
+            expect(payload.id_token).toBe('header.identity.signature');
+            expect(payload.nonce).toMatch(/^[0-9a-f]{64}$/);
+            const app=[...appInvites.values()].find(i=>!i.used&&i.email===googleAccount);
+            const list=[...invites.values()].find(i=>!i.accepted&&i.email===googleAccount);
+            if (app) { app.used=true; previousMembers.add(googleAccount); }
+            if (!app && !list && !signInRequests.has(googleAccount)) return reply({code:'access_denied'},403);
+            return reply(fakeSession(googleAccount));
+          }
           if (new URL(req.url()).searchParams.get('grant_type') === 'pkce') {
             verifyCount++;
             const { auth_code, code_verifier } = req.postDataJSON();
@@ -880,4 +900,45 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
     await expect(other.getByText(/ההזמנה כבר שומשה/)).toBeVisible();
     await expect(other.getByRole('heading',{name:'הרשמה עם Google'})).toHaveCount(0);
   } finally { await second.close(); await recipient.close(); }
+});
+
+
+for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) test(`single Google button uses verified identity for ${registered?'existing account list':appOnly?'app-only':'new account list'} invite`, async ({page,context,browser,isMobile},testInfo)=>{
+  test.skip(!process.env.VITE_SUPREME_GOOGLE_INVITE_CLIENT_ID,'Test the Google invitation flag in a separate run.');
+  const backend=server();
+  if (registered) backend.setGoogleUser(partner);
+  await backend.connect(context); await login(page,buyer);
+  await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'רשימה חדשה',exact:true}).click();
+  await page.getByLabel('שם הרשימה',{exact:true}).fill('Google Invite Fixture');
+  await page.getByRole('button',{name:'יצירת רשימה',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Google Invite Fixture',exact:true})).toBeVisible();
+  await add(page,'Only with a list invite');
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
+  await page.getByRole('button',{name:appOnly?'הזמנת משתמש':'העתקת קישור לשיתוף',exact:true}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const url=await page.evaluate(()=>navigator.clipboard.readText());
+  const friendContext=await browser.newContext({viewport:{width:isMobile?320:1024,height:790}});
+  try {
+    await backend.connect(friendContext);
+    await friendContext.addInitScript(()=>{
+      let complete:(r:{credential:string})=>void;
+      Reflect.set(window,'google',{accounts:{id:{
+        initialize(options:{nonce:string;callback:typeof complete}) { if(!/^[0-9a-f]{64}$/.test(options.nonce))throw Error('Nonce missing'); complete=options.callback; },
+        renderButton(el:HTMLElement) { const b=document.createElement('button'); b.setAttribute('type','button');b.textContent='המשך עם Google';b.addEventListener('click',()=>complete({credential:'header.identity.signature'}));el.append(b); },
+      }}});
+    });
+    const friend=await friendContext.newPage();
+    let otp=0; friend.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/otp'))otp++;});
+    await friend.goto(url);
+    const google=friend.getByRole('button',{name:'המשך עם Google',exact:true});
+    await expect(google).toHaveCount(1); await expect(google).toBeVisible();
+    await expect(friend.getByRole('textbox')).toHaveCount(0);
+    await expect(friend.getByText('כבר יש לך חשבון?',{exact:true})).toHaveCount(0);
+    await friend.screenshot({path:testInfo.outputPath(`single-google-${registered?'existing':appOnly?'app':'list'}-${isMobile?'android':'desktop'}.png`)});
+    await google.click();
+    if(appOnly){await expect(friend.locator('.empty-directory')).toBeVisible();await expect(friend.getByText('Only with a list invite')).toHaveCount(0);}
+    else {await expect(friend.getByText('Only with a list invite')).toBeVisible();await expect(friend.getByRole('button',{name:'הצטרפות לרשימה'})).toHaveCount(0);}
+    expect(otp).toBe(0);
+  } finally { await friendContext.close(); }
 });

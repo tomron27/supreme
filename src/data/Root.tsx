@@ -10,6 +10,7 @@ import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './dia
 import { useLocalList } from './local';
 import { apiEnabled, client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
 import { canCreateList, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, inviteSignupAvailable, joinList, listDirectory, ListsPanel, prepareShareSignup, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { consumeAutoJoin, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
@@ -67,7 +68,7 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   const [needsInvitation, setNeedsInvitation] = useState(callback === 'invitation_needed');
   const [inviteStatus, setInviteStatus] = useState<'checking' | 'signup' | 'existing' | 'unknown'>('checking');
   useEffect(() => {
-    if (!invitation || !googleEnabled) return;
+    if (!invitation || !googleEnabled || googleInviteEnabled) return;
     let active = true;
     setInviteStatus('checking'); setSignupEmail(''); setSignupFailure(false);
     void inviteSignupAvailable(invitation).then(eligible => { if (active) setInviteStatus(eligible ? 'signup' : 'existing'); },
@@ -109,6 +110,12 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
     } catch (error) { diag('auth.link_request', { outcome: 'failed', errorCode: diagnosticCode(error) }); setError('linkSendFailed'); }
     finally { setBusy(false); }
   }
+
+  if (invitation && googleEnabled && googleInviteEnabled) return <Gate title={invitation.appOnly ? t.appInviteTitle : t.inviteTitle} login>
+    <p className="signin-audience">{t.signInInviteOnly}</p>
+    <p className="invite-note">{invitation.appOnly ? t.appInviteReceived : t.inviteGoogleListHint}</p>
+    <GoogleInvite invitation={invitation}/>
+  </Gate>;
 
   const showSignup = Boolean(invitation && googleEnabled && (inviteStatus === 'signup' || inviteStatus === 'unknown'));
   const googleButton = googleEnabled && <button type="button" className="google-login" disabled={busy || Boolean(invitation && inviteStatus === 'checking')} onClick={() => void loginWithGoogle()}>
@@ -284,6 +291,9 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   }
   useEffect(() => { if (invitation?.appOnly) clearInvitation(); }, [invitation]);
   const appInvite = <AppInviteAction/>;
+  useEffect(() => {
+    if (invitation && lists && !blocked.current && consumeAutoJoin(invitation)) void accept();
+  }, [invitation, lists]);
   const pendingInvite = (locked: boolean) => invitation && !invitation.appOnly && <aside className="invite-card" aria-label={t.inviteTitle}>
     <strong>{t.inviteTitle}</strong><p>{t.inviteSignIn}</p>
     <div className="list-control-row">
