@@ -162,6 +162,7 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   await expect(page.locator('.brand-wordmark')).toHaveText('SUPREME');
   await expect(page.locator('.brand-wordmark')).toHaveCSS('direction', 'ltr');
   expect(await x('.brand-icon')).toBeGreaterThan(await x('.brand-wordmark'));
+  await expect(page.locator('.topbar .device')).toHaveText('דמו מקומי');
   expect(await x('.brand-wordmark')).toBeGreaterThan(await x('.device'));
   expect(await x('.hero-copy')).toBeGreaterThan(await x('.grocery-art'));
   if (page.viewportSize()!.width >= 760) expect(await x('.shopping')).toBeGreaterThan(await x('.history'));
@@ -235,6 +236,7 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await expect(html).toHaveAttribute('lang', 'en');
   await expect(html).toHaveAttribute('dir', 'ltr');
   await expect(page).toHaveTitle('Supreme · My shopping list');
+  await expect(page.locator('.topbar .device')).toHaveText('Local demo');
   await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'מעבר לעברית' })).toHaveAttribute('lang', 'he');
   expect(await x('.brand-icon')).toBeLessThan(await x('.brand-wordmark'));

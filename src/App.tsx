@@ -9,6 +9,7 @@ import type { Unit } from './model';
 import type { Action, Scope, VisibleItem, VisibleList } from './data/list';
 import { likelyDuplicate } from './nearName';
 import { useLongPress } from './useLongPress';
+import { useListReorder } from './useListReorder';
 
 type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
 type Undo = Extract<Action, { kind: 'undo' }>;
@@ -84,8 +85,9 @@ function ItemRow({ scope, onLongPress, children }: { scope: Scope; onLongPress: 
   return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures}>{children}</div>;
 }
 
-export default function App({ list, dispatch, storageProblem, device, message, account, preserveDemo }: {
-  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; device?: string; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
+export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls }: {
+  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
+  title?: string; controls?: ReactNode;
 }) {
   const { messages: t, direction } = useLocale();
   const [query, setQuery] = useState('');
@@ -98,6 +100,10 @@ export default function App({ list, dispatch, storageProblem, device, message, a
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
+  const reorder = useListReorder(list.active, (item, before) => {
+    dispatch({ kind: 'move', name: item.name, expected: item.generation, before: before?.name ?? null, beforeExpected: before?.generation });
+    setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
+  });
   const rows = useRef(new Map<string, HTMLLIElement>());
   const input = useRef<HTMLInputElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -270,17 +276,18 @@ export default function App({ list, dispatch, storageProblem, device, message, a
   }
 
   return <main className="shell">
-    <TopBar device={device ?? t.localDevice}/>
+    <TopBar demo={!shared}/>
 
     <section className="hero" aria-labelledby="title">
       <div className="hero-copy">
-        <div className="hero-kicker"><span/> {device ? t.ourList : t.myList}</div>
-        <h1 id="title">{t.shoppingList}</h1>
+        <div className="hero-kicker"><span/> {shared ? t.ourList : t.myList}</div>
+        <h1 id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>
         <p>{list.active.length === 0 ? t.noItems : list.active.length === 1 ? t.oneItem : t.itemsToBuy(<bdi dir="ltr">{list.active.length}</bdi>)}</p>
       </div>
       <GroceryArt/>
     </section>
 
+    {controls}
     {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}
     {message}
     <div className="workspace">
@@ -311,16 +318,20 @@ export default function App({ list, dispatch, storageProblem, device, message, a
         </div>
 
         <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
+        <p id="sort-hint" className="sr-only">{t.sortHint}</p>
         {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
-          <ul className="active-list" aria-label={t.activeItems}>
+          <ul className={`active-list${list.active.length > 1 ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {list.active.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
-              tabIndex={-1} className={`item ${highlight === item.name ? 'highlight' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
+              tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow scope="active" onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
                 <button className="check-button" type="button" aria-label={t.markBought(item.name)} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
                 <div className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</div>
                 {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
                   <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
                 {rowEditButton(item, 'active')}
+                {list.active.length > 1 && <button type="button" className="sort-handle quiet" data-row-control aria-label={t.moveItem(item.name)} aria-describedby="sort-hint" {...reorder.handle(item)}>
+                  <svg aria-hidden="true" viewBox="0 0 16 20" width="16" height="20" fill="currentColor"><circle cx="5" cy="4" r="1.4"/><circle cx="11" cy="4" r="1.4"/><circle cx="5" cy="10" r="1.4"/><circle cx="11" cy="10" r="1.4"/><circle cx="5" cy="16" r="1.4"/><circle cx="11" cy="16" r="1.4"/></svg>
+                </button>}
               </ItemRow>
               {isEditing(item, 'active') && editForm(item, 'active')}
             </li>)}

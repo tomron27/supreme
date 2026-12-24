@@ -9,6 +9,7 @@ export type Scope = 'active' | 'history';
 export type Action =
   | { kind: 'add'; name: string }
   | { kind: 'buy'; name: string; expected?: string }
+  | { kind: 'move'; name: string; expected?: string; before: string | null; beforeExpected?: string }
   | { kind: 'remove'; name: string; id: string; expected?: string }
   | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; details?: Item }
   | { kind: 'undo'; name: string; removal: string; item: Item; position: number };
@@ -17,7 +18,8 @@ export function reduceLocal(list: List, action: Action): List {
   const existing = list.active.find(item => item.name === action.name);
   const past = list.history.find(item => item.name === action.name);
   switch (action.kind) {
-    case 'add': return existing ? list : { ...list, active: [restoreItem(action.name, past), ...list.active] };
+    case 'add': return existing ? list : { ...list, active: [...list.active, restoreItem(action.name, past)] };
+    case 'move': return existing ? { ...list, active: placeBefore(list.active, existing, action.before) } : list;
     case 'buy': return existing ? markBought(list, existing) : list;
     case 'remove': return existing ? { ...list, active: list.active.filter(item => item.name !== action.name) } : list;
     case 'edit': {
@@ -42,13 +44,22 @@ export function reduceLocal(list: List, action: Action): List {
   }
 }
 
+function placeBefore<T extends { name: string }>(ordered: T[], item: T, before: string | null) {
+  if (before === item.name || (before !== null && !ordered.some(row => row.name === before))) return ordered;
+  const next = ordered.filter(row => row.name !== item.name);
+  const position = before === null ? next.length : next.findIndex(row => row.name === before);
+  next.splice(position, 0, item);
+  return next;
+}
+const byRank = (a: RecordItem, b: RecordItem) => b.rank - a.rank;
+
 export type RecordItem = Item & {
   unit: Unit; active: boolean; removed: boolean; generation: string; rank: number; lastBought: number | null; purchases: Purchase[];
 };
 export type Snapshot = { id: string; revision: number; items: RecordItem[] };
 export type Operation = {
   id: string; kind: Action['kind'] | 'edit_history' | 'delete_history'; name: string; generation: string | null;
-  details?: Purchase; newName?: string;
+  details?: Purchase; newName?: string; before?: string | null; beforeGeneration?: string | null;
 };
 
 export function toOperation(snapshot: Snapshot, action: Action): Operation | undefined {
@@ -60,10 +71,14 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
   } else if ('scope' in action && action.scope === 'history') {
     if (!item || item.active || item.lastBought === null || (action.expected !== undefined && item.generation !== action.expected)) return;
   } else if (!item?.active || (action.expected !== undefined && item.generation !== action.expected)) return;
+  const anchor = action.kind === 'move' && action.before !== null ? snapshot.items.find(row => row.name === action.before && row.active) : undefined;
+  if (action.kind === 'move' && (action.before === action.name || (action.before !== null && (!anchor ||
+      (action.beforeExpected !== undefined && anchor.generation !== action.beforeExpected))))) return;
   const kind = 'scope' in action && action.scope === 'history' ? (`${action.kind}_history` as const) : action.kind;
   return {
     id: action.kind === 'remove' ? action.id : crypto.randomUUID(),
     kind, name: action.name, generation: item?.generation ?? null,
+    ...(action.kind === 'move' ? { before: action.before, beforeGeneration: anchor?.generation ?? null } : {}),
     ...('details' in action && action.details ? { details: detailsOf(action.details), newName: action.details.name } : {}),
   };
 }
@@ -80,11 +95,19 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
     next = {
       name: operation.name, quantity: 1, note: '', unit: 'each', purchases: [], lastBought: null,
       ...item, ...(item?.lastBought ? {} : { quantity: 1, note: '', unit: 'each' }),
-      active: true, removed: false, generation: id, rank: revision,
+      active: true, removed: false, generation: id, rank: (snapshot.items.length ? snapshot.items.reduce((min, row) => Math.min(min, row.rank), Infinity) : 0) - 1,
     };
   } else {
     if (!item || item.generation !== generation) return snapshot;
-    if (kind === 'undo') {
+    if (kind === 'move') {
+      const ordered = snapshot.items.filter(row => row.active).sort(byRank);
+      const before = operation.before ?? null;
+      if (!item.active || before === item.name || (before !== null && !ordered.some(row => row.name === before && row.generation === operation.beforeGeneration))) return snapshot;
+      const next = placeBefore(ordered, item, before);
+      const max = snapshot.items.length ? snapshot.items.reduce((rank, row) => Math.max(rank, row.rank), -Infinity) : 0;
+      const ranks = new Map(next.map((row, index) => [row.name, max + next.length - index]));
+      return { ...snapshot, revision, items: snapshot.items.map(row => row.active ? { ...row, rank: ranks.get(row.name)! } : row) };
+    } else if (kind === 'undo') {
       if (!item.removed) return snapshot;
       next = { ...item, active: true, removed: false, generation: id };
     } else if (kind === 'edit' || kind === 'edit_history' || kind === 'delete' || kind === 'delete_history') {
@@ -116,7 +139,7 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
 
 export function toList(snapshot: Snapshot): VisibleList {
   return {
-    active: snapshot.items.filter(item => item.active).sort((a, b) => b.rank - a.rank)
+    active: snapshot.items.filter(item => item.active).sort(byRank)
       .map(item => ({ name: item.name, generation: item.generation, ...detailsOf(item) })),
     history: snapshot.items.filter(item => item.lastBought !== null).sort((a, b) => b.lastBought! - a.lastBought!)
       .map(item => ({ name: item.name, purchases: item.purchases, latest: detailsOf(item), generation: item.generation })),

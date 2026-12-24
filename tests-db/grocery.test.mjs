@@ -5,12 +5,13 @@ import { after, before, test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
 const db = new PGlite();
-const owner = randomUUID(), otherMember = randomUUID(), outsider = randomUUID();
+const owner = randomUUID(), otherMember = randomUUID(), outsider = randomUUID(), unconfirmed = randomUUID();
+const emails = new Map([[owner,'owner@example.invalid'],[otherMember,'member@example.invalid'],[outsider,'invitee@example.invalid'],[unconfirmed,'unconfirmed@example.invalid']]);
 let listId;
 before(async () => {
   // Supabase-managed roles, claims, and publication, recreated for local PostgreSQL.
-  await db.exec(`create role authenticated; create role anon; create schema auth;
-    create table auth.users(id uuid primary key);
+  await db.exec(`create role authenticated; create role anon; create role supabase_auth_admin; create schema auth;
+    create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated;
@@ -19,8 +20,10 @@ before(async () => {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
   }
   ({ id: listId } = (await db.query('select id from public.grocery_lists')).rows[0]);
-  for (const user of [owner, otherMember, outsider]) await db.query('insert into auth.users values ($1)', [user]);
-  for (const member of [owner, otherMember]) await db.query('insert into public.grocery_members values ($1, $2)', [listId, member]);
+  for (const [user,email] of emails) await db.query('insert into auth.users values ($1,$2,$3)', [user,email,user === unconfirmed ? null : new Date()]);
+  await db.query('insert into public.grocery_members values ($1, $2)', [listId, owner]);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224000400_invite_only_lists.sql', import.meta.url), 'utf8'));
+  await db.query('insert into public.grocery_members(list_id,user_id) values ($1,$2)',[listId,otherMember]);
 });
 after(() => db.close());
 
@@ -199,4 +202,113 @@ test('private diagnostics persist bounded, redacted client and commit events', a
   await as(owner, () => record([]));
   const summary = (await db.query("select count(*)::int as count, count(*) filter(where event_kind='expired')::int as expired from supreme_private.diagnostic_events")).rows[0];
   assert.deepEqual(summary, { count: 4000, expired: 0 });
+});
+
+async function scalar(sql, args = []) { return (await db.query(sql, args)).rows[0].data; }
+const directory = () => scalar('select public.grocery_list_directory() data');
+const create = title => scalar('select public.grocery_create_list($1) data', [title]);
+const invite = (list,email) => scalar('select public.grocery_create_invite($1,$2) data', [list,email]);
+const accept = code => scalar('select public.grocery_accept_invite($1) data', [code]);
+const snapFor = list => scalar('select public.grocery_snapshot_for($1) data', [list]);
+const writeFor = (list, kind, name, options = {}) => scalar('select public.grocery_apply_for($1,$2,$3,$4,$5,null,null,null,\'each\',$6,$7) data',
+  [list, options.id ?? randomUUID(), kind, name, options.generation ?? null, options.before ?? null, options.beforeGeneration ?? null]);
+const order = snapshot => [...snapshot.items].filter(row => row.active).sort((a,b) => b.rank-a.rank).map(i => i.name);
+const hook = (email,provider) => scalar('select public.supreme_before_user_created($1::jsonb) data', [{ user: { email, app_metadata: { provider } } }]);
+
+test('invite-only accounts and sharing are separate, email-bound and owner-controlled', async () => {
+  let shared, code, revokeCode;
+  await as(null, async () => {
+    await assert.rejects(directory, {code:'42501'});
+    await assert.rejects(() => create('Public'), {code:'42501'});
+    await assert.rejects(() => hook(emails.get(outsider), 'google'), {code:'42501'});
+  });
+  await as(outsider, async () => {
+    assert.deepEqual(await directory(), []);
+    await assert.rejects(() => create('Uninvited'), {code:'42501'});
+  });
+  await as(owner, async () => {
+    assert.equal((await directory())[0].role, 'owner');
+    shared = await create(' Shared shopping ');
+    const own = (await directory()).find(l => l.id === shared);
+    assert.deepEqual(own, {id:shared, name:'Shared shopping', legacy:false, role:'owner'});
+    code = await invite(shared,'  INVITEE@example.invalid ');
+    assert.equal(await invite(shared,emails.get(outsider)),code);
+    const unsigned = await invite(shared,emails.get(unconfirmed));
+    await assert.rejects(() => db.query('select * from supreme_private.list_invites'), {code:'42501'});
+    revokeCode = await invite(shared, 'revoked@example.invalid');
+    assert.equal(await scalar('select public.grocery_revoke_invite($1,$2) data',[shared,revokeCode]),true);
+    await writeFor(shared,'add','Apples');
+    assert.equal((await snapshot()).id,listId);
+    assert.notEqual(unsigned, code);
+  });
+  await db.exec('set role supabase_auth_admin');
+  try {
+    assert.deepEqual(await hook(emails.get(outsider),'google'), {});
+    assert.equal((await hook(emails.get(outsider),'email')).error.http_code,403);
+    assert.equal((await hook('stranger@example.invalid','google')).error.http_code,403);
+    assert.equal((await hook('revoked@example.invalid','google')).error.http_code,403);
+  } finally { await db.exec('reset role'); }
+  await as(otherMember, async () => {
+    await assert.rejects(() => accept(code), {code:'42501'});
+    await assert.rejects(() => invite(shared,emails.get(otherMember)), {code:'42501'});
+    assert.equal(await snapFor(shared),null);
+    await assert.rejects(() => writeFor(shared,'add','No access'),{code:'42501'});
+    assert.deepEqual((await db.query('select id from public.grocery_lists where id=$1',[shared])).rows,[]);
+  });
+  const pending = await scalar('select code data from supreme_private.list_invites where email=$1',[emails.get(unconfirmed)]);
+  await as(unconfirmed, async () => { await assert.rejects(() => accept(pending), {code:'42501'}); });
+  let separate;
+  await as(outsider, async () => {
+    await assert.rejects(() => accept(revokeCode),{code:'42501'});
+    assert.equal(await accept(code),shared);
+    assert.equal(await accept(code),shared);
+    assert.equal((await directory())[0].role,'editor');
+    assert.equal((await snapFor(shared)).items[0].name,'Apples');
+    await assert.rejects(() => invite(shared,'fourth@example.invalid'),{code:'42501'});
+    separate = await create('Separate list');
+    await writeFor(separate,'add','Private tomatoes');
+    assert.equal(await snapFor(listId),null);
+    assert.equal(await snapshot(),null);
+  });
+  await as(owner, async () => {
+    assert.equal(await snapFor(separate),null);
+    assert.ok(!(await directory()).some(l => l.id === separate));
+    await assert.rejects(() => writeFor(separate,'add','Not mine'), {code:'42501'});
+  });
+});
+
+test('manual order appends new items and is shared within one list, not across lists', async () => {
+  let isolated;
+  await as(owner, async () => {
+    isolated = await create('Aisles');
+    await writeFor(isolated,'add','Milk');
+    await writeFor(isolated,'add','Fruit');
+    const initial = (await writeFor(isolated,'add','Rice')).snapshot;
+    assert.deepEqual(order(initial),['Milk','Fruit','Rice']);
+    const milk = initial.items.find(i => i.name === 'Milk');
+    const rice = initial.items.find(i => i.name === 'Rice');
+    const opts = {id:randomUUID(),generation:rice.generation,before:'Milk',beforeGeneration:milk.generation};
+    const moved = await writeFor(isolated,'move','Rice',opts);
+    assert.deepEqual(order(moved.snapshot),['Rice','Milk','Fruit']);
+    assert.deepEqual(await writeFor(isolated,'move','Rice',opts),moved);
+    assert.equal((await writeFor(isolated,'move','Fruit',{generation:randomUUID()})).applied,false);
+  });
+  const share = await as(owner, () => invite(isolated,emails.get(otherMember)));
+  await as(otherMember, async () => {
+    assert.equal(await accept(share),isolated);
+    const view = await snapFor(isolated);
+    assert.deepEqual(order(view),['Rice','Milk','Fruit']);
+    const rice = view.items.find(i=>i.name === 'Rice');
+    await writeFor(isolated,'buy','Rice',{generation:rice.generation});
+    const rest = await snapFor(isolated);
+    assert.deepEqual(order(rest),['Milk','Fruit']);
+    const milk = rest.items.find(i=>i.name === 'Milk');
+    assert.equal((await writeFor(isolated,'move','Milk',{generation:milk.generation,before:'Rice',beforeGeneration:rice.generation})).applied,false);
+  });
+  await as(owner, async () => {
+    const view = await snapFor(isolated);
+    assert.deepEqual(order(view),['Milk','Fruit']);
+    assert.ok(view.items.find(i=>i.name==='Rice')?.lastBought);
+    assert.ok(!(await snapshot()).items.some(i=>i.name==='Rice'));
+  });
 });

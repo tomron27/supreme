@@ -8,17 +8,18 @@ export type SyncStatus = 'loading' | 'synced' | 'syncing' | 'offline' | 'error' 
 export type Notice = 'conflict' | 'rejected';
 type Queued = { seq: number; operation: Operation };
 const empty = { active: [], history: [] };
-const namespace = (userId: string) => `supreme:shared:v1:${userId}:`;
+const namespace = (userId: string) => `supreme:shared:v2:${userId}:`;
+const legacyNamespace = (userId: string) => `supreme:shared:v1:${userId}:`;
 const rawRead = <T>(key: string) => JSON.parse(localStorage.getItem(key) ?? 'null') as T | null;
 function keys(prefix: string) {
   return Object.keys(localStorage).filter(key => key.startsWith(prefix));
 }
 export function clearCloudCache(userId: string) {
-  for (const key of keys(namespace(userId))) localStorage.removeItem(key);
+  for (const key of [...keys(namespace(userId)), ...keys(legacyNamespace(userId))]) localStorage.removeItem(key);
 }
 
-function createStore(userId: string) {
-  const prefix = namespace(userId);
+function createStore(userId: string, listId: string, legacy: boolean) {
+  const prefix = `${namespace(userId)}${listId}:`;
   const cacheKey = `${prefix}snapshot`;
   const queuePrefix = `${prefix}op:`;
   const opKey = (id: string) => `${queuePrefix}${id}`;
@@ -40,7 +41,7 @@ function createStore(userId: string) {
   const listeners = new Set<() => void>();
   function readDisk() {
     const saved = rawRead<Snapshot>(cacheKey);
-    if (saved && (!base || (saved.id === base.id && saved.revision > base.revision))) base = saved;
+    if (saved?.id === listId && (!base || saved.revision > base.revision)) base = saved;
     const merged = new Map(volatile);
     for (const key of keys(queuePrefix)) {
       const entry = rawRead<Queued>(key);
@@ -56,6 +57,23 @@ function createStore(userId: string) {
   function refreshDisk() {
     try { readDisk(); } catch { storageFailed(); }
   }
+  if (legacy) {
+    try {
+      const previous = legacyNamespace(userId);
+      const old = rawRead<Snapshot>(`${previous}snapshot`);
+      // The directory identifies the original list; never import a different list's data.
+      if (old?.id === listId) {
+        const newer = rawRead<Snapshot>(cacheKey);
+        if (!newer || newer.revision < old.revision) localStorage.setItem(cacheKey, JSON.stringify(old));
+        for (const key of keys(`${previous}op:`)) {
+          const op = rawRead<Queued>(key);
+          if (op && !localStorage.getItem(opKey(op.operation.id))) localStorage.setItem(opKey(op.operation.id), JSON.stringify(op));
+          localStorage.removeItem(key);
+        }
+        localStorage.removeItem(`${previous}snapshot`);
+      }
+    } catch { storageFailed(); }
+  }
   refreshDisk();
   function derive() {
     projected = base ? queue.reduce((list, entry) => project(list, entry.operation), base) : null;
@@ -67,7 +85,8 @@ function createStore(userId: string) {
     listeners.forEach(listener => listener());
   }
   function accept(snapshot: Snapshot) {
-    if (!base || snapshot.id !== base.id || snapshot.revision >= base.revision) base = snapshot;
+    if (snapshot.id !== listId) throw new Error('List response did not match the requested list');
+    if (!base || snapshot.revision >= base.revision) base = snapshot;
     try {
       const saved = rawRead<Snapshot>(cacheKey);
       if (saved && saved.id === base.id && saved.revision > base.revision) base = saved;
@@ -106,7 +125,7 @@ function createStore(userId: string) {
         const meta = { operationId: entry.operation.id, action: entry.operation.kind, queueSize: queue.length };
         diag('list.write', { ...meta, outcome: 'started', attempt: failures + 1 });
         try {
-          const result = await applyCloud(entry.operation);
+          const result = await applyCloud(listId, entry.operation);
           if (stopped) return;
           accept(result.snapshot);
           diag('list.write', { ...meta, outcome: result.applied ? 'applied' : 'noop', revision: result.snapshot.revision });
@@ -123,7 +142,7 @@ function createStore(userId: string) {
         refreshDisk();
         publish();
       }
-      const snapshot = await readCloud();
+      const snapshot = await readCloud(listId);
       if (stopped) return;
       if (!snapshot) { deny(); return; }
       accept(snapshot);
@@ -190,8 +209,8 @@ function createStore(userId: string) {
     },
     start() {
       stopped = false;
-      const channel = client!.channel('grocery-list-revisions')
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'grocery_lists' }, (payload) => {
+      const channel = client!.channel(`grocery-list-revisions:${listId}`)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'grocery_lists', filter: `id=eq.${listId}` }, (payload) => {
           diag('sync.realtime', { outcome: 'ok', revision: typeof payload.new.revision === 'number' ? payload.new.revision : undefined });
           void sync();
         })
@@ -220,8 +239,8 @@ function createStore(userId: string) {
   };
 }
 
-export function useCloudList(userId: string) {
-  const [store] = useState(() => createStore(userId));
+export function useCloudList(userId: string, listId: string, legacy: boolean) {
+  const [store] = useState(() => createStore(userId, listId, legacy));
   useEffect(() => store.start(), [store]);
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return { ...view, dispatch: store.dispatch, dismissNotice: store.dismissNotice };

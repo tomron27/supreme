@@ -1,80 +1,39 @@
-# Supreme staging
+# Supreme staging runbook
 
-Staging is a separate HTTPS URL. Do not point any existing installation or shared URL at it. The staging database starts empty. The standalone/demo and the existing hosted list are separate: their browser data and purchase history are not copied. Migration requires a separate export/import decision and a chosen source device.
+Deploy to a separate staging project. Do not repoint, import, or replace any existing shared grocery File. A fresh project starts with one empty list; an upgrade keeps its original list and history.
 
-## Deploy (owner-only initially)
+## 1. Database and first owner
 
-1. Under the owner's account, create a **Supabase Free** project dedicated to staging. Apply all numbered SQL files under `supabase/migrations/`, in filename order, once each through the owner dashboard SQL Editor (or with the linked Supabase migration CLI). The migration creates the one list and publishes its revision table. Do not apply it to an unrelated Supabase database.
-2. In Authentication, keep the Email provider enabled. Keep the default **Magic link or OTP** template as a one-time email link. Supabase Free requires custom SMTP to edit that template. Disable public user signups. In the dashboard's Authentication Users screen, create a **confirmed** user for the owner's exact approved email; do not create a housemate or send an invitation for the staging test. If the dashboard requires an initial password, use a new strong random credential, not a shared or reused password. The app sends a one-time email link; it must be opened in the same browser and on the same device that requested it.
-3. As the database owner, resolve the Auth user ID from the approved email. Confirm it returns exactly one user, and add only that Auth user to the singleton list. This is app membership, not Supabase organization membership:
-
-   ```sql
-   select id, email, email_confirmed_at from auth.users
-     where lower(email) = lower('<approved-owner-email>');
-   select id, revision from public.grocery_lists;
-
-   insert into public.grocery_members (list_id, user_id)
-     values ('<list-uuid>', '<confirmed-auth-user-uuid>') on conflict do nothing;
-   ```
-
-4. In the owner's personal Vercel Hobby account, import the GitHub repository and limit the Vercel GitHub installation to **Supreme only**. Root directory is the repo root, Node.js 22.x. `vercel.json` selects Vite, `npm ci`, `npm run build:staging`, and `dist-staging`. Set `VITE_SUPABASE_URL` (project API URL) and `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_...`) for this staging deployment only. These browser values are baked into the build, so re-deploy after changing them. The Content Security Policy in `vercel.json` permits API and Realtime connections to the exact Supabase project host. If you change projects, update both the HTTPS and WSS entries to the new public API host. Never use a `service_role` credential, `sb_secret_` key, database password, or SMTP/OAuth secret as Vercel frontend variables. Staging refuses to build without the browser-safe configuration.
-5. Set the staging HTTPS URL as the Supabase Site URL. Allow the exact staging origin with its root path as an Auth redirect. The app uses browser PKCE to exchange the callback locally. Verify that the Vercel URL serves the app, and if Testing/Preview deployment protection is on, choose an accessibility setup consistent with the owner-only test. The app enforces Supabase membership independently of whether the app shell is reachable.
-6. Smoke-test: owner requests a separate sign-in link in each browser, then signs in on Android and desktop, adds one harmless test item, sees it on the second device without a refresh, edits its quantity and note, buys it with no banner, restores it, then removes it. Check a signed-out browser cannot see the list; also verify a real nonmember can see neither grocery contents nor Realtime revision data. Retest offline on a physical Android: open online first, wait for app install/cache, go offline, edit, reload, and reconnect. Sign out on the test device when finished. Report actual URL and results separately; a successful build is not a live smoke test.
-
-## Behavior and privacy
-
-- Supreme's GitHub source is public, and the staging sign-in page is reachable without signing in. Grocery data stays behind sign-in and membership checks. Never put real user data, secrets, diagnostic exports, or private links in source, commits, public issues, or pull requests. GitHub secret scanning and push protection help catch supported credential formats, but review every change before pushing.
-- Hebrew (right to left) is the default. The header switches the interface to English (left to right), including on the sign-in screen. Language is a browser preference and is not synced. Item names and notes keep the text people entered.
-- One household, one list. Only Auth user IDs in `grocery_members` can access its snapshot, mutations, or Realtime revision. Externally visible clients use the publishable key and their own session. Item/history and receipts are not directly exposed. RLS and membership checks enforce server authorization, not the UI.
-- Add/save/remove/check actions apply immediately on the originating device. Failed network writes are queued by operation ID in device storage. Postgres applies edits atomically; replaying the same action never records a second purchase. Realtime is a version signal, not a copy of grocery data. Clients also reconcile after reconnect, on app visibility and periodically while visible.
-- Names are trimmed and NFC-normalized; the database prevents duplicate canonical names. A single Hebrew word that matches after removing common endings, or is one letter off on a longer word, prompts for confirmation instead of silently merging; multiword variants are left alone. The latest quantity, note and unit (units by default, or kg with up to 3 decimals) are stored separately from past purchases. We keep the newest 20 purchases per name. An edit or check targeting an older active incarnation cannot overwrite or buy a restored instance. Edits within the same instance take effect in server acceptance order; quantity and note save together.
-- A short tap on a history row restores it, except for the pencil, which edits. Long-press opens the editor on either list. Rename preserves history. Ordinary removal keeps past purchases; confirmed deletion clears the record and past purchases. History rows are already off the active list.
-- After first sign-in and list load, the device keeps a local copy to work offline. It is tied to that account/browser, not intended as a backup; a shared browser profile or someone who can inspect its site data can read local copies. Sign-out removes the copy on this device; if operations are queued, sync before signing out. Revoking membership blocks future cloud access, but cannot remotely erase state already downloaded to an offline device.
-- Free Supabase projects can pause after a week of inactivity. If paused, use the owner dashboard to restore availability rather than upgrading or deliberately generating traffic. Confirm actual plan and terms at setup.
-
-## Diagnostics
-
-- On the staging app, open **Diagnostics** and choose **Download log** to download the recent diagnostics as JSON. It keeps up to 160 events from the last 24 hours on this browser; it can use a temporary in-memory buffer when storage is unavailable. Exporting does not send the file to anyone. **Clear from device** clears that browser's copy, not existing server records. This works from the sign-in screen too, so a sign-in failure can still be reported.
-- A signed-in list member's app sends bounded batches to `public.supreme_record_diagnostics` after successful sync. This records allowlisted app, sign-in, list action, snapshot, offline queue, storage, Realtime and retry events. The server records each new grocery operation's final committed `applied` or `noop` outcome in the same transaction as its receipt. Match the `operationId` in the export with `operation_id` in Postgres. No email, item name, quantity, note, URL, token, request body, or raw error text is written to the app diagnostics. Build hashes, random IDs, bounded counters, timestamps, and allowlisted error classes are retained. Failed sign-ins that never establish an authorized session and events not yet synced stay local.
-- In **Supabase → SQL Editor**, the project admin can read the private durable table. It isn't directly readable by app clients, including signed-in members. It keeps at most 4,000 live rows across client and DB events. Each subsequent write also removes records older than 14 days; an idle project can retain old rows until the next write or an admin runs `select supreme_private.prune_diagnostics();`.
+- Use an owner-managed Supabase project. Back up the current database and apply the numbered files in `supabase/migrations/` once, in order. The multi-list migration will stop if the original list already has more than one member; agree on its owner and plan the migration before retrying. Do not assume which member should own it.
+- Keep public signup and anonymous sign-in off at this point. Keep the Email provider on, email confirmation on, and manual identity linking off. The default email link is a fallback for existing accounts, not a way to register. Keep the owner on a verified email address.
+- On a **fresh install**, create and confirm the initial owner's Auth user from the dashboard. Find its actual ID under Authentication > Users and the original list ID in SQL Editor. Then insert the owner membership. On an **upgrade** with a single existing member, the migration assigns them ownership; do not create a new owner account.
 
   ```sql
-  select received_at, client_at, source, event_kind, outcome, action_kind, error_code,
-         operation_id, queue_size, revision, attempt, app_build
-  from supreme_private.diagnostic_events
-  order by seq desc limit 100;
+  select id from public.grocery_lists where is_legacy;
+  insert into public.grocery_members (list_id, user_id, role)
+    values ('<original-list-id>', '<confirmed-owner-auth-user-id>', 'owner');
   ```
 
-- For provider-side delivery, use **Supabase → Logs / Logs Explorer** and filter Auth for mail/login, PostgREST and Postgres for database request failures, and Realtime for connection/service failures. Provider logs can include service metadata, so don't copy them into a public bug report. Supabase Free currently lists one day of API/Database log retention. See [Supabase Logs](https://supabase.com/docs/guides/platform/logs) and [pricing](https://supabase.com/pricing).
-- In **Vercel → Deployments**, open the matching build and inspect **Build Logs**. Check its Git commit, outcome, Node version and build command. **Vercel → Logs** shows retained Vercel runtime requests/errors, currently one hour on Hobby; this is a static frontend, so app actions go to Supabase, not a Vercel function. Provider-native Vercel logs and Supabase logs aren't copied to the application diagnostics table. See [Vercel runtime logs](https://vercel.com/docs/logs/runtime) and [Vercel build logs](https://vercel.com/docs/deployments/logs).
-- Hobby limits automatic private-repo deploys to the connected owner's GitHub author. Use an owner-authored GitHub commit or an authenticated owner-managed CLI deployment; do not impersonate an author or grant the GitHub app access to other repos. See [Vercel private-repo commit restrictions](https://vercel.com/docs/deployments/troubleshoot-project-collaboration).
+## 2. Google sign-in, without open signup
 
-## Household entry: decide before enabling
+1. In an owner-managed [Google Cloud project](https://console.cloud.google.com/), open Google Auth Platform. Set the app name and support/developer contacts in Branding. Choose **External** in Audience and leave it in Testing initially. Use only `openid`, `userinfo.email`, and `userinfo.profile` in Data Access. Do not request Gmail, Drive, or other scopes. Google's basic identity-scope exception can allow OAuth for non-test users; **the Supabase signup hook is the gate**, not the Google test-user list.
+2. In Clients, create a **Web application** client. Set the exact HTTPS app origin (without the path) as the JavaScript origin. Add the callback URL displayed under Supabase Authentication > Sign In / Providers > Google (normally `https://<project-ref>.supabase.co/auth/v1/callback`) as the exact authorized redirect URI. Paste the Client ID and secret directly into the Google provider in Supabase. Leave missing/unverified email and skip-nonce options off. Never put the secret in Vercel, a frontend variable, Git, a message, or a diagnostic export.
+3. In Supabase Authentication > URL Configuration, use the exact app root URL as Site URL and add that exact URL to Redirect URLs. Do not add wildcards. The web app uses PKCE and keeps the invitation in this browser during the redirect.
+4. **Before enabling new Google accounts**, go to Supabase Authentication > Hooks. Enable **Before User Created** with **Postgres** and function `public.supreme_before_user_created`. Confirm that the function allows only the Google provider for an email with a pending invitation, and denies all other new accounts. No direct list membership comes from OAuth; the invited person must use the matching invitation link with the same confirmed email.
+5. Only once the hook, redirect, and provider have been verified in staging, enable Google and then turn on Auth's **Allow new users to sign up** setting so the hook can admit invited Google users. Keep anonymous sign-in off. The toggle alone would open registration without the hook. Test one invited and one uninvited Google account before broadening access; if an uninvited account is created, turn off new signups immediately and diagnose the hook before retrying. Keep email as an existing-account fallback; do not add people to the Supabase organization to get around email rate limits.
 
-The default Supabase email sender can deliver only to project-team addresses and has a two-per-hour limit. Do not add a housemate as a Supabase team member to get around this. For two existing Gmail accounts, **prefer Google sign-in with just `openid`, `email`, `profile`**. Set up an owner-managed Google Cloud OAuth client and the Supabase provider; register the exact callback and the app redirect; add the browser PKCE callback. Use an email allowlist on user creation plus the existing UUID membership check on grocery data. Google documents a testing-mode exception to the seven-day expiry for sign-in limited to basic identity scopes. Smoke-test the installed Android PWA to ensure it returns to the right browser/device context. This is not implemented or enabled in owner-only email-link staging.
+Sources: [Google OAuth with Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google?platform=web), [Google Audience](https://support.google.com/cloud/answer/15549945?hl=en), [Supabase signup hook](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook).
 
-If email OTP is preferred, enable a custom SMTP sender in Supabase. Resend has a Free plan for this volume, but multi-recipient sending needs a verified domain the owner controls and DNS setup, not just a Gmail registration. This is an extra account and mail-delivery dependency; don't buy a domain or share SMTP access without the owner's separate decision.
+## 3. Build, release, and check
 
-Sources:
-- https://supabase.com/docs/guides/auth/auth-email-passwordless
-- https://supabase.com/docs/guides/auth/auth-smtp
-- https://supabase.com/docs/guides/auth/social-login/auth-google
-- https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook
-- https://support.google.com/cloud/answer/15549945
-- https://resend.com/pricing
-- https://resend.com/docs/dashboard/domains/introduction
-- https://supabase.com/pricing
-- https://vercel.com/docs/frameworks/frontend/vite
+- In the owner's Vercel project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_...`). The only browser-visible credentials should be the publishable key and each signed-in user's own session. Add `VITE_SUPREME_GOOGLE_AUTH=enabled` once the Google provider is ready. If changing Supabase projects, replace both the HTTPS and WSS project origins in the CSP in `vercel.json`.
+- Use Node.js 22.x on Vercel. Its project config runs `npm ci`, then `npm run build:staging`, and serves `dist-staging`. Deploy from the reviewed Git commit or via CLI with a one-project token. Limit the Vercel GitHub installation to Supreme. If the repository becomes private, Hobby Git deploys may require the linked owner's Git author; use approved CLI access rather than impersonating an author.
+- Test on two browsers with distinct authorized users. Create two lists, invite to one, confirm the other remains hidden, then move an item on Android and confirm the new order reaches the other browser without a refresh. Open the wrong-account link and confirm no access. Check the original list, offline reorder and reconnect, and both languages. The owner's first sign-in may use email; the default sender can be rate-limited. The app does not send list invitations. Owners copy the seven-day link to the intended recipient themselves.
 
-## Local validation
+## Privacy and troubleshooting
 
-```sh
-npm ci
-npx playwright install chromium
-npm run test:db
-npm test
-```
+The repo and staging sign-in page can be public; shopping lists, history, memberships, and invitations are controlled server-side. Copy invitation links only to the intended recipient. The link alone is insufficient: access also requires a matching confirmed email and explicit acceptance. Cancelling a pending invitation does not remove a member who already accepted it.
 
-`npm test` builds the local demo and staging with a fake Supabase URL. Browser tests intercept HTTP and WebSockets and never use a real project. `npm run test:db` runs the actual SQL against PGlite (Postgres) with local stand-ins for Supabase's roles, `auth.uid()`, and the Realtime publication. It verifies authorization, mutation outcomes, receipts, and history; it does not emulate Supabase's Realtime delivery, email delivery, or deploy settings.
+A signed-in browser keeps local list copies for offline use. Use your own browser profile. Sign out after queued changes sync to clear it. Removing access on the server cannot remotely erase a copy previously saved on a disconnected device.
 
-To connect a private local staging build to a real project, copy `.env.example` to `.env.staging.local`, supply the two browser variables, run `npm run build:staging`, then `npm run preview -- --outDir dist-staging`. Never commit a `.env.*` file. Normal `npm run build` and `npm run demo:html` still generate the offline demo, even if staging env values exist.
+The app's Diagnostics panel exports a local JSON file without item names, notes, emails, URLs, or tokens. The private `supreme_private.diagnostic_events` table retains up to 4,000 rows and prunes rows older than 14 days on a later write. Match local `operationId` with `operation_id` for a commit outcome. For login or delivery failures, check the Supabase Auth logs; for builds, use Vercel Deployment logs. Keep exports, real data, screenshots of private lists, and account details out of public issues and pull requests.

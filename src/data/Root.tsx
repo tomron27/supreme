@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
 import { TopBar } from '../TopBar';
@@ -6,7 +6,9 @@ import { LocaleProvider, useLocale } from '../i18n/locale';
 import { clearCloudCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
-import { client, cloudMode, finishEmailLink } from './supabase';
+import { client, cloudMode, finishEmailLink, googleEnabled } from './supabase';
+import { captureInvitation, clearListDirectory, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import type { ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
 
@@ -33,17 +35,28 @@ function Diagnostics() {
 function Gate({ title, children }: { title: string; children?: ReactNode }) {
   const { messages: t } = useLocale();
   return <main className="shell">
-    <TopBar device={t.shared}/>
+    <TopBar/>
     <section className="signin" aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
   </main>;
 }
 
-function Login({ linkFailed }: { linkFailed: boolean }) {
+function Login({ linkFailed, invitation }: { linkFailed: boolean; invitation: string | null }) {
   const { messages: t } = useLocale();
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(linkFailed ? 'invalidLink' : null);
   const [sent, setSent] = useState(false);
+  const [googleFailure, setGoogleFailure] = useState(false);
+
+  async function loginWithGoogle() {
+    if (busy) return;
+    setBusy(true); setGoogleFailure(false);
+    try {
+      const redirectTo = new URL('./', window.location.href).toString();
+      const { error } = await client!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
+      if (error) throw error;
+    } catch { setBusy(false); setGoogleFailure(true); }
+  }
 
   async function sendLink(event: FormEvent) {
     event.preventDefault();
@@ -65,6 +78,12 @@ function Login({ linkFailed }: { linkFailed: boolean }) {
   }
 
   return <Gate title={t.signInTitle}>
+    {invitation && <p className="invite-note">{t.inviteSignIn}</p>}
+    {googleEnabled && <div className="google-login">
+      <button type="button" className="primary" disabled={busy} onClick={() => void loginWithGoogle()}>{t.continueGoogle}</button>
+      <p>{t.emailAlternative}</p>
+    </div>}
+    {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
     {!sent ? <>
       <p>{t.signInHint}</p>
       <form onSubmit={sendLink}>
@@ -89,10 +108,17 @@ function offlineOwner() {
   try { return localStorage.getItem(offlineOwnerKey); } catch { return null; }
 }
 
-function SharedList({ userId }: { userId: string }) {
+async function signOutDevice(userId: string) {
+  const { error } = await client!.auth.signOut({ scope: 'local' });
+  if (error && (await client!.auth.getSession()).data.session) throw error;
+  clearCloudCache(userId);
+  clearListDirectory(userId);
+}
+
+function SharedList({ userId, current, controls }: { userId: string; current: ListSummary; controls: (blocked: boolean) => ReactNode }) {
   const { messages: t } = useLocale();
-  const labels = { loading: t.connecting, synced: t.shared, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
-  const data = useCloudList(userId);
+  const labels = { loading: t.connecting, synced: t.shoppingList, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
+  const data = useCloudList(userId, current.id, current.legacy);
   const [exitError, setExitError] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const canSignOut = !data.pending && !signingOut;
@@ -102,16 +128,13 @@ function SharedList({ userId }: { userId: string }) {
     setSigningOut(true);
     try {
       diag('auth.signout', { outcome: 'started' });
-      const { error } = await client!.auth.signOut({ scope: 'local' });
       // The SDK removes the local session before trying server revocation.
-      if (error && (await client!.auth.getSession()).data.session) throw error;
-      clearCloudCache(userId);
+      await signOutDevice(userId);
       diag('auth.signout', { outcome: 'ok' });
     } catch (error) { diag('auth.signout', { outcome: 'failed', errorCode: diagnosticCode(error) }); setExitError(true); }
     finally { setSigningOut(false); }
   }
   const account = <footer className="account">
-    {data.ready && <span>{t.shared}</span>}
     <button type="button" className="quiet" disabled={!canSignOut} onClick={signOut}>{t.signOut}</button>
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
     {exitError && <span role="alert">{t.signOutFailed}</span>}
@@ -120,10 +143,11 @@ function SharedList({ userId }: { userId: string }) {
     <p role="status">{data.status === 'denied' ? t.notAuthorized :
       data.status === 'offline' ? t.firstSignInOffline :
       data.status === 'error' ? t.loadFailed : t.loadingList}</p>
+    {controls(Boolean(data.pending))}
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} device={labels[data.status]} account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} title={current.legacy ? undefined : current.name} controls={controls(Boolean(data.pending))} shared account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -133,6 +157,80 @@ function SharedList({ userId }: { userId: string }) {
   </div> : undefined}/>;
 }
 
+function Workspace({ userId, invitation, clearInvitation }: { userId: string; invitation: string | null; clearInvitation: () => void }) {
+  const { messages: t } = useLocale();
+  const [lists, setLists] = useState<ListSummary[] | null>(() => navigator.onLine ? null : readRememberedLists(userId));
+  const [selected, setSelected] = useState(() => readSelectedList(userId));
+  const [directoryFailed, setDirectoryFailed] = useState(false);
+  const [leaveError, setLeaveError] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [inviteError, setInviteError] = useState<'rejected' | 'offline' | 'network' | null>(null);
+  const blocked = useRef(false);
+  const request = useRef(0);
+  const current = lists?.find(list => list.id === selected) ?? lists?.[0];
+
+  async function refresh() {
+    if (!navigator.onLine) { setLists(previous => previous ?? readRememberedLists(userId)); return; }
+    const version = ++request.current;
+    try {
+      const directory = await listDirectory();
+      if (request.current !== version) return;
+      setLists(directory); rememberLists(userId, directory); setDirectoryFailed(false);
+      if (directory.length === 0) clearCloudCache(userId);
+    } catch { if (request.current === version) setDirectoryFailed(true); }
+  }
+  useEffect(() => {
+    void refresh();
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    window.addEventListener('online', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(onVisible, 60000);
+    return () => { request.current++; clearInterval(timer); window.removeEventListener('online', onVisible); document.removeEventListener('visibilitychange', onVisible); };
+  }, [userId]);
+  function select(id: string) {
+    if (blocked.current) return;
+    setSelected(id); rememberSelectedList(userId, id);
+  }
+  async function accept() {
+    if (!invitation || joining || blocked.current) return;
+    setInviteError(null);
+    if (!navigator.onLine) { setInviteError('offline'); return; }
+    setJoining(true);
+    try {
+      const id = await joinList(invitation);
+      // Do not discard an edit made in the current list while acceptance was in flight.
+      select(id);
+      clearInvitation();
+      await refresh();
+    } catch (error) {
+      setInviteError((error as { code?: string } | null)?.code === '42501' ? 'rejected' : 'network');
+    } finally { setJoining(false); }
+  }
+  const pendingInvite = (locked: boolean) => invitation && <aside className="invite-card" aria-label={t.inviteTitle}>
+    <strong>{t.inviteTitle}</strong><p>{t.inviteSignIn}</p>
+    <div className="list-control-row">
+      <button type="button" className="primary" disabled={joining || locked} onClick={() => void accept()}>{t.inviteAccept}</button>
+      <button type="button" className="quiet" disabled={joining} onClick={() => { setInviteError(null); clearInvitation(); }}>{t.close}</button>
+    </div>
+    {inviteError && <p role="alert">{{ rejected: t.inviteRejected, offline: t.listsOffline, network: t.listsCannotUpdate }[inviteError]}</p>}
+  </aside>;
+  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} controls={isBlocked => {
+    blocked.current = isBlocked;
+    return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} blocked={isBlocked || joining} onSelect={select}
+      onCreate={(id, name) => {
+        request.current++;
+        const next = [...lists, { id, name, role: 'owner' as const, legacy: false }];
+        setLists(next); rememberLists(userId, next); select(id); void refresh();
+      }}/></>;
+  }}/>;
+  blocked.current = false;
+  const title = invitation ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? t.noAccess : t.connecting;
+  return <Gate title={title}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? t.notAuthorized : t.loadingList}</p>}
+    <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
+    {leaveError && <p role="alert">{t.signOutFailed}</p>}
+  </Gate>;
+}
+
 function CloudRoot() {
   const { messages: t } = useLocale();
   const initial = offlineOwner();
@@ -140,6 +238,13 @@ function CloudRoot() {
   const [ready, setReady] = useState(Boolean(initial));
   const [linkFailed, setLinkFailed] = useState(false);
   const [linkReady, setLinkReady] = useState(false);
+  const [invitation, setInvitation] = useState(captureInvitation);
+  function clearInvitation() { forgetInvitation(); setInvitation(null); }
+  useEffect(() => {
+    const onInvitation = () => setInvitation(captureInvitation());
+    window.addEventListener('hashchange', onInvitation);
+    return () => window.removeEventListener('hashchange', onInvitation);
+  }, []);
   useEffect(() => {
     let active = true;
     diag('app.start', { outcome: navigator.onLine ? 'online' : 'offline' });
@@ -170,7 +275,8 @@ function CloudRoot() {
     };
   }, []);
   if (!ready || !linkReady) return <Gate title={t.connecting}><p role="status">{t.wait}</p></Gate>;
-  return userId ? <SharedList key={userId} userId={userId}/> : <Login linkFailed={linkFailed}/>;
+  return userId ? <Workspace key={userId} userId={userId} invitation={invitation} clearInvitation={clearInvitation}/> :
+    <Login linkFailed={linkFailed} invitation={invitation}/>;
 }
 
 function AppMode() {

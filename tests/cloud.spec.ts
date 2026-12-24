@@ -17,6 +17,7 @@ const testPolicy = livePolicy.replace(/(https:\/\/|wss:\/\/)[\w.-]+\.supabase\.c
 const buyer = 'buyer@example.invalid';
 const partner = 'partner@example.invalid';
 const outsider = 'outsider@example.invalid';
+const relative = 'relative@example.invalid';
 const entry = (page: Page) => page.getByRole('combobox', { name: 'שם פריט' });
 const row = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true });
 const buy = (page: Page, item: string) => page.getByRole('button', { name: `סימון ${item} כנקנה`, exact: true });
@@ -29,16 +30,20 @@ async function edit(page: Page, name: string, quantity: string, note: string) {
 }
 
 function server() {
-  let snapshot: Snapshot = { id: 'list-id', revision: 0, items: [] };
+  const legacy = 'list-id';
+  const lists = new Map([[legacy, { name: 'Shopping list', legacy: true, owner: buyer, editors: new Set([partner]) }]]);
+  const snapshots = new Map<string, Snapshot>([[legacy, { id: legacy, revision: 0, items: [] }]]);
+  const invites = new Map<string, { list: string; email: string }>();
   const receipts = new Map<string, boolean>();
-  const sockets = new Map<WebSocketRoute, { topic: string; ref: string }>();
+  const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
   let verifyCount = 0;
   const signInRequests = new Set<string>();
   const attempts = new Map<string, number>();
-  const member = (id: string | undefined) => id === buyer || id === partner;
-  function emit() {
-    for (const [socket, { topic, ref }] of sockets) socket.send(JSON.stringify([ref, null, topic, 'postgres_changes', {
+  let googleAccount = relative;
+  const member = (list: string, id: string | undefined) => !!id && (lists.get(list)?.owner === id || lists.get(list)?.editors.has(id));
+  function emit(snapshot: Snapshot) {
+    for (const [socket, { topic, ref, list }] of sockets) if (list === snapshot.id) socket.send(JSON.stringify([ref, null, topic, 'postgres_changes', {
       ids: [123], data: { type: 'UPDATE', schema: 'public', table: 'grocery_lists', commit_timestamp: new Date().toISOString(),
         columns: [{ name: 'revision', type: 'int8' }], record: { revision: snapshot.revision } },
     }]));
@@ -63,6 +68,19 @@ function server() {
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
       const reply = (json: unknown, status = 200) => route.fulfill({ status, json, headers: cors });
       switch (routePath) {
+        case 'authorize': {
+          const url = new URL(req.url());
+          expect(url.searchParams.get('provider')).toBe('google');
+          expect(url.searchParams.get('code_challenge_method')).toBe('s256');
+          expect(url.searchParams.get('prompt')).toBe('select_account');
+          const returnTo = new URL(url.searchParams.get('redirect_to')!);
+          expect(returnTo.href).toBe(`${site}/`);
+          if ([...invites.values()].some(invite => invite.email === googleAccount)) {
+            signInRequests.add(googleAccount);
+            returnTo.searchParams.set('code', `test-${googleAccount}`);
+          } else returnTo.searchParams.set('error', 'access_denied');
+          return route.fulfill({ status: 302, headers: { location: returnTo.href } });
+        }
         case 'otp': {
           const body = req.postDataJSON();
           expect(body.create_user).toBe(false);
@@ -85,15 +103,48 @@ function server() {
         }
         case 'logout': return route.fulfill({ status: 204, headers: cors });
         case 'supreme_record_diagnostics': return reply(null);
-        case 'grocery_snapshot': return reply(member(user) ? snapshot : null);
-        case 'grocery_apply': {
-          if (!member(user)) return reply({ code: '42501', message: 'No membership' }, 403);
+        case 'grocery_list_directory': return reply([...lists.entries()].filter(([id]) => member(id, user))
+          .map(([id,l]) => ({ id, name: l.name, legacy: l.legacy, role: l.owner === user ? 'owner' : 'editor' })));
+        case 'grocery_create_list': {
+          if (!user || ![...lists.keys()].some(id => member(id,user))) return reply({ code: '42501' },403);
+          const id = crypto.randomUUID();
+          lists.set(id, { name: req.postDataJSON().p_name.trim(), legacy: false, owner: user, editors: new Set() });
+          snapshots.set(id, { id, revision: 0, items: [] });
+          return reply(id);
+        }
+        case 'grocery_create_invite': {
+          const { p_list, p_email } = req.postDataJSON();
+          if (lists.get(p_list)?.owner !== user) return reply({ code: '42501' },403);
+          const code = crypto.randomUUID();
+          invites.set(code,{ list: p_list, email: p_email.trim().toLowerCase() });
+          return reply(code);
+        }
+        case 'grocery_revoke_invite': {
+          const { p_list, p_code } = req.postDataJSON();
+          if (lists.get(p_list)?.owner !== user || invites.get(p_code)?.list !== p_list) return reply({ code: '42501' },403);
+          return reply(invites.delete(p_code));
+        }
+        case 'grocery_accept_invite': {
+          const invitation = invites.get(req.postDataJSON().p_code);
+          if (!invitation || !user || invitation.email !== user) return reply({ code:'42501' },403);
+          lists.get(invitation.list)!.editors.add(user);
+          return reply(invitation.list);
+        }
+        case 'grocery_snapshot_for': {
+          const list = req.postDataJSON().p_list;
+          return reply(member(list,user) ? snapshots.get(list) : null);
+        }
+        case 'grocery_apply_for': {
           const data = req.postDataJSON();
+          const list: string = data.p_list;
+          if (!member(list,user)) return reply({ code: '42501', message: 'No membership' }, 403);
+          let snapshot = snapshots.get(list)!;
           const op: Operation = {
             id: data.p_operation_id, kind: data.p_kind, name: data.p_name, generation: data.p_generation,
+            before: data.p_before, beforeGeneration: data.p_before_generation,
             ...(data.p_quantity !== null ? { details: { quantity: data.p_quantity, note: data.p_note, unit: data.p_unit }, newName: data.p_new_name ?? undefined } : {}),
           };
-          const key = `${user}:${op.id}`;
+          const key = `${list}:${user}:${op.id}`;
           attempts.set(key, 1 + (attempts.get(key) ?? 0));
           let applied = receipts.get(key);
           if (applied === undefined) {
@@ -101,7 +152,8 @@ function server() {
             applied = next !== snapshot;
             receipts.set(key, applied);
             snapshot = next;
-            if (applied) emit();
+            snapshots.set(list,next);
+            if (applied) emit(next);
           }
           if (loseResponse) { loseResponse = false; return route.abort('failed'); }
           return reply({ applied, snapshot });
@@ -116,7 +168,9 @@ function server() {
         if (event === 'phx_join') {
           const access = payload.access_token?.split('.')[1];
           const user = access ? JSON.parse(Buffer.from(access, 'base64url').toString()).sub : undefined;
-          if (member(user)) sockets.set(socket, { topic, ref });
+          const list = (topic as string).split(':').at(-1)!;
+          expect(payload.config.postgres_changes[0].filter).toBe(`id=eq.${list}`);
+          if (member(list,user)) sockets.set(socket, { topic, ref, list });
           socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {
             postgres_changes: payload.config.postgres_changes.map((filter: object) => ({ ...filter, id: 123 })),
           } }]));
@@ -127,7 +181,7 @@ function server() {
       });
     });
   }
-  return { connect, get snapshot() { return snapshot; }, get sockets() { return sockets.size; },
+  return { connect, get snapshot() { return snapshots.get(legacy)!; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
     breakNextResponse() { loseResponse = true; } };
 }
@@ -170,11 +224,14 @@ test('one-time email link gate, no shared data for nonmembers, sign-out hides an
   await expect(page.getByRole('heading', { name: 'רשימת הקניות' })).toBeVisible();
   await add(page, 'טחינה');
   await expect.poll(() => backend.snapshot.items.length).toBe(1);
+  await expect(page.getByText('רשימה משותפת', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.topbar .device')).toHaveCount(0);
   if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('shared-android.png') });
   await page.getByRole('button', { name: 'יציאה' }).click();
   await expect(page.getByRole('heading', { name: 'כניסה לרשימת הקניות' })).toBeVisible();
   const logo = page.locator('img.brand-icon');
   await expect.poll(() => logo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('.topbar .device')).toHaveCount(0);
   if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('login-android.png') });
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('supreme:')))).toEqual([]);
 });
@@ -215,7 +272,8 @@ test('offline outbox survives a reload, retries a lost acknowledgment and record
   await expect.poll(() => backend.snapshot.items.find(row => row.name === 'אורז')?.active).toBe(true);
   await expect(page.getByRole('button', { name: 'יציאה' })).toBeEnabled();
   await context.setOffline(true);
-  await expect(page.locator('.device')).toHaveText('ללא חיבור');
+  await expect(page.locator('.sync-message')).toBeVisible();
+  await expect(page.locator('.topbar .device')).toHaveCount(0);
   await edit(page, 'אורז', '3', 'בסמטי');
   await buy(page, 'אורז').click();
   await expect(page.getByRole('button', { name: 'החזרת אורז לרשימה' })).toBeVisible();
@@ -387,10 +445,116 @@ test('English covers sign-in, diagnostics, list status and sign-out without losi
   await expect(page.getByText(/Open it on the same device and in the same browser/)).toBeVisible();
   await page.goto(`${site}/?code=test-${buyer}`);
   await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
-  await expect(page.locator('.device')).toHaveText('Shared list');
+  await expect(page.locator('.topbar .device')).toHaveCount(0);
+  await expect(page.getByText('Shared list', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Your list is empty')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+test('owner creates and switches lists, shares with one verified Google account, and hides other lists', async ({ browser, context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  await expect(page.getByRole('heading', { name: 'רשימת הקניות', exact: true })).toBeVisible();
+  await add(page, 'Legacy carrots');
+  await expect.poll(() => backend.snapshot.items.some(item => item.name === 'Legacy carrots')).toBe(true);
+  await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
+  await page.getByLabel('שם הרשימה', { exact: true }).fill('Saturday Market');
+  await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).last().click();
+  await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
+  await expect(page.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
+  await add(page, 'Pears');
+  await expect(page.locator('[data-sort-item="Pears"]')).toBeVisible();
+  await page.getByRole('button', { name: 'שיתוף הרשימה', exact: true }).click();
+  if (isMobile) {
+    await page.setViewportSize({ width: 320, height: 790 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    const brand = (await page.locator('.brand').boundingBox())!;
+    const actions = (await page.locator('.topbar-actions').boundingBox())!;
+    expect(actions.x + actions.width).toBeLessThanOrEqual(brand.x);
+    await page.screenshot({ path: testInfo.outputPath('share-controls-android.png') });
+  }
+  await page.getByLabel('כתובת המייל של המוזמן', { exact: true }).fill(relative);
+  await page.getByRole('button', { name: 'יצירת קישור הזמנה' }).click();
+  const link = await page.getByLabel('קישור הזמנה', { exact: true }).inputValue();
+  expect(new URL(link).search).toBe('');
+  expect(new URL(link).hash).toMatch(/^#invite=[a-f0-9-]+$/);
+  expect(link).not.toContain(relative);
+  const unwanted = await browser.newContext();
+  const invited = await browser.newContext();
+  try {
+    await backend.connect(unwanted); await backend.connect(invited);
+    const wrong = await unwanted.newPage();
+    await login(wrong, outsider);
+    await wrong.goto(link);
+    await wrong.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
+    await expect(wrong.getByRole('alert')).toContainText('ההזמנה לא זמינה');
+    await expect(wrong.locator('[data-sort-item="Pears"]')).toHaveCount(0);
+    const friend = await invited.newPage();
+    await friend.goto(link);
+    await expect(friend.getByText('יש להיכנס עם כתובת המייל שאליה נשלחה ההזמנה.')).toBeVisible();
+    expect(new URL(friend.url()).hash).toBe('');
+    await friend.getByRole('button', { name: 'כניסה עם Google', exact: true }).click();
+    await friend.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
+    await expect(friend.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
+    await expect(friend.locator('[data-sort-item="Pears"]')).toBeVisible();
+    await expect(friend.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
+    await expect(friend.getByRole('button', { name: 'שיתוף הרשימה', exact: true })).toHaveCount(0);
+    await add(friend, 'Yogurt');
+    await expect(page.locator('[data-sort-item="Yogurt"]')).toBeVisible();
+    await page.getByRole('combobox', { name: 'רשימה נוכחית', exact: true }).selectOption({ label: 'רשימת הקניות' });
+    await expect(page.locator('[data-sort-item="Legacy carrots"]')).toBeVisible();
+    await expect(page.locator('[data-sort-item="Yogurt"]')).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'רשימה נוכחית', exact: true }).selectOption({ label: 'Saturday Market' });
+    await expect(page.locator('[data-sort-item="Yogurt"]')).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
+  } finally { await unwanted.close(); await invited.close(); }
+});
+
+test('touch drag or keyboard reorders the same list across browsers and persists', async ({ browser, context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  const second = await browser.newContext();
+  try {
+    await backend.connect(second);
+    const friend = await second.newPage();
+    await login(page, buyer);
+    await login(friend, partner);
+    for (const name of ['Apples','Bread','Cheese']) await add(page, name);
+    const active = (tab: Page) => tab.locator('[data-sort-item] .item-name');
+    await expect(active(friend)).toHaveText(['Apples','Bread','Cheese']);
+    const handle = page.getByRole('button', { name: 'הזזת Cheese', exact: true });
+    await handle.scrollIntoViewIfNeeded();
+    if (isMobile) {
+      const source = (await handle.boundingBox())!;
+      const anchor = (await page.locator('[data-sort-item="Apples"]').boundingBox())!;
+      const x = Math.round(source.x + source.width / 2), y = Math.round(source.y + source.height / 2);
+      const endY = Math.round(anchor.y + anchor.height / 4);
+      const session = await context.newCDPSession(page);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 7; i++) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: Math.round(y + (endY - y) * i / 7) }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
+    } else await handle.press('Home');
+    await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
+    await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
+    if (isMobile) await page.screenshot({ path: testInfo.outputPath('touch-order-android.png') });
+    await friend.reload();
+    await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'הזזת Bread', exact: true }).press('Home');
+    await expect(active(page)).toHaveText(['Bread','Cheese','Apples']);
+    await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
+    await context.setOffline(false);
+    await expect(active(friend)).toHaveText(['Bread','Cheese','Apples']);
+    await add(friend,'Dates');
+    await expect(active(page)).toHaveText(['Bread','Cheese','Apples','Dates']);
+    await page.getByRole('button', {name:'סימון Apples כנקנה',exact:true}).click();
+    await page.getByRole('button', {name:'סימון Cheese כנקנה',exact:true}).click();
+    await expect(page.locator('.history-list .reuse bdi')).toHaveText(['Cheese','Apples']);
+  } finally { await second.close(); }
 });

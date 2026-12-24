@@ -10,7 +10,7 @@ const limit = 160;
 const age = 24 * 60 * 60 * 1000;
 const exceptional = new Set(['42501','22023','22P02','22P05','over_email_send_rate_limit','over_request_rate_limit',
   'invalid_credentials','otp_expired','flow_state_not_found','bad_code_verifier','user_not_found','signup_disabled','TimeoutError','AbortError']);
-const actions = new Set(['add','restore','edit','edit_history','delete','delete_history','buy','remove','undo']);
+const actions = new Set(['add','restore','edit','edit_history','delete','delete_history','buy','remove','undo','move']);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const build = typeof __SUPREME_BUILD__ === 'string' ? __SUPREME_BUILD__ : 'local';
 let volatile: Entry[] = [];
