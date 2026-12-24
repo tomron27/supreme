@@ -14,7 +14,7 @@ export const en = {
   deleteListFailed: "Could not confirm the list was deleted. Check your connection or access and try again.",
   listDeleted: "List deleted.",
   emptyDirectoryTitle: "No shopping lists yet",
-  emptyDirectoryHint: "You can create a new private list.",
+  emptyDirectoryHint: "Your lists will appear here.",
   listPicker: "Your shopping lists",
   selectList: "Current list",
   createList: "New list",

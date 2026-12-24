@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
+import { Icon } from '../art';
 import { TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
 import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
@@ -44,11 +45,14 @@ function Greeting({ identity }: { identity?: Identity }) {
     identity?.email ? t.signedInEmail(<bdi dir="ltr">{identity.email}</bdi>) : t.signedIn}</p>;
 }
 
-function Gate({ title, children, login = false, greeting }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode }) {
+function Gate({ title, children, login = false, greeting, empty = false }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode; empty?: boolean }) {
   return <main className="shell">
     <TopBar staging/>
     {greeting}
-    <section className={login ? 'signin signin-login' : 'signin'} aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
+    <section className={login ? 'signin signin-login' : empty ? 'signin empty-directory' : 'signin'} aria-labelledby="signin-title">
+      {empty && <div className="empty-directory-icon"><Icon name="basket" size={29}/></div>}
+      <h1 id="signin-title">{title}</h1>{children}<Diagnostics/>
+    </section>
   </main>;
 }
 
@@ -286,6 +290,15 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       }}/>{deleted && <p role="status" className="list-control-note">{t.listDeleted}</p>}</>;
   }}/>;
   blocked.current = false;
+  if (!invitation && !directoryFailed && lists && canStart) return <Gate title={t.emptyDirectoryTitle} greeting={greeting} empty>
+    <p>{t.emptyDirectoryHint}</p>
+    <button type="button" className="primary empty-directory-create" onClick={() => setCreating(true)}><Icon name="plus" size={19}/>{t.createList}</button>
+    {deleted && <p className="empty-directory-status" role="status"><Icon name="check" size={17}/>{t.listDeleted}</p>}
+    <div className="empty-directory-account">
+      <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
+      {leaveError && <p role="alert">{t.signOutFailed}</p>}
+    </div>
+  </Gate>;
   const title = invitation ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
   return <Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
     {canStart && lists && <button type="button" className="primary" onClick={() => setCreating(true)}>{t.createList}</button>}

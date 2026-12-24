@@ -15,7 +15,7 @@ export const he: Messages = {
   deleteListFailed: "לא הצלחנו לוודא שהרשימה נמחקה. אפשר לבדוק את החיבור ולנסות שוב.",
   listDeleted: "הרשימה נמחקה.",
   emptyDirectoryTitle: "אין עדיין רשימות קניות",
-  emptyDirectoryHint: "אפשר ליצור רשימה פרטית חדשה.",
+  emptyDirectoryHint: "כאן יופיעו הרשימות שלך.",
   listPicker: "רשימות הקניות שלך",
   selectList: "רשימה נוכחית",
   createList: "רשימה חדשה",

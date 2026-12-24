@@ -669,17 +669,22 @@ test('only the owner can confirm list deletion, and members can create after the
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await dialog.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    await page.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-after-delete-android.png':'empty-after-delete-desktop.png')});
     expect(backend.deleteCalls).toBe(1);
     await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('supreme:shared:')))).toEqual([]);
     // Another device refreshes its own directory and can't access the deleted data.
     await peer.reload();
     await expect(peer.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    if(isMobile) await peer.setViewportSize({width:320,height:790});
+    await expect.poll(()=>peer.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+    await peer.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-android.png':'empty-desktop.png')});
     await expect(entry(peer)).toHaveCount(0);
     await peer.getByRole('button',{name:'רשימה חדשה'}).click();
     await peer.getByLabel('שם הרשימה',{exact:true}).fill('New private list');
     await peer.getByRole('button',{name:'יצירת רשימה'}).click();
     await expect(peer.getByRole('heading',{name:'New private list'})).toBeVisible();
     await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    await page.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-after-delete-android.png':'empty-after-delete-desktop.png')});
   } finally { await editor.close(); }
 });
 
