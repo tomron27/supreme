@@ -32,3 +32,7 @@ npm run test:db
 3. Deploy the linked project to Vercel. `vercel.json` runs `npm run build:staging` and serves `dist-staging`. Verify sign-in, invitation acceptance, list isolation, and two-device sync before inviting anyone.
 
 This repository is public. Never commit credentials, personal data, private links, or diagnostic exports.
+
+## Agent API
+
+See the [Supreme Agent API v1 guide](docs/agent-api.md) for creating a scoped credential, request examples, and response limits.

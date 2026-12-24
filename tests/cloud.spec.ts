@@ -37,6 +37,8 @@ function server() {
   let deleteCalls = 0;
   const invites = new Map<string, { list: string; email: string | null; direct?: boolean; mayOnboard?: boolean; accepted?: string; expiresAt?: string }>();
   const receipts = new Map<string, boolean>();
+  const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; expiresAt: string }>();
+  const mockToken = `sup_v1_${'e'.repeat(64)}`;
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
   let verifyCount = 0;
@@ -108,6 +110,19 @@ function server() {
         }
         case 'logout': return route.fulfill({ status: 204, headers: cors });
         case 'supreme_record_diagnostics': return reply(null);
+        case 'supreme_list_api_tokens': return reply([...apiTokens.values()].filter(t => t.owner === user).map(({ owner, ...token }) => token));
+        case 'supreme_create_api_token': {
+          const {p_list,p_label,p_write,p_share}=req.postDataJSON();
+          const list=lists.get(p_list);
+          if (!user || !member(p_list,user) || !list || (p_share && list.owner!==user)) return reply({code:'42501'},403);
+          const id=crypto.randomUUID(), expiresAt=new Date(Date.now()+30*86400*1000).toISOString();
+          apiTokens.set(id,{owner:user,id,listId:p_list,listName:list.name,label:p_label,canWrite:p_write,canShare:p_share,expiresAt});
+          return reply({id,token:mockToken,expiresAt});
+        }
+        case 'supreme_revoke_api_token': {
+          const {p_token_id}=req.postDataJSON();
+          return reply(apiTokens.get(p_token_id)?.owner===user && apiTokens.delete(p_token_id));
+        }
         case 'grocery_list_directory': return reply([...lists.entries()].filter(([id]) => member(id, user))
           .map(([id,l]) => ({ id, name: l.name, legacy: l.legacy, role: l.owner === user ? 'owner' : 'editor' })));
         case 'grocery_can_create_list': return reply(Boolean(user && (previousMembers.has(user) || [...lists.keys()].some(id => member(id,user)))));
@@ -677,6 +692,57 @@ test('owner creates and switches lists, shares with one verified Google account,
     await expect(copied).toHaveCount(0);
     await expect(share).toBeFocused();
   } finally { await unwanted.close(); await invited.close(); }
+});
+
+test('agent API settings scope a token, show it once and revoke without retaining it', async ({ browser, context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
+  await login(page,buyer);
+  await expect(entry(page)).toBeVisible();
+  await page.getByRole('button',{name:'רשימה חדשה',exact:true}).click();
+  await page.getByLabel('שם הרשימה',{exact:true}).fill('Agent test list');
+  await page.getByRole('button',{name:'יצירת רשימה',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Agent test list',exact:true})).toBeVisible();
+  const settings=page.locator('.api-settings');
+  await settings.locator('summary').click();
+  await expect(settings.getByRole('combobox')).toHaveValue(/^[0-9a-f-]+$/);
+  await settings.getByRole('combobox').selectOption({label:'רשימת הקניות'});
+  await settings.getByRole('combobox').selectOption({label:'Agent test list'});
+  await settings.getByLabel('שם הטוקן').fill('Kitchen helper');
+  await settings.getByRole('checkbox',{name:/הוספה/}).check();
+  await settings.getByRole('checkbox',{name:/הזמנה/}).check();
+  await settings.getByRole('button',{name:'יצירת טוקן'}).click();
+  const once=settings.locator('.api-secret input');
+  await expect(once).toHaveValue(/^sup_v1_[a-f0-9]{64}$/);
+  const expected=await once.inputValue();
+  await settings.getByRole('button',{name:'העתקת טוקן'}).click();
+  await expect(once).toHaveCount(0);
+  await expect(settings.getByRole('status')).toContainText('הטוקן הועתק');
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(expected);
+  expect(await page.evaluate(secret => JSON.stringify(localStorage).includes(secret)||JSON.stringify(sessionStorage).includes(secret),expected)).toBe(false);
+  await expect(settings.getByText('Kitchen helper',{exact:true})).toBeVisible();
+  if(isMobile){
+    await page.setViewportSize({width:320,height:790});
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await settings.screenshot({path:testInfo.outputPath('agent-settings-mobile.png')});
+  }
+  await page.reload();
+  await settings.locator('summary').click();
+  await expect(once).toHaveCount(0);
+  await settings.getByRole('button',{name:'ביטול טוקן Kitchen helper'}).click();
+  await expect(settings.getByRole('status')).toContainText('הטוקן בוטל');
+  await expect(settings.getByText('Kitchen helper',{exact:true})).toHaveCount(0);
+  const editor = await browser.newContext();
+  try {
+    await backend.connect(editor); const second=await editor.newPage();
+    await login(second,partner);
+    await second.getByRole('button',{name:'Switch to English'}).click();
+    await second.getByText('Agent API tokens',{exact:true}).click();
+    await expect(second.getByText('This token can read the selected list.')).toBeVisible();
+    await expect(second.getByRole('checkbox',{name:/Allow inviting/})).toHaveCount(0);
+    await expect(second.getByText('Kitchen helper',{exact:true})).toHaveCount(0);
+  } finally { await editor.close(); }
 });
 
 test('only the owner can confirm list deletion, and members can create after the last list goes', async ({ browser, context, page, isMobile }, testInfo) => {

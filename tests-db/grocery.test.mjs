@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
@@ -448,6 +448,53 @@ test('direct links are one use, expire, revoke, and never bypass onboarding or c
   await db.query('delete from auth.users where id=any($1::uuid[])',[fill]);
 });
 
+test('agent credential access is per-list, permission-checked, bounded and revocable', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224000600_scoped_api_credentials.sql', import.meta.url), 'utf8'));
+  let own, other, edit, read, share;
+  const mint=(list,label,write,share)=>scalar('select public.supreme_create_api_token($1,$2,$3,$4) data',[list,label,write,share]);
+  const revoke=id=>scalar('select public.supreme_revoke_api_token($1) data',[id]);
+  const tokens=()=>scalar('select public.supreme_list_api_tokens() data');
+  const request=(token,action,list=null,options={})=>scalar('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) data',[
+    createHash('sha256').update(token).digest(),action,list,options.operation??null,options.name??null,options.generation??null,options.email??null]);
+  await as(otherMember,async()=>{ other=await create('Other API list'); await assert.rejects(()=>mint(listId,'editor sharing',false,true),{code:'42501'}); });
+  await as(owner,async()=>{
+    own=await create('Owner API list');
+    await assert.rejects(()=>mint(other,'Not my list',true,true),{code:'42501'});
+    edit=await mint(own,'Agent edit',true,false); read=await mint(own,'Agent read',false,false); share=await mint(own,'Agent share',false,true);
+    assert.match(edit.token,/^sup_v1_[0-9a-f]{64}$/);
+    assert.ok((await tokens()).every(t=>!t.token && !t.secretHash));
+    await assert.rejects(()=>request(edit.token,'lists'),{code:'42501'});
+  });
+  await as(otherMember,async()=>{assert.deepEqual(await tokens(),[]); assert.equal(await revoke(edit.id),false);});
+  const gateway=async run=>{try{await db.exec('set role supreme_api_gateway');return await run();}finally{await db.exec('reset role');}};
+  let name='Agent apples', generation=randomUUID(), purchase=randomUUID();
+  await gateway(async()=>{
+    await assert.rejects(()=>db.query('select * from supreme_private.api_credentials'),{code:'42501'});
+    await assert.rejects(()=>db.query('select * from public.grocery_lists'),{code:'42501'});
+    await assert.rejects(()=>tokens(),{code:'42501'});
+    assert.equal((await request('bogus','lists')).status,401);
+    assert.deepEqual((await request(edit.token,'lists')).data.lists.map(x=>x.id),[own]);
+    for(const action of ['read','add','buy','invite']) assert.equal((await request(edit.token,action,other,{operation:randomUUID(),name,email:'outside@example.invalid'})).status,404);
+    assert.equal((await request(read.token,'add',own,{operation:generation,name})).status,403);
+    assert.equal((await request(edit.token,'invite',own,{email:emails.get(otherMember)})).status,403);
+    assert.equal((await request(share.token,'invite',own,{email:'outside@example.invalid'})).status,403);
+    assert.ok((await request(share.token,'invite',own,{email:emails.get(otherMember)})).data.invitationCode);
+    assert.equal((await request(edit.token,'add',own,{operation:generation,name})).data.applied,true);
+    assert.equal((await request(read.token,'read',own)).data.items[0].name,name);
+    const bought=()=>request(edit.token,'buy',own,{operation:purchase,name,generation});
+    assert.equal((await bought()).data.applied,true); assert.equal((await bought()).data.applied,true);
+    assert.equal((await request(read.token,'read',own)).data.items[0].purchases.length,1);
+    assert.equal((await request(edit.token,'add',own,{operation:randomUUID(),name:'bad\nname'})).status,400);
+  });
+  await as(owner,async()=>assert.equal(await revoke(edit.id),true));
+  await db.query("update supreme_private.api_credentials set expires_at=now()-interval '1 second' where id=$1",[share.id]);
+  await gateway(async()=>{
+    assert.equal((await request(edit.token,'read',own)).status,401);
+    assert.equal((await request(share.token,'read',own)).status,401);
+    let last; for(let i=0;i<61;i++)last=await request(read.token,'read',own);
+    assert.equal(last.status,429);
+  });
+});
 
 test('app-only invitations bind to Google, consume once and grant list creation without sharing a list', async () => {
   await db.exec("alter table auth.users add column raw_app_meta_data jsonb not null default '{}'::jsonb");

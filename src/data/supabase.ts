@@ -6,6 +6,7 @@ import { diag, diagnosticCode } from './diagnostics';
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 export const cloudMode = import.meta.env.MODE === 'staging';
+export const apiEnabled = import.meta.env.VITE_SUPREME_AGENT_API === 'enabled';
 export const googleEnabled = import.meta.env.VITE_SUPREME_GOOGLE_AUTH === 'enabled';
 export const client = cloudMode && url && key ? createClient(url, key, {
   auth: { flowType: 'pkce', detectSessionInUrl: false },

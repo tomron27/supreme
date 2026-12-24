@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 
 const buildDir = process.argv[2] ?? 'dist';
 const root = new URL(`../${buildDir}/`, import.meta.url);
+if (buildDir === 'dist-staging' && process.env.VITE_SUPREME_AGENT_API === 'enabled') {
+  await copyFile(new URL('../docs/agent-api.md', import.meta.url), new URL('agent-api.md', root));
+}
 const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter(file => file.isFile() && file.name !== 'sw.js')
   .map(file => (file.parentPath + '/' + file.name).slice(root.pathname.length).replace(/^\//, ''))

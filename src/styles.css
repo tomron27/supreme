@@ -190,6 +190,18 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
   .topbar-actions{gap:5px}.device{padding-inline:6px;font-size:11px}
 }
 @media(max-width:300px){.topbar{flex-wrap:wrap}}
+.api-settings{inline-size:min(100%,480px);margin:12px auto;padding:9px 13px;border:1px solid var(--line);border-radius:13px;background:var(--paper);font-size:14px}
+.api-settings summary{min-block-size:44px;align-content:center;cursor:pointer;font-weight:700}
+.api-settings p{color:var(--muted);line-height:1.45}
+.api-settings a{color:var(--green)}
+.api-settings form,.api-secret{display:grid;gap:7px;margin-block:12px}
+.api-settings input:not([type=checkbox]),.api-settings select{inline-size:100%;min-inline-size:0;min-block-size:44px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);padding:6px 9px;font:inherit;font-size:16px}
+.api-settings .api-permission{display:flex;align-items:center;gap:8px;min-block-size:36px}
+.api-permission input{width:18px;height:18px;padding:0;flex:none}
+.api-settings .primary,.api-secret .quiet{justify-self:start;padding-inline:12px}
+.api-secret{padding:10px;border:1px solid #72927b;border-radius:9px}
+.api-tokens li{display:flex;align-items:center;justify-content:space-between;gap:9px;border-top:1px solid var(--line);padding-block:7px;overflow-wrap:anywhere}
+.api-tokens li button{flex:none}
 
 .stage-label{display:inline-flex;align-items:center;background:#f5eedc;border:1px solid #e7dcc0;color:#584929;border-radius:999px;padding:4px 8px;font-size:11px;font-weight:650;line-height:1.25;text-align:center}
 .signed-in{margin:-3px 2px 11px;color:#405b4d;font-size:14px;font-weight:670;overflow-wrap:anywhere}

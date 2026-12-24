@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { Readable } from 'node:stream';
+import { makeHandler } from '../server/supreme-agent-api.mjs';
+
+const credential = `sup_v1_${randomBytes(32).toString('hex')}`;
+const id = randomUUID(), operationId = randomUUID();
+const root = '/api/v1/lists';
+const authorization = `Bearer ${credential}`;
+async function request(dispatch, { method='GET', url=root, headers={}, body, chunks }={}) {
+  const result = { headers:{} };
+  const parts = chunks ?? (body === undefined ? [] : [typeof body === 'string' ? body : JSON.stringify(body)]);
+  const req = Object.assign(Readable.from(parts),{method,url,headers});
+  Object.defineProperty(req,'body',{get(){assert.fail('Do not use the parsed body getter');}});
+  await makeHandler(dispatch)(req,{
+    setHeader:(key,value)=>{result.headers[key]=value;},
+    set statusCode(value) {result.status=value;},
+    end(value) {result.body=JSON.parse(value);},
+  });
+  return result;
+}
+
+test('HTTP rejects missing or malformed credentials without hitting the database', async () => {
+  for(const header of [undefined,'Bearer abc','Basic abcd','Bearer '+credential+' extra']) {
+    const r=await request(()=>assert.fail('auth should be rejected first'),{headers:{authorization:header}});
+    assert.equal(r.status,401);assert.equal(r.headers['WWW-Authenticate'],'Bearer');assert.equal(r.headers['Cache-Control'],'no-store');
+  }
+});
+test('HTTP parses the bounded typed request and passes a digest, never the presented token', async () => {
+  const body={operationId,name:'Apples'};
+  const r=await request((hash,route,value)=>{
+    assert.equal(hash.toString('hex'), createHash('sha256').update(credential).digest('hex'));
+    assert.deepEqual(route,{action:'add',id});assert.deepEqual(value,body);
+    return {status:200,data:{applied:true,revision:3}};
+  },{method:'POST',url:`${root}/${id}/items`,headers:{authorization,'content-type':'application/json'},body});
+  assert.equal(r.status,200);assert.deepEqual(r.body,{applied:true,revision:3});
+});
+test('HTTP rejects oversized, unknown-path and malformed JSON requests', async () => {
+  const unknown=()=>assert.fail('unapproved input must not reach the DB');
+  const headers={authorization,'content-type':'application/json'};
+  assert.equal((await request(unknown,{url:`${root}?token=no`,headers})).status,404);
+  assert.equal((await request(unknown,{method:'DELETE',url:`${root}/${id}`,headers})).status,404);
+  for(const body of ['{', '{}', {name:'x',operationId,extra:1},{name:'x'.repeat(4500),operationId}]) {
+    assert.equal((await request(unknown,{method:'POST',url:`${root}/${id}/items`,headers,body})).status,400);
+  }
+});
+test('HTTP exposes stable retry information and never forwards internal exceptions', async () => {
+  const headers={authorization};
+  const slow=await request(()=>({status:429,error:'rate_limited'}),{headers});
+  assert.equal(slow.status,429);assert.equal(slow.headers['Retry-After'],'60');
+  const down=await request(()=>{throw Error('private database diagnosis');},{headers});
+  assert.equal(down.status,503);assert.deepEqual(down.body,{error:'unavailable'});
+});
+
+test('the Vercel segment must exactly match the authoritative validated pathname', async () => {
+  const headers={authorization};
+  const path=`${root}/${id}`;
+  const dispatch=(hash,route)=>{assert.deepEqual(route,{action:'read',id});return {status:200,data:{id}};};
+  assert.equal((await request(dispatch,{url:`${path}?listId=${id}`,headers})).status,200);
+  for(const url of [`${path}?listId=${randomUUID()}`,`${path}?listId=${id}&extra=1`,`${path}?listId=${id}&listId=${id}`,`${root}?listId=${id}`])
+    assert.equal((await request(()=>assert.fail(),{url,headers})).status,404);
+});
+
+test('body byte limit applies before JSON parsing for streamed requests', async () => {
+  const payload=JSON.stringify({name:'Apples',operationId});
+  const url=`${root}/${id}/items`;
+  const headers={authorization,'content-type':'application/json'};
+  const dispatch=()=>({status:200,data:{applied:true}});
+  const deny=()=>assert.fail('Invalid request must not reach the database');
+  assert.equal((await request(dispatch,{method:'POST',url,headers,chunks:[Buffer.from(payload.slice(0,11)),Buffer.from(payload.slice(11)),Buffer.alloc(4096-Buffer.byteLength(payload),32)]})).status,200);
+  const tooLarge=await request(deny,{method:'POST',url,headers,chunks:[Buffer.from(payload),Buffer.alloc(4097-Buffer.byteLength(payload),32)]});
+  assert.equal(tooLarge.status,400);assert.deepEqual(tooLarge.body,{error:'invalid_request'});
+  assert.equal((await request(deny,{method:'POST',url,headers,chunks:[Buffer.from([0xc0,0xaf])]})).status,400);
+  assert.equal((await request(deny,{method:'POST',url,headers:{...headers,'content-length':'1'},body:payload})).status,400);
+});

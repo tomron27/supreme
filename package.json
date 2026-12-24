@@ -19,6 +19,7 @@
     "@fontsource-variable/google-sans": "5.3.5",
     "@fontsource-variable/heebo": "5.2.8",
     "@supabase/supabase-js": "2.121.0",
+    "pg": "8.23.1",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
