@@ -130,6 +130,8 @@ export const he: Messages = {
   notePlaceholder: "למשל: רק אם יש במבצע",
   save: "שמירה",
   cancel: "ביטול",
+  backFromEdit: "חזור",
+  deleteEditItem: "מחיקה",
   remove: "הסר",
   removeItem: (name: string) => `הסר ${name}`,
   itemRemovedFromHistory: (name: string) => `${name}: הוסר מהפריטים שנקנו`,

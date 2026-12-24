@@ -136,7 +136,7 @@ test('cancel edits; revise quantity and note; remove without recording purchase'
   await edit(page, 'פסטה');
   await page.getByRole('button', { name: 'הגדלת כמות' }).click();
   await page.getByLabel('הערה', { exact: true }).fill('רק במבצע');
-  await page.getByRole('button', { name: 'ביטול' }).click();
+  await page.getByRole('button', { name: 'חזור', exact:true }).click();
   await expect(row(page, 'פסטה, כמות 1')).not.toContainText('רק במבצע');
   await edit(page, 'פסטה');
   await page.getByLabel('כמות', { exact: true }).fill('0');
@@ -148,7 +148,7 @@ test('cancel edits; revise quantity and note; remove without recording purchase'
   await page.getByRole('button', { name: 'הסר פסטה', exact: true }).click();
   await expect(row(page, 'פסטה, כמות 3')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'החזרת פסטה לרשימה' })).toHaveCount(0);
-  await page.locator('.toast').getByRole('button', { name: 'ביטול' }).click();
+  await page.locator('.toast').getByRole('button', { name: 'ביטול', exact:true }).click();
   await expect(row(page, 'פסטה, כמות 3')).toContainText('רק במבצע');
 });
 
@@ -255,7 +255,7 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   expect(await x('.stepper')).toBeGreaterThan(await x('.note-field'));
   expect(await x('.stepper button:first-child')).toBeLessThan(await x('#edit-quantity'));
   expect(await x('#edit-quantity')).toBeLessThan(await x('.stepper button:last-child'));
-  expect(await x('.edit-actions .primary')).toBeGreaterThan(await x('.edit-actions .quiet'));
+  expect(await x('.edit-actions .primary')).toBeGreaterThan(await x('.edit-actions .edit-delete'));
   const qty = page.getByLabel('כמות', { exact: true });
   await qty.fill('12');
   const note = page.getByLabel('הערה', { exact: true });
@@ -369,7 +369,7 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await expect(page.getByText('An item already has this name.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await hasNoOverflow(page);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Mark Bananas as bought' }).click();
   await expect(page.getByRole('button', { name: 'Restore Bananas to the list' })).toBeVisible();
   const history = page.getByRole('region', { name: 'Bought', exact: true });
@@ -486,7 +486,7 @@ test('one uninterrupted touch holds and moves a row while a quick swipe still sc
     await expect(names).toHaveText(revised);await expect(page.locator('.drag-ghost,.editor,.sort-handle')).toHaveCount(0);
     await page.reload();await expect(names).toHaveText(revised);
     await names.first().tap();await expect(page.locator('.editor')).toBeVisible();
-    await page.getByRole('button',{name:'ביטול',exact:true}).tap();
+    await page.getByRole('button',{name:'חזור',exact:true}).tap();
     await page.locator('.active-list .check-button').first().tap();await expect(names).toHaveText(revised.slice(1));
     await hasNoOverflow(page);
   } finally {await cdp.detach();}
@@ -707,4 +707,41 @@ test('sort menu is identical across modes and direct hold-drag respects category
     await editTarget(page,'חלב').press('Alt+Home');
     await expect(active).toHaveText(['חלב','אורז','גזר','טחינה','עגבניות שרי','פסטה','לחם מחמצת']);
   } finally {await cdp?.detach();}
+});
+
+test('open item replaces its X with Back and leaves Delete next to Save in either section', async ({page,isMobile},testInfo)=>{
+  await page.setViewportSize({width:isMobile?320:1280,height:850});
+  await page.goto('/');
+  const pasta=row(page,'פסטה, כמות 1');
+  const editPasta=editTarget(page,'פסטה');
+  await expect(pasta.getByRole('button',{name:'הסר פסטה',exact:true})).toBeVisible();
+  await editPasta.click();
+  const form=pasta.getByRole('form',{name:'עריכת פסטה'});
+  const back=pasta.getByRole('button',{name:'חזור',exact:true});
+  await expect(back).toBeVisible();
+  await expect(pasta.getByRole('button',{name:'הסר פסטה',exact:true})).toHaveCount(0);
+  await expect(form.getByRole('button',{name:'שמירה',exact:true})).toBeVisible();
+  await expect(form.getByRole('button',{name:'מחיקה',exact:true})).toBeVisible();
+  await expect(form.getByRole('button',{name:'ביטול',exact:true})).toHaveCount(0);
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:testInfo.outputPath('editor-back-delete.png'),animations:'disabled'});
+  await form.getByLabel('הערה',{exact:true}).fill('לא לשמור');
+  await back.click();await expect(form).toHaveCount(0);await expect(editPasta).toBeFocused();
+  await expect(pasta).not.toContainText('לא לשמור');
+  await expect(pasta.getByRole('button',{name:'הסר פסטה',exact:true})).toBeVisible();
+  await editPasta.click();
+  await form.getByRole('button',{name:'מחיקה',exact:true}).click();
+  await expect(pasta).toHaveCount(0);
+  await page.locator('.toast').getByRole('button',{name:'ביטול',exact:true}).click();
+  await expect(pasta).toBeVisible();
+  const bought=page.getByRole('region',{name:'נקנה',exact:true});
+  await bought.getByRole('button',{name:'עריכת בננות',exact:true}).click();
+  const boughtForm=bought.getByRole('form',{name:'עריכת בננות'});
+  await expect(bought.getByRole('button',{name:'הסר בננות',exact:true})).toHaveCount(0);
+  await bought.getByRole('button',{name:'חזור',exact:true}).click();
+  await expect(bought.getByRole('button',{name:'החזרת בננות לרשימה',exact:true})).toBeVisible();
+  await bought.getByRole('button',{name:'עריכת בננות',exact:true}).click();
+  await boughtForm.getByRole('button',{name:'מחיקה',exact:true}).click();
+  await expect(bought.getByRole('button',{name:'החזרת בננות לרשימה',exact:true})).toHaveCount(0);
+  await hasNoOverflow(page);
 });

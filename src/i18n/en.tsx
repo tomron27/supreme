@@ -129,6 +129,8 @@ export const en = {
   notePlaceholder: "For example: only if on sale",
   save: "Save",
   cancel: "Cancel",
+  backFromEdit: "Back",
+  deleteEditItem: "Delete",
   remove: "Remove",
   removeItem: (name: string) => `Remove ${name}`,
   itemRemovedFromHistory: (name: string) => `${name} was removed from bought items`,

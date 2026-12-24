@@ -345,6 +345,10 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .row-edit-target:focus-visible{outline-offset:-2px}
 .compact-shell .item-remove{color:#6a8172}
 .compact-shell .item-remove:hover:not(:disabled){color:#873c32}
+.compact-shell .item-back,.compact-shell .item-back:hover:not(:disabled){color:#315c47}
+:root[dir="rtl"] .item-back svg{transform:scaleX(-1)}
+.edit-actions .edit-delete{padding-inline:13px;color:#842d22;background:#fff4ee;border:1px solid #ddbbb2;font-size:13px;font-weight:700}
+@media(hover:hover){.edit-actions .edit-delete:hover{background:#fae3dc;color:#6b231b}}
 .compact-shell .checkbox{width:21px;height:21px;border-radius:6px;border-color:#789786;background:#fff}
 .compact-shell .item-name{font-size:16px;font-weight:660}.compact-shell .item-text{gap:1px;padding-block:4px}.compact-shell .item-note{font-size:12px}
 .compact-shell .row-edit-target .quantity{font-size:11px;padding:3px 6px;min-width:28px;background:#edf2eb;border-radius:6px;line-height:1.25}

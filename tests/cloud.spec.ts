@@ -549,7 +549,8 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   await pencil.click();
   const form=page.getByRole('form',{name:'עריכת חלב'});
   await expect(pencil).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: 'הסר חלב' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'חזור', exact:true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'הסר חלב', exact:true })).toHaveCount(0);
   await expect(form.getByLabel('כמות',{exact:true})).toBeFocused();
   await page.locator('[data-sort-item="חלב"]').screenshot({path:testInfo.outputPath(isMobile?'single-remove-android.png':'single-remove-desktop.png')});
   await form.getByLabel('שם הפריט',{exact:true}).fill('בננות');
@@ -560,7 +561,7 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   await dialog.screenshot({path:testInfo.outputPath(isMobile?'ui-rename-android.png':'ui-rename-desktop.png')});
   await dialog.getByRole('button',{name:'חזרה לעריכה'}).click();
   await expect(dialog).toHaveCount(0);
-  await form.getByRole('button',{name:'ביטול',exact:true}).click();
+  await page.getByRole('button',{name:'חזור',exact:true}).click();
   await expect(editTarget(page, 'חלב')).toBeFocused();
   await expect(form).toHaveCount(0);
   await openSettings(page);

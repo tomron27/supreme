@@ -7,6 +7,7 @@ const symbols = {
   edit: <><path d="m14.5 6.5 3 3M4 20l4-.8 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"/></>,
   history: <><path d="M4 12a8 8 0 1 1 2.5 5.8M4 12V6m0 6h6m2-3v4l2.5 1.5"/></>,
   arrow: <path d="M18 12H6m5-5-5 5 5 5"/>,
+  back: <path d="M19 12H5m6-6-6 6 6 6"/>,
   chevron: <path d="m6 9 6 6 6-6"/>,
   basket: <><path d="M3 10h18l-2 8.2a1 1 0 0 1-1 .8H6a1 1 0 0 1-1-.8L3 10ZM7 10l3-5m7 5-3-5m-4.4 9 1.6 1.6 3.2-3.2"/></>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,

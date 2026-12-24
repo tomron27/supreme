@@ -29,9 +29,9 @@ type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boole
   { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string } |
   { kind: 'replaceBought'; from: VisibleItem; updated: VisibleItem; scope: Scope; generation: string | null };
 
-function EditItem({ item, onSave, onCancel, existing }: {
+function EditItem({ item, onSave, onCancel, onRemove, existing }: {
   item: VisibleItem; onSave: (item: VisibleItem) => void; onCancel: () => void;
-  existing: Set<string>;
+  onRemove: () => void; existing: Set<string>;
 }) {
   const { messages: t, direction } = useLocale();
   const [name, setName] = useState(item.name);
@@ -83,7 +83,7 @@ function EditItem({ item, onSave, onCancel, existing }: {
     </div>
     <div className="edit-actions">
       <button className="primary" type="submit" disabled={!valid}>{t.save}</button>
-      <button className="quiet" type="button" onClick={onCancel}>{t.cancel}</button>
+      <button className="edit-delete" type="button" onClick={onRemove}>{t.deleteEditItem}</button>
     </div>
   </form>;
 }
@@ -301,7 +301,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
 
   function editForm(item: VisibleItem, scope: Scope) {
     return <EditItem item={item} existing={activeNames} onCancel={() => closeEditor()}
-      onSave={updated => saveEdit(item, updated, scope)}/>;
+      onSave={updated => saveEdit(item, updated, scope)} onRemove={() => remove(item, scope)}/>;
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
@@ -321,7 +321,9 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     </button>;
   }
 
-  function rowRemoveButton(item: VisibleItem, scope: Scope) {
+  function rowActionButton(item: VisibleItem, scope: Scope) {
+    if (isEditing(item, scope)) return <button className="item-remove item-back quiet" type="button" data-row-control title={t.backFromEdit}
+      aria-label={t.backFromEdit} onClick={() => closeEditor()}><Icon name="back" size={20}/></button>;
     return <button className="item-remove quiet" type="button" data-row-control title={t.remove}
       aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/></button>;
   }
@@ -420,7 +422,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                 <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} onClick={() => buy(item)}>
                   <span className="checkbox"><Icon name="check" size={14}/></span>
                 </button>
-                {rowEditButton(item, 'active')}{rowRemoveButton(item, 'active')}
+                {rowEditButton(item, 'active')}{rowActionButton(item, 'active')}
               </ItemRow>
               {isEditing(item, 'active') && editForm(item, 'active')}
             </li>)}
@@ -450,7 +452,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                 <button className="reuse quiet" type="button" data-row-control aria-label={t.restoreItem(item.name)} onClick={() => choose({ type: 'history', name: item.name }, true)}>
                   <Icon name="plus" size={19}/>
                 </button>
-                {rowEditButton(item, 'history')}{rowRemoveButton(item, 'history')}
+                {rowEditButton(item, 'history')}{rowActionButton(item, 'history')}
               </ItemRow>
               {isEditing(item, 'history') && editForm(item, 'history')}
             </li>)}
