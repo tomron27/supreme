@@ -86,6 +86,7 @@ export const en = {
   listActions: "List actions",
   rowActions: (name: string) => `Actions for ${name}`,
   accountSettings: "Account settings",
+  reorderMenu: "Change order",
   reorderWithin: "Reorder within categories",
   reorderWithinHint: "Drag items only within the same category.",
   reorderStart: "Reorder manually",

@@ -438,7 +438,7 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   const manual = page.getByRole('button', { name: 'נוכחי, לפי הסדר הידני' });
   const alpha = page.getByRole('button', { name: 'מיון לפי א-ב' });
   await sortMenu(page).click();
-  await page.getByRole('button', { name: 'סידור ידני', exact: true }).click();
+  await page.getByRole('button', { name: 'שינוי סדר', exact: true }).click();
   await page.getByRole('button', { name: 'הזזת פסטה', exact: true }).press('Home');
   const expected = ['פסטה', 'עגבניות שרי', 'חלב', 'לחם מחמצת'];
   await expect(items).toHaveText(expected);
@@ -470,58 +470,32 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   await expect(items).toHaveText(expected);
 });
 
-test('touch hold enters reorder, a swipe scrolls, and a drag survives Done and reload', async ({ page, context, isMobile }) => {
-  test.skip(!isMobile, 'Exercises native touch events on the mobile project');
-  await page.setViewportSize({ width: 320, height: 480 });
-  await page.goto('/');
-  const items = page.locator('.active-list .item-name');
-  const original = await items.allTextContents();
-  const done = page.getByRole('button', { name: 'סיום', exact: true });
-  const cdp = await context.newCDPSession(page);
-  const point = async (target: ReturnType<Page['locator']>, fraction = .5) => {
-    const box = (await target.boundingBox())!;
-    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * fraction) };
-  };
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+test('one uninterrupted touch holds and moves a row while a quick swipe still scrolls', async ({page,context,isMobile}) => {
+  test.skip(!isMobile,'Exercises native touch events');
+  await page.setViewportSize({width:320,height:480});await page.goto('/');
+  const names=page.locator('.active-list .item-name');const original=await names.allTextContents();
+  const cdp=await context.newCDPSession(page);
+  const point=async(el:ReturnType<Page['locator']>,fraction=.5)=>{const r=(await el.boundingBox())!;return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height*fraction)};};
+  const touch=(type:'touchStart'|'touchMove'|'touchEnd'|'touchCancel',p?:{x:number;y:number})=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p?[p]:[]});
   try {
-    const third = await point(items.nth(2));
-    await touch('touchStart', third);
-    await touch('touchMove', { ...third, y: third.y - 40 });
-    await touch('touchMove', { ...third, y: third.y - 135 });
+    const p=await point(names.nth(2));await touch('touchStart',p);await touch('touchMove',{...p,y:p.y-80});await touch('touchMove',{...p,y:p.y-160});await touch('touchEnd');
+    await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(10);await expect(names).toHaveText(original);
+    await page.setViewportSize({width:320,height:740});await page.evaluate(()=>scrollTo(0,0));
+    await touch('touchStart',await point(names.first()));await expect(page.locator('.drag-ghost')).toHaveText(original[0]);await touch('touchEnd');
+    await expect(page.locator('.drag-ghost,.editor')).toHaveCount(0);await expect(names).toHaveText(original);
+    await touch('touchStart',await point(names.first()));await expect(page.locator('.drag-ghost')).toBeVisible();
+    const target=await point(page.locator('.active-list .item').nth(2),.8);
+    await touch('touchMove',{x:target.x,y:target.y-30});await touch('touchMove',target);
+    await expect(page.locator('.drag-ghost')).toBeVisible();await expect(names).toHaveText(original);
     await touch('touchEnd');
-    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(10);
-    await expect(done).toHaveCount(0);
-    await expect(items).toHaveText(original);
-    await page.setViewportSize({ width: 320, height: 700 });
-    await page.evaluate(() => scrollTo(0, 0));
-    await touch('touchStart', await point(items.first()));
-    await expect(done).toBeVisible();
-    await touch('touchEnd');
-    await expect(items).toHaveText(original);
-    await expect(page.locator('.editor')).toHaveCount(0);
-    const handle = await point(page.locator('.sort-handle').first());
-    const target = await point(page.locator('.active-list .item').nth(2), .8);
-    await touch('touchStart', handle);
-    await touch('touchMove', { x: target.x, y: target.y - 15 });
-    await touch('touchMove', target);
-    await touch('touchEnd');
-    const reordered = [original[1], original[2], original[0], original[3]];
-    await expect(items).toHaveText(reordered);
-    await done.tap();
-    await expect(done).toHaveCount(0);
-    await expect(page.locator('.sort-handle')).toHaveCount(0);
-    await page.reload();
-    await expect(items).toHaveText(reordered);
-    await items.first().tap();
-    await expect(page.locator('.editor')).toBeVisible();
-    await expect(items).toHaveText(reordered);
-    await page.getByRole('button', { name: 'ביטול', exact: true }).tap();
-    await page.locator('.active-list .check-button').first().tap();
-    await expect(items).toHaveText(reordered.slice(1));
-    await expect(done).toHaveCount(0);
+    const revised=[original[1],original[2],original[0],original[3]];
+    await expect(names).toHaveText(revised);await expect(page.locator('.drag-ghost,.editor,.sort-handle')).toHaveCount(0);
+    await page.reload();await expect(names).toHaveText(revised);
+    await names.first().tap();await expect(page.locator('.editor')).toBeVisible();
+    await page.getByRole('button',{name:'ביטול',exact:true}).tap();
+    await page.locator('.active-list .check-button').first().tap();await expect(names).toHaveText(revised.slice(1));
     await hasNoOverflow(page);
-  } finally { await cdp.detach(); }
+  } finally {await cdp.detach();}
 });
 
 test('export previews the current view, copies text, downloads a file and prints only the chosen items', async ({ page, context, isMobile }) => {
@@ -721,7 +695,7 @@ test('category reordering stays in place, rejects cross-category drops and prese
   await page.evaluate(()=>document.fonts.ready);
   await sortMenu(page).click();await page.getByRole('button',{name:'לפי קטגוריות',exact:true}).click();
   const categoryOrder=await names.allTextContents();
-  await sortMenu(page).click();await page.getByRole('button',{name:'סידור בתוך קטגוריות',exact:true}).click();
+  await sortMenu(page).click();await page.getByRole('button',{name:'שינוי סדר',exact:true}).click();
   await expect(names).toHaveText(categoryOrder);
   await expect(page.getByText('גררו רק בין פריטים באותה קטגוריה.',{exact:true})).toBeVisible();
   await expect(row(page,'חלב, כמות 2').locator('.sort-handle')).toHaveCount(0);
@@ -756,7 +730,7 @@ test('category reordering stays in place, rejects cross-category drops and prese
   await snap('category-reordered');
   await page.getByRole('button',{name:'סינון לפי קטגוריה',exact:true}).click();
   await page.getByRole('button',{name:'מזווה ובישול',exact:true}).click();
-  await sortMenu(page).click();await page.getByRole('button',{name:'סידור בתוך קטגוריות',exact:true}).click();
+  await sortMenu(page).click();await page.getByRole('button',{name:'שינוי סדר',exact:true}).click();
   await expect(names).toHaveText(['אורז','טחינה','פסטה']);
   await page.getByRole('button',{name:'סיום',exact:true}).click();
   await expect(page.getByRole('button',{name:'סינון: מזווה ובישול',exact:true})).toBeVisible();
@@ -765,11 +739,39 @@ test('category reordering stays in place, rejects cross-category drops and prese
   const edited=manual.map(n=>n==='אורז'?'טחינה':n==='טחינה'?'אורז':n);
   await expect(names).toHaveText(edited);
   await snap('manual-slots');
-  await sortMenu(page).click();await page.getByRole('button',{name:'סידור ידני',exact:true}).click();
+  await sortMenu(page).click();await page.getByRole('button',{name:'שינוי סדר',exact:true}).click();
   await row(page,'חלב, כמות 2').locator('.sort-handle').press('Home');
   const global=['חלב',...edited.filter(n=>n!=='חלב')];
   await expect(names).toHaveText(global);
   await page.getByRole('button',{name:'סיום',exact:true}).click();
   await page.reload();await expect(names).toHaveText(global);
   await hasNoOverflow(page);
+});
+
+test('sort menu is identical across modes and direct hold-drag respects category boundaries',async ({page,context,isMobile})=>{
+  if(isMobile) await page.setViewportSize({width:390,height:840});
+  await page.goto('/');
+  for(const name of ['אורז','גזר','טחינה']) {await entry(page).fill(name);await entry(page).press('Enter');}
+  const sort=sortMenu(page), active=page.locator('.active-list .item-name'), menu=page.locator('.compact-sort .list-menu-panel button');
+  await sort.click();const choices=await menu.allTextContents();expect(choices).toEqual(['ידני','א-ב','לפי קטגוריות','שינוי סדר']);
+  await page.getByRole('button',{name:'לפי קטגוריות',exact:true}).click();
+  await sort.click();await expect(menu).toHaveText(choices);await expect(menu.nth(2)).toHaveAttribute('aria-pressed','true');await sort.click();
+  const sorted=await active.allTextContents();
+  const rice=editTarget(page,'אורז');
+  const cdp=isMobile?await context.newCDPSession(page):null;
+  const coords=async(el:ReturnType<Page['locator']>,f=.5)=>{const r=(await el.boundingBox())!;return {x:r.x+r.width/2,y:r.y+r.height*f};};
+  const down=async(p:{x:number;y:number})=>cdp?cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]}):(await page.mouse.move(p.x,p.y),await page.mouse.down());
+  const move=async(p:{x:number;y:number})=>cdp?cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[p]}):page.mouse.move(p.x,p.y,{steps:6});
+  const up=async()=>cdp?cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}):page.mouse.up();
+  try {
+    await down(await coords(rice));await expect(page.locator('.drag-ghost')).toHaveText('אורז');
+    await move(await coords(row(page,'חלב, כמות 2'),.2));await expect(page.locator('.drop-before,.drop-after')).toHaveCount(0);
+    await up();await expect(active).toHaveText(sorted);
+    await down(await coords(rice));await expect(page.locator('.drag-ghost')).toHaveText('אורז');
+    await move(await coords(row(page,'טחינה, כמות 1'),.2));await expect(row(page,'טחינה, כמות 1')).toHaveClass(/drop-before/);
+    await up();await expect(active).toHaveText(sorted.map(name=>name==='טחינה'?'אורז':name==='אורז'?'טחינה':name));
+    await expect(page.locator('.drag-ghost,.sort-handle,.editor')).toHaveCount(0);
+    await sort.click();await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+    await expect(active).toHaveText(['אורז','גזר','טחינה','עגבניות שרי','חלב','פסטה','לחם מחמצת']);
+  } finally {await cdp?.detach();}
 });

@@ -418,3 +418,8 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .reorder-state-label{font-size:13px;font-weight:670;color:#365e48;padding-inline:6px}
 .reorder-view-note{margin:0 0 7px;padding:5px 8px;color:#365e48;font-size:13px;line-height:1.35}
 .compact-shell .sortable-list .drop-after{box-shadow:inset 0 -3px #356849}
+
+.compact-shell .active-list:is(.sortable-list,.direct-dragging) .drop-before{box-shadow:inset 0 3px #356849}
+.compact-shell .active-list:is(.sortable-list,.direct-dragging) .drop-after{box-shadow:inset 0 -3px #356849}
+.drag-ghost{position:fixed;z-index:12;pointer-events:none;display:flex;gap:7px;align-items:center;inline-size:max-content;max-inline-size:44vw;transform:translate(-50%,calc(-100% - 13px));padding:7px 11px;background:#eaf3e7;border:1px solid #aecbb4;border-radius:11px;color:#234b38;box-shadow:0 5px 16px #193e302d;font-size:14px;font-weight:730;white-space:nowrap}
+.drag-ghost bdi{overflow:hidden;text-overflow:ellipsis}.drag-ghost svg{flex:none}

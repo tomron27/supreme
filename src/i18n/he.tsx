@@ -87,6 +87,7 @@ export const he: Messages = {
   listActions: "פעולות רשימה",
   rowActions: (name: string) => `פעולות עבור ${name}`,
   accountSettings: "הגדרות חשבון",
+  reorderMenu: "שינוי סדר",
   reorderWithin: "סידור בתוך קטגוריות",
   reorderWithinHint: "גררו רק בין פריטים באותה קטגוריה.",
   reorderStart: "סידור ידני",

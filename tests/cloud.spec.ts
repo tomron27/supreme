@@ -894,7 +894,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
       } finally { await session.detach(); }
     } else {
       await sortMenu(page).click();
-      await page.getByRole('button', { name: 'סידור ידני', exact: true }).click();
+      await page.getByRole('button', { name: 'שינוי סדר', exact: true }).click();
       await expect(done).toBeFocused();
     }
     const handle = page.getByRole('button', { name: 'הזזת Cheese', exact: true });
@@ -926,7 +926,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
     await context.setOffline(true);
     await sortMenu(page).click();
-    await page.getByRole('button', { name: 'סידור ידני', exact: true }).click();
+    await page.getByRole('button', { name: 'שינוי סדר', exact: true }).click();
     await page.getByRole('button', { name: 'הזזת Bread', exact: true }).press('Home');
     await expect(active(page)).toHaveText(['Bread','Cheese','Apples']);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
@@ -1080,7 +1080,7 @@ test('bought is newest first; separate browsers preserve parked To Buy slots thr
     await add(peer,'Eggs');
     await expect(active(page)).toHaveText(['Eggs','Apples','Dates']);
     await sortMenu(page).click();
-    await page.getByRole('button',{name:'סידור ידני',exact:true}).click();
+    await page.getByRole('button',{name:'שינוי סדר',exact:true}).click();
     await page.getByRole('button',{name:'הזזת Dates',exact:true}).press('ArrowUp');
     await page.getByRole('button',{name:'סיום',exact:true}).click();
     await expect(active(peer)).toHaveText(['Eggs','Dates','Apples']);

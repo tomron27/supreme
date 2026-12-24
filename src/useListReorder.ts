@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
 import type { VisibleItem } from './data/list';
 
-type Drag = { pointer: number; item: VisibleItem; startX: number; startY: number; x: number; y: number; dragging: boolean };
+type Drag = { pointer: number; item: VisibleItem; startX: number; startY: number; x: number; y: number; dragging: boolean; direct?: boolean };
 
 export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem, before: VisibleItem | null) => void, enabled: boolean, listElement: RefObject<HTMLUListElement | null>, groupOf?: (item: VisibleItem) => string) {
   const active = useRef<Drag | null>(null);
   const frame = useRef<number | undefined>(undefined);
   const latest = useRef({ items, onMove, enabled, groupOf });
   latest.current = { items, onMove, enabled, groupOf };
+  const [ghost,setGhost] = useState<{name:string;x:number;y:number}|null>(null);
   const [preview, setPreview] = useState<{ name: string; before: string | null; after?: string } | null>(null);
   useEffect(() => () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); }, []);
 
   useEffect(() => {
-    if (enabled) return;
+    if (enabled || active.current?.direct) return;
     active.current = null;
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
@@ -60,15 +61,15 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
     if (movement) { window.scrollBy(0, movement); updatePreview(drag); }
     frame.current = requestAnimationFrame(scrollFrame);
   }
-  function finish(event: PointerEvent<HTMLButtonElement>, cancel: boolean) {
+  function finish(pointer:number,x:number,y:number,cancel:boolean) {
     const drag = active.current;
-    if (drag?.pointer !== event.pointerId) return;
+    if (drag?.pointer !== pointer) return;
     active.current = null;
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
-    setPreview(null);
-    if (!latest.current.enabled || cancel || !drag.dragging) return;
-    drag.x = event.clientX; drag.y = event.clientY;
+    setPreview(null);setGhost(null);
+    if ((!latest.current.enabled && !drag.direct) || cancel || !drag.dragging) return;
+    drag.x = x; drag.y = y;
     const result = findTarget(drag);
     if (!result) return;
     const rows = peers(drag.item);
@@ -76,7 +77,26 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
     if (index >= 0 && (rows[index + 1]?.name ?? null) !== (result.before?.name ?? null)) latest.current.onMove(drag.item, result.before);
   }
   return {
-    preview,
+    preview, ghost,
+    direct(item:VisibleItem) {
+      return {
+        start(x:number,y:number) {
+          if(active.current || peers(item).length<2) return false;
+          const drag={pointer:-1,item,startX:x,startY:y,x,y,dragging:true,direct:true};
+          active.current=drag;setGhost({name:item.name,x,y});
+          return true;
+        },
+        move(x:number,y:number) {
+          const drag=active.current;
+          if(!drag?.direct || drag.item.name!==item.name) return;
+          drag.x=x;drag.y=y;setGhost({name:item.name,x,y});updatePreview(drag);
+          if(frame.current===undefined) frame.current=requestAnimationFrame(scrollFrame);
+        },
+        end(x:number,y:number,cancel:boolean) {
+          if(active.current?.direct && active.current.item.name===item.name) finish(-1,x,y,cancel);
+        },
+      };
+    },
     handle(item: VisibleItem) {
       return {
         onPointerDown(event: PointerEvent<HTMLButtonElement>) {
@@ -94,9 +114,9 @@ export function useListReorder(items: VisibleItem[], onMove: (item: VisibleItem,
           }
           if (drag.dragging) updatePreview(drag);
         },
-        onPointerUp: (event: PointerEvent<HTMLButtonElement>) => finish(event, false),
-        onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => finish(event, true),
-        onLostPointerCapture: (event: PointerEvent<HTMLButtonElement>) => finish(event, true),
+        onPointerUp: (event: PointerEvent<HTMLButtonElement>) => finish(event.pointerId,event.clientX,event.clientY,false),
+        onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => finish(event.pointerId,event.clientX,event.clientY,true),
+        onLostPointerCapture: (event: PointerEvent<HTMLButtonElement>) => finish(event.pointerId,event.clientX,event.clientY,true),
         onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
           if (!latest.current.enabled || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
