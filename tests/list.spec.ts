@@ -131,6 +131,33 @@ test('320px layout wraps long inputs and controls', async ({ page }) => {
   await hasNoOverflow(page);
 });
 
+test('item editor keeps a separate mobile note row and a fixed-size quantity box', async ({ page, isMobile }, testInfo) => {
+  await page.setViewportSize({width:isMobile ? 390 : 1280,height:900});
+  await page.goto('/');
+  await edit(page,'פסטה').click();
+  const stepper = page.locator('.stepper');
+  const unitToggle = page.locator('.unit-toggle');
+  const note = page.getByLabel('הערה',{exact:true});
+  const initial = (await stepper.boundingBox())!;
+  const units = (await unitToggle.boundingBox())!;
+  if (isMobile) {
+    const noteBox = (await note.boundingBox())!;
+    const nameBox = (await page.getByLabel('שם הפריט',{exact:true}).boundingBox())!;
+    expect(noteBox.y).toBeGreaterThanOrEqual(Math.max(initial.y+initial.height,units.y+units.height));
+    expect(noteBox.width).toBeCloseTo(nameBox.width,0);
+  }
+  await unitToggle.getByRole('button').last().click();
+  await page.getByLabel('כמות',{exact:true}).fill('12.345');
+  await expect(page.getByLabel('כמות',{exact:true})).toHaveValue('12.345');
+  expect(await stepper.boundingBox()).toEqual(initial);
+  expect(await unitToggle.boundingBox()).toEqual(units);
+  await hasNoOverflow(page);
+  await page.locator('.editor').screenshot({path:testInfo.outputPath(`fixed-editor-${isMobile?'android':'desktop'}.png`)});
+  await unitToggle.getByRole('button').first().click();
+  const finalBox = (await stepper.boundingBox())!;
+  expect([finalBox.width,finalBox.height]).toEqual([initial.width,initial.height]);
+});
+
 test('production cache reloads offline, retains locally saved data and has declared icons', async ({ page, context, request }) => {
   await page.goto('/');
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));

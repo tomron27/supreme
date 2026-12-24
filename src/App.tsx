@@ -51,7 +51,7 @@ function EditItem({ item, onSave, onCancel, existing }: {
       <div>
         <label htmlFor="edit-quantity">{t.quantity}</label>
         <div className="measure-controls">
-          <div className={`stepper ${unit === 'kg' ? 'weight-stepper' : ''}`} dir="ltr">
+          <div className="stepper" dir="ltr">
             <button type="button" className="quiet" aria-label={t.decreaseQuantity} disabled={!quantityValid || n <= min} onClick={() => adjust(unit === 'kg' ? -.1 : -1)}><Icon name="minus" size={15}/></button>
             <input id="edit-quantity" dir="ltr" type="text" inputMode={unit === 'kg' ? 'decimal' : 'numeric'} maxLength={unit === 'kg' || quantity.includes('.') ? 7 : 3} required value={quantity}
               aria-describedby={!quantityValid && quantity ? 'edit-quantity-error' : undefined}
