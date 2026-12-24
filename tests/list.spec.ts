@@ -195,9 +195,11 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   expect(await y('.history')).toBeGreaterThan(await y('.shopping'));
   expect(await page.locator('.stage-label').count()).toBe(0);
   expect(await x('.add-input')).toBeGreaterThan(await x('.add-button'));
-  expect(await x('.check-button')).toBeGreaterThan(await x('.item-text'));
-  expect(await x('.item-text')).toBeGreaterThan(await x('.quantity'));
-  expect(await x('.quantity')).toBeGreaterThan(await x('.item-edit'));
+  const milk = row(page, 'חלב, כמות 2');
+  const milkX = async (selector: string) => (await milk.locator(selector).boundingBox())!.x;
+  expect(await milkX('.check-button')).toBeGreaterThan(await milkX('.item-text'));
+  expect(await milkX('.item-text')).toBeGreaterThan(await milkX('.quantity'));
+  expect(await milkX('.quantity')).toBeGreaterThan(await milkX('.item-edit'));
   expect(await x('.history-list bdi')).toBeGreaterThan(await x('.reuse'));
   await expect(entry(page)).toHaveCSS('direction', 'rtl');
 
@@ -361,7 +363,25 @@ test('shopping rows are compact with full-size controls and wrap long names', as
   await page.getByLabel('הערה', { exact: true }).fill('לבחור פירות בגודל דומה');
   await page.getByRole('button', { name: 'שמירה', exact: true }).click();
   await expect(long.locator('.item-note')).toHaveText('לבחור פירות בגודל דומה');
-  if (isMobile) expect((await long.boundingBox())!.height).toBeGreaterThan(48);
   await hasNoOverflow(page);
-  await list.screenshot({ path: testInfo.outputPath(`supreme-compact-${isMobile ? 'mobile' : 'desktop'}.png`) });
+  if (isMobile) {
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 840 });
+      const typical = row(page, 'עגבניות שרי, כמות 1');
+      await expect(typical.locator('.quantity')).not.toBeVisible();
+      await expect(row(page, 'חלב, כמות 2').locator('.quantity')).toBeVisible();
+      const nameBox = (await typical.locator('.item-name').boundingBox())!;
+      expect(nameBox.height).toBeLessThan(28);
+      const noteBox = (await typical.locator('.item-note').boundingBox())!;
+      expect(noteBox.height).toBeLessThan(25);
+      const height = (await long.boundingBox())!.height;
+      expect(height).toBeGreaterThan(48);
+      expect(height).toBeLessThan(150);
+      await hasNoOverflow(page);
+      await list.screenshot({ path: testInfo.outputPath(`supreme-compact-mobile-${width}.png`) });
+    }
+  } else {
+    await expect(simple.locator('.quantity')).toBeVisible();
+    await list.screenshot({ path: testInfo.outputPath('supreme-compact-desktop.png') });
+  }
 });

@@ -339,7 +339,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                   <span className="check-button"><span className="checkbox"><Icon name="check" size={14}/></span></span>
                   <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</span>
                   {unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
-                    <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
+                    <bdi className={item.quantity === 1 ? "quantity quantity-single" : "quantity"} aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>}
                 </button>
                 {rowEditButton(item, 'active')}
                 {rowRemoveButton(item, 'active')}

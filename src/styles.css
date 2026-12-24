@@ -59,7 +59,13 @@ ul{list-style:none;padding:0}
 .check-button{display:grid;place-items:center}
 .purchase-button{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-self:stretch;gap:3px;min-width:0;padding:0;background:transparent;color:inherit;text-align:start}
 .item-line{cursor:pointer}
-@media(max-width:359px){.purchase-button{grid-template-columns:32px minmax(0,1fr) auto}.purchase-button .quantity{padding-inline:4px}}
+@media(max-width:420px){
+  .item-line,.sortable-list .item-line{column-gap:1px;padding-inline:2px}
+  .purchase-button{grid-template-columns:26px minmax(0,1fr) auto;gap:2px}
+  .purchase-button:has(.quantity-single){grid-template-columns:26px minmax(0,1fr)}
+  .purchase-button .quantity{padding-inline:4px}
+  .purchase-button .quantity-single{display:none}
+}
 .checkbox{width:23px;height:23px;display:grid;place-items:center;border:1.5px solid #73917d;border-radius:7px;background:#fffefa;color:transparent;transition:color .15s,background-color .15s}
 @media(hover:hover){.purchase-button:hover .checkbox{background:#e4efe0;color:#346b4d}.quiet:hover:not(:disabled){background:#eff3e9}}
 .item-text{min-width:0;display:grid;gap:1px;overflow-wrap:anywhere;text-align:start;line-height:1.3;padding-block:3px}
