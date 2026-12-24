@@ -72,7 +72,7 @@ function server() {
           const data = req.postDataJSON();
           const op: Operation = {
             id: data.p_operation_id, kind: data.p_kind, name: data.p_name, generation: data.p_generation,
-            ...(data.p_quantity !== null ? { details: { quantity: data.p_quantity, note: data.p_note } } : {}),
+            ...(data.p_quantity !== null ? { details: { quantity: data.p_quantity, note: data.p_note, unit: data.p_unit }, newName: data.p_new_name ?? undefined } : {}),
           };
           const key = `${user}:${op.id}`;
           attempts.set(key, 1 + (attempts.get(key) ?? 0));
@@ -197,4 +197,113 @@ test('offline outbox survives a reload, retries a lost acknowledgment and record
   expect(backend.maxAttempts).toBeGreaterThan(1);
   await page.getByRole('button', { name: 'החזרת אורז לרשימה' }).click();
   await expect(row(page, 'אורז, כמות 3')).toContainText('בסמטי');
+});
+
+async function hold(page: Page, target: ReturnType<Page['locator']>, touch: boolean) {
+  const box = (await target.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await expect(page.getByLabel('שם הפריט', { exact: true })).toBeVisible();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally { await cdp.detach(); }
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try { await expect(page.getByLabel('שם הפריט', { exact: true })).toBeVisible(); }
+    finally { await page.mouse.up(); }
+  }
+}
+
+test('history row short tap restores, long press edits without restoring, and rename and kg sync', async ({ context, isMobile, page }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  await expect(entry(page)).toBeVisible();
+  await add(page, 'תפוזים');
+  await hold(page, row(page, 'תפוזים, כמות 1').locator('.item-text'), isMobile);
+  const name = page.getByLabel('שם הפריט', { exact: true });
+  await name.fill('תפוזים לסחיטה');
+  await expect(page.getByRole('button', { name: 'יח׳' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'ק״ג' }).click();
+  await page.getByLabel('כמות', { exact: true }).fill('0.5');
+  await page.getByLabel('הערה', { exact: true }).fill('טריים');
+  await page.getByRole('button', { name: 'שמירה' }).click();
+  const newName = 'תפוזים לסחיטה';
+  await expect(row(page, `${newName}, כמות 0.5 ק״ג`)).toContainText('טריים');
+  await buy(page, newName).click();
+  const history = page.getByRole('button', { name: `החזרת ${newName} לרשימה` });
+  const historyNameText = history.locator('bdi');
+  await hold(page, historyNameText, isMobile);
+  await expect(buy(page, newName)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'ק״ג' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('כמות', { exact: true })).toHaveValue('0.5');
+  if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('history-edit-android.png') });
+  await name.fill('תפוזים למיץ');
+  await page.getByLabel('כמות', { exact: true }).fill('0.8');
+  await page.getByLabel('הערה', { exact: true }).fill('גדולים');
+  await page.getByRole('button', { name: 'שמירה' }).click();
+  const restoreThroughName = page.getByRole('button', { name: 'החזרת תפוזים למיץ לרשימה' }).locator('bdi');
+  if (isMobile) await restoreThroughName.tap();
+  else await restoreThroughName.click();
+  await expect(row(page, 'תפוזים למיץ, כמות 0.8 ק״ג')).toContainText('גדולים');
+  await expect.poll(() => backend.snapshot.items.find(item => item.name === 'תפוזים למיץ')?.active).toBe(true);
+  expect(backend.snapshot.items.find(item => item.name === 'תפוזים למיץ')?.purchases).toEqual([{ quantity: .5, note: 'טריים', unit: 'kg' }]);
+});
+
+test('pencil edits history, exact rename collisions are blocked, remove preserves backlog and delete confirms', async ({ context, page }) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  await expect(entry(page)).toBeVisible();
+  await add(page, 'גבינה');
+  await add(page, 'ביצה');
+  await buy(page, 'גבינה').click();
+  const restore = page.getByRole('button', { name: 'החזרת גבינה לרשימה' });
+  const pencil = page.getByRole('button', { name: 'עריכת גבינה', exact: true });
+  await pencil.click();
+  await page.getByLabel('שם הפריט', { exact: true }).fill('ביצה');
+  await expect(page.getByText('כבר יש פריט בשם הזה.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'שמירה' })).toBeDisabled();
+  await restore.click();
+  await pencil.click();
+  await page.getByRole('button', { name: 'הסרה מהרשימה' }).click();
+  await expect(restore).toBeVisible();
+  await pencil.click();
+  await page.getByRole('button', { name: 'מחיקה', exact: true }).click();
+  const decision = page.getByRole('dialog');
+  await decision.getByRole('button', { name: 'ביטול' }).click();
+  await expect(restore).toBeVisible();
+  await page.getByRole('button', { name: 'מחיקה', exact: true }).click();
+  await decision.getByRole('button', { name: 'מחיקה לצמיתות' }).click();
+  await expect(restore).toHaveCount(0);
+  await expect.poll(() => backend.snapshot.items.some(item => item.name === 'גבינה')).toBe(false);
+  await add(page, 'גבינה');
+  await expect(row(page, 'גבינה, כמות 1')).toBeVisible();
+  await expect.poll(() => backend.snapshot.items.find(item => item.name === 'גבינה')?.purchases).toEqual([]);
+});
+
+test('Hebrew singular and plural trigger a warning; extending a name stays separate', async ({ context, page }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  await expect(entry(page)).toBeVisible();
+  await add(page, 'בננה');
+  await add(page, 'בננות');
+  const decision = page.getByRole('dialog');
+  await expect(decision).toContainText('בננה קיים ברשימה');
+  if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('duplicate-warning-android.png') });
+  await decision.getByRole('button', { name: 'מעבר לפריט הקיים' }).click();
+  await expect(row(page, 'בננה, כמות 1')).toBeFocused();
+  await expect(row(page, 'בננות, כמות 1')).toHaveCount(0);
+  await add(page, 'בננות');
+  await decision.getByRole('button', { name: 'הוספת פריט נפרד' }).click();
+  await expect(row(page, 'בננות, כמות 1')).toBeVisible();
+  await add(page, 'עגבניות');
+  await add(page, 'עגבניות שרי');
+  await expect(decision).not.toBeVisible();
+  await expect(row(page, 'עגבניות שרי, כמות 1')).toBeVisible();
+  await expect(row(page, 'עגבניות, כמות 1')).toBeVisible();
 });

@@ -4,7 +4,13 @@ export const MAX_QUANTITY = 999;
 // Preserve the storage key so a rename does not reset an existing list.
 export const STORAGE_KEY = 'sofrim:list:v1';
 
-export type Purchase = { quantity: number; note: string };
+export type Unit = 'each' | 'kg';
+export type Purchase = { quantity: number; note: string; unit?: Unit };
+export const unitOf = (item: Purchase): Unit => item.unit ?? 'each';
+export const detailsOf = ({ quantity, note, unit }: Purchase): Purchase => ({ quantity, note, ...(unit === 'kg' ? { unit } : {}) });
+export const validQuantity = (quantity: number, unit: Unit) => Number.isFinite(quantity) && quantity <= MAX_QUANTITY && (
+  unit === 'each' ? quantity >= 1 && Number.isInteger(quantity) : quantity >= .001 && Number(quantity.toFixed(3)) === quantity
+);
 export type Item = Purchase & { name: string };
 export type History = { name: string; purchases: Purchase[]; latest?: Purchase };
 export type List = { active: Item[]; history: History[] };
@@ -22,7 +28,7 @@ export function markBought(list: List, item: Item): List {
   return {
     active: list.active.filter(entry => entry.name !== item.name),
     history: [
-      { name: item.name, purchases: [{ quantity: item.quantity, note: item.note }, ...(previous?.purchases ?? [])].slice(0, 20) },
+      { name: item.name, purchases: [detailsOf(item), ...(previous?.purchases ?? [])].slice(0, 20) },
       ...list.history.filter(entry => entry.name !== item.name),
     ],
   };
@@ -32,7 +38,7 @@ export function markBought(list: List, item: Item): List {
 export function restoreItem(name: string, history?: History): Item {
   const item = newItem(name);
   const latest = history?.latest ?? history?.purchases[0];
-  return latest ? { ...item, quantity: latest.quantity, note: latest.note } : item;
+  return latest ? { ...item, ...detailsOf(latest) } : item;
 }
 
 export function updateItem(list: List, item: Item): List {
@@ -40,7 +46,7 @@ export function updateItem(list: List, item: Item): List {
     active: list.active.map(old => old.name === item.name ? item : old),
     // Keep edits for previously purchased items even if a later removal isn't a purchase.
     history: list.history.map(entry => entry.name === item.name ?
-      { ...entry, latest: { quantity: item.quantity, note: item.note } } : entry),
+      { ...entry, latest: detailsOf(item) } : entry),
   };
 }
 
@@ -61,8 +67,8 @@ const example: List = {
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object');
 function isPurchase(value: unknown): value is Purchase {
   if (!isRecord(value)) return false;
-  return typeof value.quantity === 'number' && Number.isInteger(value.quantity) &&
-    value.quantity >= 1 && value.quantity <= MAX_QUANTITY &&
+  return (value.unit === undefined || value.unit === 'each' || value.unit === 'kg') &&
+    typeof value.quantity === 'number' && validQuantity(value.quantity, value.unit ?? 'each') &&
     typeof value.note === 'string' && value.note.length <= MAX_NOTE;
 }
 function isName(value: unknown): value is string {

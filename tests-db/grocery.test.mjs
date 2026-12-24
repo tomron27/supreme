@@ -15,7 +15,9 @@ before(async () => {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated;
     create publication supabase_realtime;`);
-  await db.exec(await readFile(new URL('../supabase/migrations/20261224000100_shared_list.sql', import.meta.url), 'utf8'));
+  for (const migration of ['20261224000100_shared_list.sql', '20261224000200_history_edit_units.sql']) {
+    await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
+  }
   ({ id: listId } = (await db.query('select id from public.grocery_lists')).rows[0]);
   for (const user of [owner, otherMember, outsider]) await db.query('insert into auth.users values ($1)', [user]);
   for (const member of [owner, otherMember]) await db.query('insert into public.grocery_members values ($1, $2)', [listId, member]);
@@ -31,8 +33,8 @@ async function as(user, run) {
 }
 const snapshot = async () => (await db.query('select public.grocery_snapshot() as data')).rows[0].data;
 const apply = async (kind, name, opts = {}) => (await db.query(
-  'select public.grocery_apply($1, $2, $3, $4, $5, $6) as data',
-  [opts.id ?? randomUUID(), kind, name, opts.generation ?? null, opts.quantity ?? null, opts.note ?? null],
+  'select public.grocery_apply($1, $2, $3, $4, $5, $6, $7, $8) as data',
+  [opts.id ?? randomUUID(), kind, name, opts.generation ?? null, opts.quantity ?? null, opts.note ?? null, opts.newName ?? null, opts.unit ?? 'each'],
 )).rows[0].data;
 
 test('authorized household roles only; backend does not expose item table or direct list writes', async () => {
@@ -76,7 +78,7 @@ test('server updates are idempotent and concurrent stale writes do not touch a r
   await as(owner, async () => {
     const purchased = await apply('buy', name, { id: buyId, generation: addId });
     assert.equal(purchased.applied, true);
-    assert.deepEqual(purchased.snapshot.items[0].purchases, [{ quantity: 4, note: 'חדש' }]);
+    assert.deepEqual(purchased.snapshot.items[0].purchases, [{ quantity: 4, note: 'חדש', unit: 'each' }]);
     assert.equal((await apply('undo', name, { generation: buyId })).applied, false);
     assert.equal((await apply('add', name, { id: restoredId, generation: buyId })).applied, true);
   });
@@ -118,4 +120,49 @@ test('each item retains exactly the 20 most recent purchase records and removal 
     }
     assert.deepEqual(item().purchases.map(entry => entry.quantity), Array.from({ length: 20 }, (_, i) => 22 - i));
   });
+});
+
+
+test('rename keeps purchases, historical edits set last metadata, and hard deletion clears both', async () => {
+  const name = 'גבינה';
+  const renamed = 'גבינת שמנת';
+  const obj = (result, key) => result.snapshot.items.find(item => item.name === key);
+  let generation;
+  await as(owner, async () => {
+    const created = await apply('add', name);
+    generation = obj(created, name).generation;
+    await assert.rejects(() => apply('edit', name, { generation, quantity: .5, unit: 'each', note: '' }), { code: '22023' });
+    await assert.rejects(() => apply('edit', name, { generation, quantity: .0001, unit: 'kg', note: '' }), { code: '22023' });
+    const update = await apply('edit', name, { generation, quantity: .75, note: 'במבצע', unit: 'kg' });
+    assert.equal(obj(update, name).quantity, .75);
+    assert.equal(obj(update, name).unit, 'kg');
+    assert.equal((await apply('edit_history', name, { generation, quantity: 1, note: '' })).applied, false);
+    const bought = await apply('buy', name, { generation });
+    generation = obj(bought, name).generation;
+  });
+  await as(otherMember, async () => {
+    await apply('add', 'גבינה לבנה');
+    const collision = await apply('edit_history', name, { generation, quantity: .4, note: '', unit: 'kg', newName: 'גבינה לבנה' });
+    assert.equal(collision.applied, false);
+    const historical = await apply('edit_history', name, { generation, quantity: .5, note: 'פרוס', unit: 'kg', newName: renamed });
+    assert.equal(historical.applied, true);
+    assert.equal(obj(historical, name), undefined);
+    assert.deepEqual(obj(historical, renamed).purchases, [{ quantity: .75, note: 'במבצע', unit: 'kg' }]);
+    const restored = await apply('add', renamed, { generation });
+    assert.equal(obj(restored, renamed).quantity, .5);
+    assert.equal(obj(restored, renamed).note, 'פרוס');
+    generation = obj(restored, renamed).generation;
+  });
+  await as(owner, async () => {
+    const removal = await apply('remove', renamed, { generation });
+    assert.equal(obj(removal, renamed).purchases.length, 1);
+    generation = obj(removal, renamed).generation;
+    const deleted = await apply('delete_history', renamed, { generation });
+    assert.equal(obj(deleted, renamed), undefined);
+    const fresh = await apply('add', renamed);
+    assert.equal(obj(fresh, renamed).quantity, 1);
+    assert.equal(obj(fresh, renamed).unit, 'each');
+    assert.deepEqual(obj(fresh, renamed).purchases, []);
+  });
+  assert.equal((await db.query('select * from supreme_private.purchases where name in ($1,$2)', [name, renamed])).rows.length, 0);
 });

@@ -117,3 +117,31 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .signin .signin-error{color:#842d22;margin-block-start:10px}
 .sync-message{display:grid;gap:3px;padding:9px 12px;margin-block-end:13px;border:1px solid #d5ddd0;background:#f0f3ea;border-radius:12px;color:#375847;font-size:13px}
 .sync-notice{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.edit-name{margin-block-end:8px}
+.edit-name input{width:100%;padding-inline:8px}
+.edit-error{color:#842d22;font-size:12px;margin-block:4px 0}
+.edit-grid{grid-template-columns:1fr}
+.measure-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.stepper{inline-size:max-content}
+.weight-stepper input{width:54px}
+.unit-toggle{display:flex;padding:2px;gap:2px;border:1px solid #cbdacb;border-radius:10px;background:var(--paper)}
+.unit-toggle button{padding-inline:8px;min-inline-size:42px;min-block-size:39px;background:transparent;color:#40604f;font-size:14px;font-weight:700;border-radius:7px}
+.unit-toggle button[aria-pressed='true']{background:#deebdb;color:#154337}
+.edit-actions .delete{margin-inline-start:0}
+.edit-actions .remove-item{margin-inline-start:auto}
+.quantity.weight{display:flex;gap:3px;align-items:center;white-space:nowrap}
+.item-line,.history-line{touch-action:pan-y;user-select:none;-webkit-touch-callout:none}
+.history-list li{display:block;min-height:0;padding-inline-start:0}
+.history-line{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:2px}
+.history-line .reuse{justify-content:space-between;inline-size:100%;gap:8px;padding-inline:4px 6px;text-align:start;font-weight:650}
+.history-line .reuse svg{flex:none}
+.history-list .editor{margin-block-end:5px;border-radius:10px;background:#f8faf3;border:1px solid #dce5d8}
+.history-list .edit-actions .delete{margin-inline-start:auto}
+.decision-dialog{width:min(100% - 32px,480px);max-height:calc(100dvh - 32px);padding:19px 18px;border:1px solid var(--line);border-radius:17px;background:var(--paper);color:var(--ink);box-shadow:0 8px 32px rgb(25 49 36 / .28);overflow-wrap:anywhere}
+.decision-dialog::backdrop{background:rgb(15 37 29 / .45)}
+.decision-dialog h2{font-size:22px;margin-block-end:4px}
+.decision-dialog p{font-size:15px;color:var(--muted)}
+.decision-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block-start:12px}
+.decision-actions .quiet{padding-inline:9px;font-weight:650}
+.decision-actions .danger{background:#842d22}
+@media(min-width:360px){.shopping .edit-grid{grid-template-columns:auto minmax(0,1fr)}}
