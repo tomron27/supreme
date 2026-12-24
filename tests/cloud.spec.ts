@@ -451,7 +451,10 @@ test('history row short tap restores, long press edits without restoring, and re
   await login(page, buyer);
   await expect(entry(page)).toBeVisible();
   await add(page, 'תפוזים');
-  await hold(page, row(page, 'תפוזים, כמות 1').locator('.item-text'), isMobile);
+  if (isMobile) {
+    await page.getByRole('button', { name: 'פעולות עבור תפוזים', exact: true }).tap();
+    await page.getByRole('button', { name: 'עריכת תפוזים', exact: true }).tap();
+  } else await hold(page, row(page, 'תפוזים, כמות 1').locator('.item-text'), false);
   const name = page.getByLabel('שם הפריט', { exact: true });
   await name.fill('תפוזים לסחיטה');
   await expect(page.getByRole('button', { name: 'יח׳' })).toHaveAttribute('aria-pressed', 'true');

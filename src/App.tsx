@@ -82,8 +82,14 @@ function EditItem({ item, onSave, onCancel, existing }: {
   </form>;
 }
 
-function ItemRow({ scope, onLongPress, onTap, children }: { scope: Scope; onLongPress: () => void; onTap?: () => void; children: ReactNode }) {
-  const gestures = useLongPress(onLongPress);
+function ItemRow({ scope, onLongPress, onTouchHold, onTap, children }: {
+  scope: Scope; onLongPress: () => void; onTouchHold?: () => void; onTap?: () => void; children: ReactNode;
+}) {
+  const isTouch = (pointerType: string) => scope === 'active' && (pointerType === 'touch' || pointerType === 'pen');
+  const gestures = useLongPress(pointerType => {
+    if (isTouch(pointerType)) onTouchHold?.();
+    else onLongPress();
+  }, pointerType => !isTouch(pointerType) || !!onTouchHold);
   return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures} onClick={event => {
     if (event.target instanceof Element && !event.target.closest('button,[data-row-control]')) onTap?.();
   }}>{children}</div>;
@@ -118,6 +124,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const rows = useRef(new Map<string, HTMLLIElement>());
   const input = useRef<HTMLInputElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
+  const shoppingTitle = useRef<HTMLDivElement>(null);
+  const focusSortControl = useRef(false);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const focusAfterEdit = useRef<Editor | null>(null);
   const focusNewEditor = useRef(false);
@@ -302,6 +310,27 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     setUndo({ kind: 'undo', name: item.name, removal, position, item });
   }
 
+  useEffect(() => {
+    if (reorderMode && list.active.length < 2) setReorderMode(false);
+  }, [reorderMode, list.active.length]);
+
+  useEffect(() => {
+    if (!focusSortControl.current) return;
+    focusSortControl.current = false;
+    shoppingTitle.current?.querySelector<HTMLButtonElement>(canReorder ? '.reorder-done' : '.list-menu-trigger')?.focus({ preventScroll: true });
+  }, [canReorder]);
+
+  function startReorder(fromMenu = false) {
+    focusSortControl.current = fromMenu;
+    setAlphabetical(false);
+    setReorderMode(true);
+  }
+
+  function finishReorder() {
+    focusSortControl.current = true;
+    setReorderMode(false);
+  }
+
   function focusListMenu() { shell.current?.querySelector<HTMLButtonElement>('.compact-top-menu .list-menu-trigger')?.focus({ preventScroll: true }); }
   const actions = <>
     <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle}
@@ -343,15 +372,16 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           </form>
         </div>
 
-        <div className="section-title shopping-title">
+        <div className={`section-title shopping-title${canReorder ? ' reordering' : ''}`} ref={shoppingTitle}>
           <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
           <span className="counter" dir="ltr">{list.active.length}</span>
           <div className="shopping-tools">
+            {canReorder ? <button type="button" className="primary reorder-done" onClick={finishReorder}>{t.reorderDone}</button> :
             <ListMenu className="compact-sort" label={t.sortTitle} icon={<><Icon name="sort" size={17}/>{t.sortTitle}{alphabetical && <span className="sort-state">{t.sortAlphabet}</span>}</>}>
               <button type="button" className="quiet" aria-label={t.sortManualLabel} aria-pressed={!alphabetical} onClick={() => setAlphabetical(false)}>{t.sortManual}</button>
-              <button type="button" className="quiet" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => { setAlphabetical(true); setReorderMode(false); }}>{t.sortAlphabet}</button>
-              {list.active.length > 1 && <button type="button" className="quiet" onClick={() => { setAlphabetical(false); setReorderMode(!reorderMode); }}>{reorderMode ? t.reorderDone : t.reorderStart}</button>}
-            </ListMenu>
+              <button type="button" className="quiet" aria-label={t.sortAlphabetLabel} aria-pressed={alphabetical} onClick={() => setAlphabetical(true)}>{t.sortAlphabet}</button>
+              {list.active.length > 1 && <button type="button" className="quiet" onClick={() => startReorder(true)}>{t.reorderStart}</button>}
+            </ListMenu>}
           </div>
         </div>
         <p id="sort-hint" className="sr-only">{t.sortHint}</p>
@@ -359,7 +389,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           <ul className={`active-list${canReorder ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {displayed.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
-              <ItemRow scope="active" onTap={() => buy(item)} onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
+              <ItemRow scope="active" onTap={() => buy(item)}
+                onTouchHold={!canReorder && !editing && list.active.length > 1 ? () => startReorder() : undefined} onLongPress={() => { if (!isEditing(item, 'active')) openEditor(item, 'active'); }}>
                 <button className="purchase-button" type="button" aria-label={t.markBought(item.name)} onClick={() => buy(item)}>
                   <span className="check-button"><span className="checkbox"><Icon name="check" size={14}/></span></span>
                   <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</span>

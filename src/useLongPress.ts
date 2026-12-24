@@ -3,10 +3,10 @@ import type { MouseEvent, PointerEvent } from 'react';
 
 const control = (target: EventTarget) => target instanceof Element && target.closest('[data-row-control]');
 
-export function useLongPress(onPress: (target: HTMLElement) => void) {
+export function useLongPress(onPress: (pointerType: string) => void, enabled: (pointerType: string) => boolean) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const point = useRef<{ x: number; y: number; id: number } | null>(null);
-  const clickBlock = useRef(0);
+  const clickBlock = useRef(false);
   function cancel() {
     clearTimeout(timer.current);
     point.current = null;
@@ -16,12 +16,13 @@ export function useLongPress(onPress: (target: HTMLElement) => void) {
     onPointerDown(event: PointerEvent<HTMLElement>) {
       if (!event.isPrimary || event.button !== 0 || control(event.target)) return;
       cancel();
-      clickBlock.current = 0;
+      clickBlock.current = false;
+      if (!enabled(event.pointerType)) return;
       point.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      const target = event.currentTarget;
+      const { pointerType } = event;
       timer.current = setTimeout(() => {
-        clickBlock.current = Date.now() + 900;
-        onPress(target);
+        clickBlock.current = true;
+        onPress(pointerType);
       }, 550);
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
@@ -30,8 +31,8 @@ export function useLongPress(onPress: (target: HTMLElement) => void) {
     onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel,
     onContextMenu(event: MouseEvent<HTMLElement>) { if (point.current && !control(event.target)) event.preventDefault(); },
     onClickCapture(event: MouseEvent<HTMLElement>) {
-      if (Date.now() < clickBlock.current && !control(event.target) && event.detail > 0) {
-        event.preventDefault(); event.stopPropagation(); clickBlock.current = 0;
+      if (clickBlock.current && !control(event.target) && event.detail > 0) {
+        event.preventDefault(); event.stopPropagation(); clickBlock.current = false;
       }
     },
   };

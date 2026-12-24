@@ -448,6 +448,10 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   await page.getByRole('button', { name: 'הזזת פסטה', exact: true }).press('Home');
   const expected = ['פסטה', 'עגבניות שרי', 'חלב', 'לחם מחמצת'];
   await expect(items).toHaveText(expected);
+  const done = page.getByRole('button', { name: 'סיום', exact: true });
+  await done.press('Enter');
+  await expect(done).toHaveCount(0);
+  await expect(sortMenu(page)).toBeFocused();
   await sortMenu(page).click();
   await alpha.click();
   await expect(sortMenu(page)).toBeFocused();
@@ -470,6 +474,56 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   await alpha.click();
   await page.reload();
   await expect(items).toHaveText(expected);
+});
+
+test('touch hold enters reorder, a swipe scrolls, and a drag survives Done and reload', async ({ page, context, isMobile }) => {
+  test.skip(!isMobile, 'Exercises native touch events on the mobile project');
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto('/');
+  const items = page.locator('.active-list .item-name');
+  const original = await items.allTextContents();
+  const done = page.getByRole('button', { name: 'סיום', exact: true });
+  const cdp = await context.newCDPSession(page);
+  const point = async (target: ReturnType<Page['locator']>, fraction = .5) => {
+    const box = (await target.boundingBox())!;
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * fraction) };
+  };
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+  try {
+    const third = await point(items.nth(2));
+    await touch('touchStart', third);
+    await touch('touchMove', { ...third, y: third.y - 40 });
+    await touch('touchMove', { ...third, y: third.y - 135 });
+    await touch('touchEnd');
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(10);
+    await expect(done).toHaveCount(0);
+    await expect(items).toHaveText(original);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.evaluate(() => scrollTo(0, 0));
+    await touch('touchStart', await point(items.first()));
+    await expect(done).toBeVisible();
+    await touch('touchEnd');
+    await expect(items).toHaveText(original);
+    await expect(page.locator('.editor')).toHaveCount(0);
+    const handle = await point(page.locator('.sort-handle').first());
+    const target = await point(page.locator('.active-list .item').nth(2), .8);
+    await touch('touchStart', handle);
+    await touch('touchMove', { x: target.x, y: target.y - 15 });
+    await touch('touchMove', target);
+    await touch('touchEnd');
+    const reordered = [original[1], original[2], original[0], original[3]];
+    await expect(items).toHaveText(reordered);
+    await done.tap();
+    await expect(done).toHaveCount(0);
+    await expect(page.locator('.sort-handle')).toHaveCount(0);
+    await page.reload();
+    await expect(items).toHaveText(reordered);
+    await items.first().tap();
+    await expect(items).toHaveText(reordered.slice(1));
+    await expect(done).toHaveCount(0);
+    await hasNoOverflow(page);
+  } finally { await cdp.detach(); }
 });
 
 test('export previews the current view, copies text, downloads a file and prints only the chosen items', async ({ page, context, isMobile }) => {

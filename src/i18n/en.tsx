@@ -87,7 +87,7 @@ export const en = {
   rowActions: (name: string) => `Actions for ${name}`,
   accountSettings: "Account settings",
   reorderStart: "Reorder manually",
-  reorderDone: "Done reordering",
+  reorderDone: "Done",
   compactAdd: "Add item",
   sortTitle: "Sort",
   sortManual: "None",
