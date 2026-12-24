@@ -16,13 +16,18 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `${out}/sofrim-${label}.png`, fullPage: label !== 'android' });
   }
-  await mobile.getByRole('combobox').fill('חלב');
-  await mobile.getByRole('option', { name: /כבר ברשימה/ }).waitFor();
-  await mobile.screenshot({ path: `${out}/sofrim-android-duplicate.png` });
-  await mobile.getByRole('combobox').press('Escape');
-  await mobile.getByRole('button', { name: 'החזרת בננות לרשימה' }).tap();
-  await mobile.getByRole('button', { name: 'עריכת בננות' }).tap();
-  await mobile.screenshot({ path: `${out}/sofrim-android-edit.png` });
+  for (const [label, page] of [['android', mobile], ['narrow', narrow], ['desktop', desktop]]) {
+    const entry = page.getByRole('combobox');
+    await entry.fill('חלב');
+    await page.getByRole('option', { name: /כבר ברשימה/ }).waitFor();
+    await page.screenshot({ path: `${out}/sofrim-${label}-duplicate.png` });
+    await entry.press('Escape');
+    await page.getByRole('button', { name: 'החזרת בננות לרשימה' }).click();
+    await page.getByRole('button', { name: 'עריכת בננות' }).click();
+    await page.getByLabel('כמות', { exact: true }).fill('12');
+    await page.getByLabel('הערה', { exact: true }).fill('רק אם יש Oatly (1L)');
+    await page.screenshot({ path: `${out}/sofrim-${label}-edit.png` });
+  }
 } finally {
   await browser.close();
 }

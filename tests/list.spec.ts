@@ -103,6 +103,9 @@ test('320px layout wraps long inputs and controls', async ({ page }) => {
   await hasNoOverflow(page);
   await entry(page).press('Enter');
   await edit(page, name).click();
+  const stepper = (await page.locator('.stepper').boundingBox())!;
+  const noteField = (await page.locator('.note-field').boundingBox())!;
+  expect(noteField.y).toBeGreaterThanOrEqual(stepper.y + stepper.height);
   await page.getByLabel('הערה', { exact: true }).fill('M'.repeat(160));
   await hasNoOverflow(page);
   await page.getByRole('button', { name: 'שמירה' }).click();
@@ -130,4 +133,68 @@ test('production cache reloads offline, retains locally saved data and has decla
   await expect(row(page, 'טחינה, כמות 1')).toBeVisible();
   await page.getByRole('button', { name: 'סימון טחינה כנקנה' }).click();
   await expect(page.getByRole('button', { name: 'החזרת טחינה לרשימה' })).toBeVisible();
+});
+
+test('Hebrew layout mirrors the interface without reversing the mark, quantity or mixed input', async ({ page }) => {
+  const x = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'he');
+  await expect(page.locator('.brand-wordmark')).toHaveText('SOFRIM');
+  await expect(page.locator('.brand-wordmark')).toHaveCSS('direction', 'ltr');
+  expect(await x('.brand-icon')).toBeGreaterThan(await x('.brand-wordmark'));
+  expect(await x('.brand-wordmark')).toBeGreaterThan(await x('.device'));
+  expect(await x('.hero-copy')).toBeGreaterThan(await x('.grocery-art'));
+  if (page.viewportSize()!.width >= 760) expect(await x('.shopping')).toBeGreaterThan(await x('.history'));
+  expect(await x('.add-input')).toBeGreaterThan(await x('.add-button'));
+  expect(await x('.check-button')).toBeGreaterThan(await x('.item-text'));
+  expect(await x('.item-text')).toBeGreaterThan(await x('.quantity'));
+  expect(await x('.quantity')).toBeGreaterThan(await x('.item-edit'));
+  expect(await x('.history-list bdi')).toBeGreaterThan(await x('.reuse'));
+  await expect(entry(page)).toHaveCSS('direction', 'rtl');
+
+  await entry(page).fill('חלב');
+  await expect(entry(page)).toHaveCSS('direction', 'rtl');
+  expect(await x('.choice-icon')).toBeGreaterThan(await x('.choices bdi'));
+  const name = 'Oatly חלב שיבולת שועל (1L)';
+  await entry(page).fill(name);
+  await expect(entry(page)).toHaveCSS('direction', 'ltr');
+  await expect(page.getByRole('option').first().locator('bdi').first()).toHaveCSS('direction', 'ltr');
+  await entry(page).press('Enter');
+
+  await edit(page, name).click();
+  expect(await x('.stepper')).toBeGreaterThan(await x('.note-field'));
+  expect(await x('.stepper button:first-child')).toBeLessThan(await x('#edit-quantity'));
+  expect(await x('#edit-quantity')).toBeLessThan(await x('.stepper button:last-child'));
+  expect(await x('.edit-actions .primary')).toBeGreaterThan(await x('.edit-actions .delete'));
+  const qty = page.getByLabel('כמות', { exact: true });
+  await qty.fill('12');
+  const note = page.getByLabel('הערה', { exact: true });
+  await expect(note).toHaveCSS('direction', 'rtl');
+  await note.fill('רק במבצע (Oatly 1L)');
+  await expect(note).toHaveCSS('direction', 'rtl');
+  await note.fill('Oatly (1L) רק במבצע');
+  await expect(note).toHaveCSS('direction', 'ltr');
+  await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+  const item = row(page, `${name}, כמות 12`);
+  await expect(item.locator('.item-name')).toHaveCSS('direction', 'ltr');
+  await expect(item.locator('.item-note')).toHaveCSS('direction', 'ltr');
+  expect(await item.locator('.item-note').evaluate(el =>
+    el.parentElement!.getBoundingClientRect().right - el.getBoundingClientRect().right)).toBeLessThan(1);
+  const badge = item.locator('.quantity');
+  await expect(badge).toHaveText('×12');
+  await expect(badge).toHaveCSS('direction', 'ltr');
+  const coordinates = await badge.evaluate(el => {
+    const r = document.createRange();
+    r.setStart(el.firstChild!, 0);
+    r.setEnd(el.firstChild!, 1);
+    const sign = r.getBoundingClientRect().x;
+    r.setStart(el.lastChild!, 0);
+    r.setEnd(el.lastChild!, 1);
+    return { sign, number: r.getBoundingClientRect().x };
+  });
+  expect(coordinates.sign).toBeLessThan(coordinates.number);
+  await item.locator('.check-button').click();
+  await expect(page.locator('.toast bdi')).toHaveText(name);
+  await expect(page.locator('.toast bdi')).toHaveCSS('direction', 'ltr');
+  await hasNoOverflow(page);
 });

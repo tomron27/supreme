@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { GroceryArt, Icon } from './art';
+import { Brand } from './Brand';
 import { loadList, markBought, MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, newItem, pastSuggestions, STORAGE_KEY } from './model';
 import type { History, Item, List } from './model';
 
 type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
-type Undo = { text: string; apply: (list: List) => List | null };
+type Undo = { name: string; status: string; apply: (list: List) => List | null };
 
 function EditItem({ item, history, onSave, onCancel, onDelete }: {
   item: Item; history?: History; onSave: (item: Item) => void; onCancel: () => void; onDelete: () => void;
@@ -27,19 +28,19 @@ function EditItem({ item, history, onSave, onCancel, onDelete }: {
         <label htmlFor="edit-quantity">כמות</label>
         <div className="stepper" dir="ltr">
           <button type="button" className="quiet" aria-label="הפחתת כמות" disabled={!valid || n <= 1} onClick={() => setQuantity(String(n - 1))}><Icon name="minus" size={15}/></button>
-          <input id="edit-quantity" type="text" inputMode="numeric" maxLength={3} pattern="[0-9]+" required value={quantity}
+          <input id="edit-quantity" dir="ltr" type="text" inputMode="numeric" maxLength={3} pattern="[0-9]+" required value={quantity}
             onChange={event => setQuantity(event.target.value.replace(/[^0-9]/g, ''))}/>
           <button type="button" className="quiet" aria-label="הגדלת כמות" disabled={!valid || n >= MAX_QUANTITY} onClick={() => setQuantity(String(n + 1))}><Icon name="plus" size={15}/></button>
         </div>
       </div>
       <div className="note-field">
         <label htmlFor="edit-note">הערה</label>
-        <input id="edit-note" maxLength={MAX_NOTE} placeholder="למשל: רק אם יש במבצע" dir="auto" value={note} onChange={event => setNote(event.target.value)}/>
+        <input id="edit-note" maxLength={MAX_NOTE} placeholder="למשל: רק אם יש במבצע" dir={note ? 'auto' : 'rtl'} value={note} onChange={event => setNote(event.target.value)}/>
       </div>
     </div>
     {((suggestions.quantity && suggestions.quantity !== n) || (suggestions.note && suggestions.note !== note)) && <div className="suggested-fields">
       <span className="muted">מקניות קודמות:</span>
-      {suggestions.quantity && suggestions.quantity !== n && <button className="chip" type="button" onClick={() => setQuantity(String(suggestions.quantity))}>כמות {suggestions.quantity}</button>}
+      {suggestions.quantity && suggestions.quantity !== n && <button className="chip" type="button" onClick={() => setQuantity(String(suggestions.quantity))}>כמות <bdi dir="ltr">{suggestions.quantity}</bdi></button>}
       {suggestions.note && suggestions.note !== note && <button className="chip" type="button" onClick={() => setNote(suggestions.note!)}>הערה: <bdi>{suggestions.note}</bdi></button>}
     </div>}
     <div className="edit-actions">
@@ -172,9 +173,9 @@ export default function App() {
     setList(next);
     if (editing === item.name) setEditing(null);
     listHeading.current?.focus({ preventScroll: true });
-    const text = bought ? `${item.name}: סומן כנקנה` : `${item.name}: הוסר מהרשימה`;
-    setAnnouncement(text);
-    setUndo({ text, apply: current => {
+    const status = bought ? 'סומן כנקנה' : 'הוסר מהרשימה';
+    setAnnouncement(`${item.name}: ${status}`);
+    setUndo({ name: item.name, status, apply: current => {
       if (current.active.some(row => row.name === item.name)) return null;
       const active = current.active.slice();
       active.splice(position, 0, item);
@@ -189,7 +190,7 @@ export default function App() {
 
   return <main className="shell">
     <header className="topbar">
-      <div className="brand"><span className="brand-icon"><Icon name="basket" size={24}/></span><strong>סופרים</strong></div>
+      <Brand/>
       <div className="device"><span className="dot"/>אב־טיפוס מקומי</div>
     </header>
 
@@ -197,7 +198,7 @@ export default function App() {
       <div className="hero-copy">
         <div className="hero-kicker"><span/> הרשימה שלי</div>
         <h1 id="title">רשימת הקניות</h1>
-        <p>{list.active.length === 0 ? 'אין פריטים לקנייה' : list.active.length === 1 ? 'פריט אחד לקנייה' : <>{list.active.length} פריטים לקנייה</>}</p>
+        <p>{list.active.length === 0 ? 'אין פריטים לקנייה' : list.active.length === 1 ? 'פריט אחד לקנייה' : <><bdi dir="ltr">{list.active.length}</bdi> פריטים לקנייה</>}</p>
       </div>
       <GroceryArt/>
     </section>
@@ -213,7 +214,7 @@ export default function App() {
             <input id="item-entry" ref={input} className="add-input" role="combobox" aria-autocomplete="list"
               aria-expanded={dropdown} aria-controls={dropdown ? 'item-matches' : undefined}
               aria-activedescendant={dropdown && choiceIndex >= 0 ? `choice-${choiceIndex}` : undefined}
-              type="text" dir="auto" autoComplete="off" enterKeyHint="go" maxLength={MAX_NAME}
+              type="text" dir={query ? 'auto' : 'rtl'} autoComplete="off" enterKeyHint="go" maxLength={MAX_NAME}
               placeholder="מה צריך לקנות?" value={query} onFocus={() => setShowChoices(true)} onKeyDown={inputKeys}
               onChange={event => { setQuery(event.target.value); setShowChoices(true); setChoiceIndex(-1); }}/>
             <button className="primary add-button" type="submit" aria-label={activeMatch ? 'מעבר לפריט הקיים' : historyMatch ? 'החזרה לרשימה' : 'הוספת פריט'}>
@@ -224,21 +225,21 @@ export default function App() {
               {choices.map((choice, index) => <li key={`${choice.type}:${choice.name}`} id={`choice-${index}`} role="option"
                 aria-selected={index === choiceIndex} onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)}>
                 <span className="choice-icon"><Icon name={choice.type === 'active' ? 'arrow' : choice.type === 'history' ? 'history' : 'plus'} size={18}/></span>
-                <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? `כבר ברשימה · כמות ${choice.quantity}` : choice.type === 'history' ? 'נקנה בעבר · החזרה לרשימה' : 'הוספת פריט חדש'}</small></span>
+                <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? <>כבר ברשימה · כמות <bdi dir="ltr">{choice.quantity}</bdi></> : choice.type === 'history' ? 'נקנה בעבר · החזרה לרשימה' : 'הוספת פריט חדש'}</small></span>
               </li>)}
             </ul>}
           </form>
           <p className="composer-hint">אפשר להקליד גם שם של פריט שכבר קנית.</p>
         </div>
 
-        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>לקנייה</h2><span className="counter">{list.active.length}</span></div>
+        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>לקנייה</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
         {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>הרשימה ריקה</strong><span>אפשר להוסיף פריט חדש למעלה או להחזיר פריט מקנייה קודמת.</span></div> :
           <ul className="active-list" aria-label="פריטים לקנייה">
             {list.active.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(item.name, node); else rows.current.delete(item.name); }}
               tabIndex={-1} className={`item ${highlight === item.name ? 'highlight' : ''}`} aria-label={`${item.name}, כמות ${item.quantity}`}>
               <div className="item-line">
                 <button className="check-button" type="button" aria-label={`סימון ${item.name} כנקנה`} onClick={() => remove(item, true)}><span className="checkbox"><Icon name="check" size={14}/></span></button>
-                <div className="item-text"><bdi className="item-name" dir="auto">{item.name}</bdi>{item.note && <bdi className="item-note" dir="auto">{item.note}</bdi>}</div>
+                <div className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>{item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}</div>
                 <bdi className="quantity" aria-label={`כמות ${item.quantity}`}>×{item.quantity}</bdi>
                 <button className="item-edit quiet" type="button" aria-label={`עריכת ${item.name}`} aria-expanded={editing === item.name}
                   onClick={() => { if (editing === item.name) closeEditor(); else { focusNewEditor.current = true; setEditing(item.name); } }}><Icon name={editing === item.name ? 'close' : 'edit'} size={18}/></button>
@@ -251,7 +252,7 @@ export default function App() {
       </section>
 
       <section className="history" aria-labelledby="history-title">
-        <div className="section-title history-title"><div className="history-icon"><Icon name="history" size={20}/></div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>נקנו בעבר</h2><span className="counter">{reusable.length}</span></div>
+        <div className="section-title history-title"><div className="history-icon"><Icon name="history" size={20}/></div><h2 id="history-title" ref={historyHeading} tabIndex={-1}>נקנו בעבר</h2><span className="counter" dir="ltr">{reusable.length}</span></div>
         <p className="history-hint">אפשר להחזיר לרשימה בלחיצה.</p>
         {reusable.length === 0 ? <p className="history-empty">אין כרגע פריטים להחזרה.</p> : <ul className="history-list" aria-label="פריטים שאפשר להחזיר">
           {(historyExpanded ? reusable : reusable.slice(0, 3)).map(entry => <li key={entry.name}>
@@ -268,7 +269,7 @@ export default function App() {
 
     <footer><Icon name="local" size={17}/> הנתונים נשמרים בדפדפן הזה בלבד.</footer>
     <p className="sr-only" role="status">{announcement}</p>
-    {undo && <div className="toast"><span>{undo.text}</span><button type="button" onClick={() => {
+    {undo && <div className="toast"><span><bdi>{undo.name}</bdi>: {undo.status}</span><button type="button" onClick={() => {
       const restored = undo.apply(list);
       if (restored) { setList(restored); setAnnouncement('הפעולה בוטלה'); }
       else setAnnouncement('הפריט כבר נמצא ברשימה');
