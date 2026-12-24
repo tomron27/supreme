@@ -729,7 +729,16 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   await settings.getByText('חיבור לסוכן',{exact:true}).click();
   await expect(settings.getByText('Agent test list',{exact:true})).toBeVisible();
   await expect(settings.getByRole('checkbox')).toHaveCount(0);
-  await expect(settings.getByRole('button',{name:'יצירת גישה לסוכן'})).toBeEnabled();
+  const mandatoryName=settings.getByLabel('שם החיבור (חובה)');
+  const createAccess=settings.getByRole('button',{name:'יצירת גישה לסוכן'});
+  await expect(mandatoryName).toBeVisible();
+  await expect(mandatoryName).toHaveAttribute('required','');
+  await expect(settings.locator('.api-advanced input:not([type=checkbox])')).toHaveCount(0);
+  await expect(createAccess).toBeDisabled();
+  await mandatoryName.fill('   ');
+  await expect(createAccess).toBeDisabled();
+  await mandatoryName.fill('Kitchen agent');
+  await expect(createAccess).toBeEnabled();
   if(isMobile){
     await page.setViewportSize({width:320,height:790});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -737,6 +746,7 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   }
   await settings.getByRole('button',{name:'יצירת גישה לסוכן'}).click();
   await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toBeVisible();
+  await expect(settings.getByRole('region',{name:'איך מחברים את הסוכן?'})).toContainText('מפתח הגישה שומרים בכספת');
   await expect(settings.locator('textarea')).toHaveCount(0);
   if(isMobile)await settings.screenshot({path:testInfo.outputPath('agent-connect-copy-mobile.png')});
   await settings.getByRole('button',{name:'העתקת פרטי חיבור'}).click();
@@ -749,7 +759,7 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   await expect(settings.locator('.api-tokens li').first()).toContainText('הוספה וסימון כנקנה');
   await expect(settings.locator('.api-tokens li').first()).not.toContainText('שיתוף');
   await settings.getByText('אפשרויות מתקדמות',{exact:true}).click();
-  await settings.getByLabel('שם החיבור (לא חובה)').fill('Kitchen helper');
+  await mandatoryName.fill('Kitchen helper');
   await settings.getByRole('checkbox',{name:/הוספה/}).uncheck();
   await settings.getByRole('checkbox',{name:/לאפשר שיתוף/}).check();
   await settings.getByRole('checkbox',{name:/לאפשר עריכה/}).check();

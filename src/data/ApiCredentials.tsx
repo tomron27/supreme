@@ -8,7 +8,7 @@ type TokenInfo = { id: string; label: string; listId: string; listName: string |
 const tokenPattern = /^sup_v1_[0-9a-f]{64}$/;
 
 export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; defaultList?: string }) {
-  const { language, messages: t } = useLocale();
+  const { messages: t } = useLocale();
   const id = useId();
   const [tokens, setTokens] = useState<TokenInfo[] | null>(null);
   const [pick, setPick] = useState(defaultList || '');
@@ -26,7 +26,7 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
   const chosen = lists.find(list => list.id === pick);
   const labelFor = (list:ListSummary) => list.legacy?t.shoppingList:list.name;
   const connection = secret ? `Supreme URL: ${location.origin}/agent.html\nSupreme access key: ${secret}` : '';
-  const docs = <a href="/agent.html">{t.apiDocs}</a>;
+  const docs = <a href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiDocs}</a>;
 
   async function refresh() {
     const result = await client!.rpc('supreme_list_api_tokens').abortSignal(AbortSignal.timeout(8000));
@@ -36,11 +36,11 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
 
   async function mint(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!chosen || busy || secret) return;
-    const fallback=`${t.apiDefaultName} ${Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short'}).format(new Date())}`;
+    const connectionName=label.trim();
+    if (!chosen || busy || secret || !connectionName) return;
     setSecret(null); setStatus(null); setBusy(true);
     try {
-      const result = await client!.rpc('supreme_create_scoped_api_token', { p_list: chosen.id, p_label: label.trim() || fallback, p_write: write,
+      const result = await client!.rpc('supreme_create_scoped_api_token', { p_list: chosen.id, p_label: connectionName, p_write: write,
         p_share: share && chosen.role === 'owner',p_manage:manage,p_delete_history:purge }).abortSignal(AbortSignal.timeout(10000));
       if (result.error) throw result.error;
       if (!result.data || typeof result.data.token !== 'string' || !tokenPattern.test(result.data.token)) throw new Error('Invalid one-time response');
@@ -79,7 +79,7 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
     else { setSecret(null); setTokens(null); setStatus(null); setLabel(''); setWrite(true); setShare(false); setManage(false); setPurge(false); setAdvanced(false); setPick(defaultList || ''); }
   }}>
     <summary>{t.apiTitle}</summary>
-    <p>{t.apiIntro}</p>
+    <p>{t.apiIntro} {docs}</p>
     {lists.length>0 && !secret && <form onSubmit={mint} autoComplete="off">
       {defaultList && chosen && <p className="api-target">{t.apiTarget} <strong><bdi>{labelFor(chosen)}</bdi></strong></p>}
       {!defaultList && <>
@@ -89,21 +89,21 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
           {lists.map(list => <option key={list.id} value={list.id}>{labelFor(list)}</option>)}
         </select>
       </>}
+      <label htmlFor={`${id}-label`}>{t.apiLabel}</label>
+      <input id={`${id}-label`} maxLength={60} value={label} disabled={busy} onChange={e=>setLabel(e.target.value)} required/>
       <p className="api-default">{[write?t.apiDefaultAccess:t.apiRead,manage?t.apiManageShort:'',purge?t.apiDeleteHistoryShort:'',share?t.apiShareShort:''].filter(Boolean).join(' · ')}</p>
-      <button className="primary" type="submit" disabled={busy || !chosen}>{t.apiMint}</button>
+      <button className="primary" type="submit" disabled={busy || !chosen || !label.trim()}>{t.apiMint}</button>
       <details className="api-advanced" open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)}>
         <summary>{t.apiAdvanced}</summary>
-        <label htmlFor={`${id}-label`}>{t.apiLabel}</label>
-        <input id={`${id}-label`} maxLength={60} value={label} disabled={busy} onChange={e=>setLabel(e.target.value)}/>
         <label className="api-permission"><input type="checkbox" checked={write} disabled={busy} onChange={e=>setWrite(e.target.checked)}/>{t.apiWrite}</label>
         <label className="api-permission"><input type="checkbox" checked={manage} disabled={busy} onChange={e=>setManage(e.target.checked)}/>{t.apiManage}</label>
         <label className="api-permission"><input type="checkbox" checked={purge} disabled={busy} onChange={e=>setPurge(e.target.checked)}/>{t.apiDeleteHistory}</label>
         {chosen?.role==='owner' && <label className="api-permission"><input type="checkbox" checked={share} disabled={busy} onChange={e=>setShare(e.target.checked)}/>{t.apiShare}</label>}
-        <p>{docs}</p>
       </details>
     </form>}
-    {secret && <section className="api-secret" aria-label={t.apiOneTime}>
-      <p><strong>{t.apiOneTime}</strong> {t.apiPaste}</p>
+    {secret && <section className="api-secret" aria-label={t.apiHandoff}>
+      <p className="api-handoff-title"><strong>{t.apiHandoff}</strong></p>
+      <ol className="api-handoff-steps"><li>{t.apiOneTime}</li><li>{t.apiPaste}</li></ol>
       {status==='copyError' && <textarea ref={raw} aria-label={t.apiConnection} dir="ltr" readOnly autoComplete="off" spellCheck={false} value={connection} onFocus={e=>e.currentTarget.select()}/>}
       <button type="button" className="primary" onClick={()=>void copy()}>{t.apiCopy}</button>
       <button type="button" className="quiet" onClick={()=>{setSecret(null);setStatus(null);}}>{t.close}</button>

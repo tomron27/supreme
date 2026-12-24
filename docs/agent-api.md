@@ -1,6 +1,6 @@
 # Supreme Agent API v1
 
-Open the list in Supreme and choose **Connect an agent**, then **Create agent access**. The default allows that agent to read, add or restore items, and mark them bought on that list. Open **Advanced** to choose read-only access, name the connection, allow editing/reordering/removing, separately allow permanent deletion of bought items, or (for the list owner) allow sharing with already registered accounts. Existing keys never gain additional permissions automatically.
+Open the list in Supreme and choose **Connect an agent**, enter a connection name, and select **Create agent access**. The default allows that agent to read, add or restore items, and mark them bought on that list. Open **Advanced** to choose read-only access, allow editing/reordering/removing, separately allow permanent deletion of bought items, or (for the list owner) allow sharing with already registered accounts. Existing keys never gain additional permissions automatically.
 
 **Copy connection details** once. The bundle includes the app URL and a separate access key. The URL alone grants no permissions. Place the key in the agent's secure credential setup or secret store, never in the URL, chat, screenshots, or source control. It does not expire. Use **Disconnect** in Supreme to revoke it immediately. A key cannot access other lists or create accounts, even for a Supreme admin.
 
