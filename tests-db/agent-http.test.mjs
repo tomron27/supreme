@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Readable } from 'node:stream';
-import { makeHandler } from '../server/supreme-agent-api.mjs';
+import { makeHandler, makeSetupHandler } from '../server/supreme-agent-api.mjs';
 
 const credential = `sup_v1_${randomBytes(32).toString('hex')}`;
 const id = randomUUID(), operationId = randomUUID();
 const root = '/api/v1/lists';
 const authorization = `Bearer ${credential}`;
-async function request(dispatch, { method='GET', url=root, headers={}, body, chunks }={}) {
+async function request(dispatch, { method='GET', url=root, headers={}, body, chunks, setup=false }={}) {
   const result = { headers:{} };
   const parts = chunks ?? (body === undefined ? [] : [typeof body === 'string' ? body : JSON.stringify(body)]);
   const req = Object.assign(Readable.from(parts),{method,url,headers});
   Object.defineProperty(req,'body',{get(){assert.fail('Do not use the parsed body getter');}});
-  await makeHandler(dispatch)(req,{
+  await (setup?makeSetupHandler:makeHandler)(dispatch)(req,{
     setHeader:(key,value)=>{result.headers[key]=value;},
     set statusCode(value) {result.status=value;},
     end(value) {result.body=JSON.parse(value);},
@@ -95,4 +95,28 @@ test('ordered item batch accepts a single operation or 16, with an exact shape p
     const result=await request(()=>assert.fail('invalid operations must be rejected before the broker'),{method:'POST',url,headers,body:{operations}});
     assert.equal(result.status,400);
   }
+});
+
+test('setup exchange only uses a typed POST and passes only the digest to the broker',async()=>{
+  const code=`sup_setup_${randomBytes(32).toString('hex')}`;
+  const url='/api/v1/agent-setup', headers={'content-type':'application/json'};
+  const denied=()=>assert.fail('Setup methods that were not explicitly authorized should never call the broker');
+  for(const method of ['HEAD','GET','OPTIONS']) {
+    const seen=await request(denied,{setup:true,method,url,headers,body:{code}});
+    assert.equal(seen.status,405);assert.equal(seen.headers.Allow,'POST');assert.equal(seen.headers['Cache-Control'],'no-store');
+  }
+  assert.equal((await request(denied,{setup:true,method:'POST',url:`${url}?code=${code}`,headers,body:{code}})).status,404);
+  for(const body of [{code:'bad'},{code,actor:id},{code:[code]},{code:credential}]) {
+    assert.equal((await request(denied,{setup:true,method:'POST',url,headers,body})).status,400);
+  }
+  const req={setup:true,method:'POST',url,headers,body:{code}};
+  const good=await request((hash,route,input)=>{
+    assert.equal(hash.toString('hex'),createHash('sha256').update(code).digest('hex'));
+    assert.deepEqual(route,{action:'setup'});assert.deepEqual(input,{});
+    return {status:200,data:{accessToken:credential,tokenType:'Bearer',listId:id,ignored:'never returned'}};
+  },req);
+  assert.equal(good.status,200);assert.deepEqual(good.body,{accessToken:credential,tokenType:'Bearer',listId:id});
+  assert.equal(good.headers['Cache-Control'],'no-store');assert.equal(good.headers['Referrer-Policy'],'no-referrer');
+  assert.equal((await request(()=>({status:401,error:'invalid_setup'}),req)).status,401);
+  assert.deepEqual((await request(()=>{throw Error('internal diagnosis');},req)).body,{error:'unavailable'});
 });

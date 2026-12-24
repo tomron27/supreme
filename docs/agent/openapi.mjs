@@ -39,6 +39,10 @@ export const spec={
   servers:[{url:'/api/v1'}],externalDocs:{url:'/agent-api.md',description:'Setup, permissions, and examples'},
   security:[{agentKey:[]}],components:{securitySchemes:{agentKey:{type:'http',scheme:'bearer',description:'Use the access key issued for this list. Never place it in a URL.'}}},
   paths:{
+    '/agent-setup':{post:{...post('redeemAgentSetup','Exchange a one-time setup link for a private access key',
+      object({code:string({pattern:'^sup_setup_[0-9a-f]{64}$',description:'Code from the original agent setup URL fragment. Do not place it in a request URL.'})}),
+      object({accessToken:string({writeOnly:false,description:'Private bearer credential. Store it securely; never show it in chat or logs.'}),tokenType:{const:'Bearer'},listId:uuid})),
+      security:[],description:'Only POST redeems a setup code. The code is usable once within five minutes. Store the returned key securely, and use it only at this HTTPS origin.'}},
     '/lists':{get:get('listAccessibleLists','Find the one list authorized by this key',object({lists:array(object({id:uuid,name:string(),role:string({enum:['owner','editor']})}))}))},
     '/lists/{listId}':{parameters:listParam,get:get('readList','Read the list, items, and current generations',object({id:uuid,revision,items:array(item)}))},
     '/lists/{listId}/items':{parameters:listParam,post:post('addOrRestoreItem','Add or restore an item (write permission)',mutation,results)},

@@ -3,6 +3,7 @@ import pg from 'pg';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+const setupPattern=/^sup_setup_[0-9a-f]{64}$/;
 const token = /^Bearer (sup_v1_[0-9a-f]{64})$/;
 const limit = 4096;
 const errors = new Set(['invalid_token','rate_limited','permission_denied','list_unavailable','invalid_request','item_limit','unknown_endpoint']);
@@ -89,7 +90,7 @@ async function run(hash,route,value) {
   try {
     await c.query('begin');
     await c.query("set local statement_timeout='4s'");
-    const r=route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
+    const r=route.action==='setup' ? await c.query('select supreme_gateway.redeem_agent_setup($1) as result',[hash]) : route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
       [hash,route.id,JSON.stringify(value.operations)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
       [hash,route.action,route.id??null,value.operationId??null,value.name??null,value.generation??null,value.email??null]);
     await c.query('commit'); ok=true; return r.rows[0]?.result;
@@ -126,6 +127,28 @@ export function makeHandler(dispatch=run) {
       if (result.status===401)res.setHeader('WWW-Authenticate','Bearer');
       return fail(result.status,result.error);
     } catch { return fail(503,'unavailable'); }
+  };
+}
+export function makeSetupHandler(dispatch=run) {
+  return async (req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Content-Type','application/json; charset=utf-8');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
+    const send=(status,data)=>{res.statusCode=status;res.end(JSON.stringify(data));};
+    if (req.method!=='POST') {res.setHeader('Allow','POST');return send(405,{error:'method_not_allowed'});}
+    if (req.url!=='/api/v1/agent-setup') return send(404,{error:'unknown_endpoint'});
+    let value;
+    try{value=await body(req);}catch{return send(400,{error:'invalid_request'});}
+    if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==1
+      || typeof value.code!=='string' || !setupPattern.test(value.code)) return send(400,{error:'invalid_request'});
+    try {
+      const result=await dispatch(createHash('sha256').update(value.code).digest(),{action:'setup'},{});
+      if (result?.status===401 && result.error==='invalid_setup') return send(401,{error:'invalid_setup'});
+      if (result?.status===200 && typeof result.data?.accessToken==='string' && /^sup_v1_[0-9a-f]{64}$/.test(result.data.accessToken)
+        && result.data.tokenType==='Bearer' && id(result.data.listId)) return send(200,{accessToken:result.data.accessToken,tokenType:'Bearer',listId:result.data.listId});
+    } catch { /* No secret or service error enters logs or a response. */ }
+    return send(503,{error:'unavailable'});
   };
 }
 export default makeHandler();

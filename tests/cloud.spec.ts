@@ -38,7 +38,7 @@ function server() {
   const invites = new Map<string, { list: string; email: string | null; direct?: boolean; mayOnboard?: boolean; accepted?: string; expiresAt?: string }>();
   const receipts = new Map<string, boolean>();
   const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; canManage?:boolean; canDeleteHistory?:boolean; expiresAt: string }>();
-  const mockToken = `sup_v1_${'e'.repeat(64)}`;
+  const mockSetupCode=()=>`sup_setup_${(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','')}`;
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
   let verifyCount = 0;
@@ -131,14 +131,17 @@ function server() {
         case 'logout': return route.fulfill({ status: 204, headers: cors });
         case 'supreme_record_diagnostics': return reply(null);
         case 'supreme_list_api_tokens': return reply([...apiTokens.values()].filter(t => t.owner === user).map(({ owner, ...token }) => token));
-        case 'supreme_create_api_token':
-        case 'supreme_create_scoped_api_token': {
+        case 'supreme_create_agent_connection': {
           const {p_list,p_label,p_write,p_share,p_manage,p_delete_history}=req.postDataJSON();
           const list=lists.get(p_list);
           if (!user || !member(p_list,user) || !list || (p_share && list.owner!==user)) return reply({code:'42501'},403);
           const id=crypto.randomUUID(), expiresAt=new Date(Date.now()+30*86400*1000).toISOString();
           apiTokens.set(id,{owner:user,id,listId:p_list,listName:list.name,label:p_label,canWrite:p_write,canShare:p_share,canManage:p_manage,canDeleteHistory:p_delete_history,expiresAt});
-          return reply({id,token:mockToken,expiresAt});
+          return reply({id,code:mockSetupCode()});
+        }
+        case 'supreme_issue_agent_setup': {
+          const token=apiTokens.get(req.postDataJSON().p_connection);
+          return token?.owner===user && token && member(token.listId,user)?reply({code:mockSetupCode()}):reply({code:'42501'},403);
         }
         case 'supreme_revoke_api_token': {
           const {p_token_id}=req.postDataJSON();
@@ -715,8 +718,8 @@ test('owner creates and switches lists, shares with one verified Google account,
   } finally { await unwanted.close(); await invited.close(); }
 });
 
-test('agent API settings offer one-step scoped access, copy once, Advanced, and disconnect', async ({ browser, context, page, isMobile }, testInfo) => {
-  const backend = server();
+test('agent setup copies one short link from new and existing connections', async ({ browser, context, page, isMobile }, testInfo) => {
+  const backend=server();
   await backend.connect(context);
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
   await login(page,buyer);
@@ -727,87 +730,74 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   await expect(page.getByRole('heading',{name:'Agent test list',exact:true})).toBeVisible();
   const settings=page.locator('.api-settings');
   await settings.getByText('חיבור לסוכן',{exact:true}).click();
-  await expect(settings.getByText('Agent test list',{exact:true})).toBeVisible();
-  await expect(settings.getByRole('checkbox')).toHaveCount(0);
-  const mandatoryName=settings.getByLabel('שם החיבור');
-  const createAccess=settings.getByRole('button',{name:'יצירת גישה לסוכן'});
-  await expect(mandatoryName).toBeVisible();
-  await expect(mandatoryName).toHaveAttribute('required','');
-  await expect(settings.locator('.api-advanced input:not([type=checkbox])')).toHaveCount(0);
+  const name=settings.getByLabel('שם החיבור',{exact:true});
+  const createAccess=settings.getByRole('button',{name:'יצירה והעתקת קישור'});
+  const checkClipboard=async()=>{
+    const copied=await page.evaluate(()=>navigator.clipboard.readText());
+    const [line,link,more]=copied.split('\n');
+    expect(line).toBe('חבר את Supreme בעזרת הקישור החד-פעמי:');
+    expect(more).toBeUndefined();
+    expect(link).toContain(`${site}/agent.html#setup=sup_setup_`);
+    const url=new URL(link);
+    expect(url.search).toBe(''); expect(url.hash).toMatch(/^#setup=sup_setup_[0-9a-f]{64}$/);
+    expect(copied).not.toMatch(/sup_v1_/);
+    expect(await page.evaluate(fragment=>JSON.stringify(localStorage).includes(fragment)||JSON.stringify(sessionStorage).includes(fragment),url.hash)).toBe(false);
+    return url;
+  };
+  await expect(name).toHaveAttribute('required','');
   await expect(createAccess).toBeDisabled();
-  await mandatoryName.fill('   ');
+  await name.fill('  ');
   await expect(createAccess).toBeDisabled();
-  await mandatoryName.fill('Kitchen agent');
+  await name.fill('Kitchen agent');
   await expect(createAccess).toBeEnabled();
   if(isMobile){
     await page.setViewportSize({width:320,height:790});
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await settings.screenshot({path:testInfo.outputPath('agent-connect-simple-mobile.png')});
   }
-  await settings.getByRole('button',{name:'יצירת גישה לסוכן'}).click();
-  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toBeVisible();
-  await expect(settings.getByRole('region',{name:'איך מחברים את הסוכן?'})).toContainText('מפתח הגישה שומרים בכספת');
+  await createAccess.click();
+  await expect(settings.getByRole('status')).toContainText('הקישור הועתק');
+  const first=await checkClipboard();
+  const initial=settings.locator('.api-tokens li').filter({hasText:'Kitchen agent'});
+  await expect(initial).toContainText('הוספה וסימון כנקנה');
+  await expect(initial).not.toContainText('שיתוף');
   await expect(settings.locator('textarea')).toHaveCount(0);
-  if(isMobile)await settings.screenshot({path:testInfo.outputPath('agent-connect-copy-mobile.png')});
-  await settings.getByRole('button',{name:'העתקת פרטי חיבור'}).click();
-  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toHaveCount(0);
-  await expect(settings.getByRole('status')).toContainText('פרטי החיבור הועתקו');
-  const copied=await page.evaluate(()=>navigator.clipboard.readText());
-  const expected=/Supreme access key: (sup_v1_[a-f0-9]{64})$/.exec(copied)?.[1];
-  expect(expected).toBeDefined(); expect(copied).toBe(`Supreme URL: ${site}/agent.html\nSupreme access key: ${expected}`);
-  expect(await page.evaluate(secret => JSON.stringify(localStorage).includes(secret!)||JSON.stringify(sessionStorage).includes(secret!),expected)).toBe(false);
-  await expect(settings.locator('.api-tokens li').first()).toContainText('הוספה וסימון כנקנה');
-  await expect(settings.locator('.api-tokens li').first()).not.toContainText('שיתוף');
+  if(isMobile)await settings.screenshot({path:testInfo.outputPath('agent-connect-linked-mobile.png')});
   await settings.getByText('אפשרויות מתקדמות',{exact:true}).click();
-  const advanced=settings.locator('.api-advanced');
-  const agentLink=advanced.getByRole('link',{name:'קישור לסוכן',exact:true});
-  await expect(agentLink).toBeVisible();
-  await expect(agentLink).toHaveAttribute('href','/agent.html');
-  await expect(agentLink).toHaveAttribute('target','_blank');
-  if(isMobile) await advanced.screenshot({path:testInfo.outputPath('agent-advanced-link-mobile.png')});
-  await mandatoryName.fill('Kitchen helper');
+  const guide=settings.getByRole('link',{name:'הוראות חיבור לסוכן',exact:true});
+  await expect(guide).toHaveAttribute('href','/agent.html');
+  await expect(guide).toHaveAttribute('target','_blank');
+  if(isMobile)await settings.locator('.api-advanced').screenshot({path:testInfo.outputPath('agent-advanced-link-mobile.png')});
+  await name.fill('Kitchen helper');
   await settings.getByRole('checkbox',{name:/הוספה/}).uncheck();
-  await settings.getByRole('checkbox',{name:/לאפשר שיתוף/}).check();
-  await settings.getByRole('checkbox',{name:/לאפשר עריכה/}).check();
-  await settings.getByRole('button',{name:'יצירת גישה לסוכן'}).click();
-  await expect(settings.getByText('Kitchen helper',{exact:true})).toBeVisible();
-  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).toContainText('שיתוף');
-  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).toContainText('עריכה וסידור');
-  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).not.toContainText('מחיקת היסטוריית קניות');
-  await expect(settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'})).not.toContainText('הוספה');
+  await settings.getByRole('checkbox',{name:/שיתוף עם משתמשים קיימים/}).check();
+  await settings.getByRole('checkbox',{name:/עריכה, סידור והסרה/}).check();
+  await createAccess.click();
+  const second=settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'});
+  await expect(second).toContainText('שיתוף');
+  await expect(second).toContainText('עריכה וסידור');
+  await expect(second).not.toContainText('מחיקת היסטוריית קניות');
+  await expect(second).not.toContainText('הוספה');
   await page.reload();
   await settings.getByText('חיבור לסוכן',{exact:true}).click();
-  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toHaveCount(0);
-  const existing=settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'});
-  await existing.getByText('פרטי החיבור',{exact:true}).click();
-  await existing.getByRole('button',{name:'העתקת קישור והוראות'}).click();
-  await expect(existing.getByRole('status')).toContainText('בלי מפתח גישה');
-  const recopy=await page.evaluate(()=>navigator.clipboard.readText());
-  expect(recopy).toContain(`Supreme URL: ${site}/agent.html`);
-  expect(recopy).toContain('Supreme list: Agent test list');
-  expect(recopy).toContain('Supreme connection: Kitchen helper');
-  expect(recopy).not.toContain(expected!);
-  expect(recopy).not.toMatch(/sup_v1_/);
-  if(isMobile) await existing.screenshot({path:testInfo.outputPath('agent-existing-details-mobile.png')});
-  await existing.getByRole('button',{name:'הכנת חיבור חלופי'}).click();
-  await expect(mandatoryName).toHaveValue('Kitchen helper (חלופי)');
-  await expect(mandatoryName).toBeFocused();
-  await expect(settings.getByRole('button',{name:'העתקת פרטי חיבור'})).toHaveCount(0);
-  await expect(existing).toHaveCount(1);
+  await initial.getByRole('button',{name:'העתקת קישור לסוכן'}).click();
+  await expect(settings.getByRole('status')).toContainText('הקישור הועתק');
+  expect((await checkClipboard()).hash).not.toBe(first.hash);
+  await expect(initial).toHaveCount(1);
   await settings.getByRole('button',{name:'ניתוק Kitchen helper'}).click();
-  await expect(settings.getByRole('status')).toContainText('הגישה לסוכן נותקה');
-  await expect(settings.getByText('Kitchen helper',{exact:true})).toHaveCount(0);
-  const editor = await browser.newContext();
+  await expect(settings.getByRole('status')).toContainText('החיבור נותק');
+  await expect(second).toHaveCount(0);
+  const editor=await browser.newContext();
   try {
-    await backend.connect(editor); const second=await editor.newPage();
-    await login(second,partner);
-    await second.getByRole('button',{name:'Switch to English'}).click();
-    await second.getByText('Connect an agent',{exact:true}).click();
-    await second.getByText('Advanced',{exact:true}).click();
-    await expect(second.getByRole('checkbox',{name:/Allow adding/})).toBeVisible();
-    await expect(second.getByRole('checkbox',{name:/Allow sharing/})).toHaveCount(0);
-    await expect(second.getByText('Kitchen helper',{exact:true})).toHaveCount(0);
-  } finally { await editor.close(); }
+    await backend.connect(editor); const page2=await editor.newPage();
+    await login(page2,partner);
+    await page2.getByRole('button',{name:'Switch to English'}).click();
+    await page2.getByText('Connect an agent',{exact:true}).click();
+    await page2.getByText('Advanced',{exact:true}).click();
+    await expect(page2.getByRole('checkbox',{name:/Add and mark bought/})).toBeVisible();
+    await expect(page2.getByRole('checkbox',{name:/Share with existing users/})).toHaveCount(0);
+    await expect(page2.getByText('Kitchen agent',{exact:true})).toHaveCount(0);
+  } finally {await editor.close();}
 });
 
 test('only the owner can confirm list deletion, and members can create after the last list goes', async ({ browser, context, page, isMobile }, testInfo) => {

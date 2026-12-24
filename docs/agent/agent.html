@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Supreme agent setup</title>
 <meta name="description" content="Discover the Supreme shopping list API and securely connect your agent.">
+<meta name="referrer" content="no-referrer">
 <link rel="service-desc" href="/agent-api.json" type="application/json">
 <link rel="stylesheet" href="/agent-setup.css">
 </head>
@@ -13,11 +14,13 @@
 <h1>Connect an agent to Supreme</h1>
 <p>The Supreme API lets an agent work with one shopping list without opening the app or signing in as a person.</p>
 <a class="primary" href="/agent-api.json">OpenAPI schema (JSON)</a>
+<h2>One-time setup link</h2>
 <ol>
-<li>In the list, give the connection a name, create agent access, and copy the connection details. Put the access key in the agent's secure credential setup. Do not include it in the URL or paste it into a chat message.</li>
-<li>Send the key as <code>Authorization: Bearer &lt;access key&gt;</code> to this site's API over HTTPS. The key applies to one list and stays active until disconnected.</li>
-<li>Start with <a href="/api/v1/lists"><code>GET /api/v1/lists</code></a> with the key to find your list ID. Read the list to get its items and their current generations. The schema describes each supported action and its permissions.</li>
+<li>Use the original setup URL. Read the code after <code>#setup=</code>. Opening or previewing this page does not use the link.</li>
+<li>On the same HTTPS origin, send <code>POST /api/v1/agent-setup</code> with <code>Content-Type: application/json</code> and <code>{"code":"&lt;code from the URL fragment&gt;"}</code>. The code works once within five minutes. Do not send it in a query string.</li>
+<li>Securely save the returned <code>accessToken</code> without displaying it, then use <code>Authorization: Bearer &lt;accessToken&gt;</code> for API requests. The response includes your <code>listId</code>. Do not redeem a setup link if you cannot keep the key private.</li>
 </ol>
+<p>Already connected? Use your existing key with <a href="/api/v1/lists"><code>GET /api/v1/lists</code></a>. The access key stays active until disconnected.</p>
 <p><a href="/agent-api.md">Full API reference</a></p>
 </main></body>
 </html>

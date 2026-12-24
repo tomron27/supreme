@@ -1,10 +1,16 @@
 # Supreme Agent API v1
 
-Open the list in Supreme and choose **Connect an agent**, enter a connection name, and select **Create agent access**. The default allows that agent to read, add or restore items, and mark them bought on that list. Open **Advanced** to choose read-only access, allow editing/reordering/removing, separately allow permanent deletion of bought items, or (for the list owner) allow sharing with already registered accounts. Existing keys never gain additional permissions automatically.
+Open a list and choose **Connect an agent**, name the connection, and select **Create and copy link**. For an existing connection, choose **Copy agent link**. Paste the short message into the intended agent. Do not share the link with anyone else. Copying a fresh setup link replaces any pending link for that connection without disconnecting an agent already using it.
 
-**Copy connection details** once. The bundle includes the app URL and a separate access key. The URL alone grants no permissions. Place the key in the agent's secure credential setup or secret store, never in the URL, chat, screenshots, or source control. For an existing connection, **Connection details** can copy the URL and instructions again without the key. If the key is lost, create a replacement, save the new key, then disconnect the old one. It does not expire. Use **Disconnect** in Supreme to revoke it immediately. A key cannot access other lists or create accounts, even for a Supreme admin.
+The default allows reading, adding or restoring items, and marking items bought on that list. **Advanced** has separate options for arranging items, permanently deleting bought history, or (for list owners) inviting already registered accounts. Existing keys do not gain permissions automatically.
 
-The setup URL opens a public agent landing page with a machine-readable OpenAPI schema. No manual prompt is needed. For API calls, use the same origin as the Supreme deployment and send `Authorization: Bearer <token>` on every request. POST requests also require `Content-Type: application/json`. IDs are UUIDs. Responses are JSON; `Cache-Control: no-store` applies to both successful and failed requests.
+## Set up an agent
+
+1. In the original HTTPS setup URL, read the code after `#setup=`. A normal page visit and link preview do not redeem the code.
+2. Send `POST /api/v1/agent-setup` to that same origin with `Content-Type: application/json` and `{"code":"<code from the URL fragment>"}`. The code can be used once within five minutes. An invalid, replaced, expired, or used link returns `401 invalid_setup`. If the response is lost, copy a fresh link from Supreme.
+3. The response contains `{accessToken,tokenType,listId}`. Save the key in a secret store without displaying it. Do not redeem if you cannot keep it private. Use `Authorization: Bearer <accessToken>` over HTTPS for later requests. Do not put the key in a URL, chat, screenshot, or source control.
+
+Setup gives the agent its own key for the same list and permissions. **Disconnect** revokes keys and any pending setup link for that connection. An existing key still works until its connection is disconnected. POST requires `Content-Type: application/json`. IDs are UUIDs. Responses are JSON with `Cache-Control: no-store`.
 
 | Method and path | Input and effect |
 | --- | --- |

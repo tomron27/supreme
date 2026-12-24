@@ -593,3 +593,64 @@ test('new item scopes preserve old keys and execute ordered bulk through shared 
   await as(owner,()=>scalar('select public.supreme_revoke_api_token($1) data',[extended.id]));
   assert.equal((await batch(extended.token,[first])).status,401);
 });
+
+test('agent setup grants once, inherits only existing scopes, and revokes as a connection',async()=>{
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224001200_agent_setup_links.sql',import.meta.url),'utf8'));
+  const list=await as(otherMember,()=>create('Agent setup list'));
+  const other=await as(owner,()=>create('Never accessible'));
+  const issue=id=>scalar('select public.supreme_issue_agent_setup($1) data',[id]);
+  const connect=()=>scalar('select public.supreme_create_agent_connection($1,$2,true,false,false,false) data',[list,'Setup UI']);
+  const gateway=async run=>{try{await db.exec('set role supreme_api_gateway');return await run();}finally{await db.exec('reset role');}};
+  const hash=value=>createHash('sha256').update(value).digest();
+  const redeem=code=>scalar('select supreme_gateway.redeem_agent_setup($1) data',[hash(code)]);
+  const call=(key,list,action='read',name=null)=>scalar('select supreme_gateway.request($1,$2,$3,$4,$5,null,null) data',[hash(key),action,list,randomUUID(),name]);
+  const guarded={status:401,error:'invalid_setup'};
+  await as(null,()=>assert.rejects(connect,{code:'42501'}));
+  await as(owner,()=>assert.rejects(connect,{code:'42501'}));
+  const old=await as(otherMember,()=>scalar('select public.supreme_create_api_token($1,$2,true,false) data',[list,'Existing key']));
+  const root=await as(otherMember,connect);
+  assert.equal(Object.hasOwn(root,'token'),false);
+  assert.match(root.code,/^sup_setup_[0-9a-f]{64}$/);
+  await as(owner,()=>assert.rejects(()=>issue(root.id),{code:'42501'}));
+  await as(otherMember,()=>assert.rejects(()=>redeem(root.code),{code:'42501'}));
+  const fresh=await as(otherMember,()=>issue(root.id));
+  assert.notEqual(root.code,fresh.code);
+  let agent;
+  await gateway(async()=>{
+    await assert.rejects(()=>issue(root.id),{code:'42501'});
+    await assert.rejects(()=>db.query('select * from supreme_private.api_setup_links'),{code:'42501'});
+    assert.deepEqual(await redeem('bad'),guarded);
+    assert.deepEqual(await redeem(root.code),guarded);
+    agent=(await redeem(fresh.code)).data;
+    assert.ok(agent);assert.match(agent.accessToken,/^sup_v1_[0-9a-f]{64}$/);
+    assert.equal(agent.listId,list);assert.equal(agent.tokenType,'Bearer');
+    assert.deepEqual(await redeem(fresh.code),guarded);
+    assert.equal((await call(agent.accessToken,list,'add','Fixture bread')).status,200);
+    assert.equal((await call(agent.accessToken,other)).status,404);
+    assert.equal((await call(old.token,list)).status,200);
+    assert.equal((await scalar('select supreme_gateway.request_items($1,$2,$3::jsonb) data',[hash(agent.accessToken),list,
+      JSON.stringify([{kind:'remove',name:'Fixture bread',operationId:randomUUID(),generation:randomUUID()}])])).status,403);
+  });
+  const second=await as(otherMember,()=>issue(root.id));
+  await db.query("update supreme_private.api_setup_links set expires_at=clock_timestamp()-interval '1 second' where connection_id=$1",[root.id]);
+  assert.deepEqual(await gateway(()=>redeem(second.code)),guarded);
+  const pending=await as(otherMember,()=>issue(root.id));
+  const listed=await as(otherMember,()=>scalar('select public.supreme_list_api_tokens() data'));
+  assert.deepEqual(new Set(listed.map(x=>x.id)),new Set([root.id,old.id]));
+  assert.ok(listed.every(x=>!x.code&&!x.token&&!x.accessToken));
+  await as(otherMember,()=>scalar('select public.supreme_revoke_api_token($1) data',[root.id]));
+  await gateway(async()=>{
+    assert.deepEqual(await redeem(pending.code),guarded);
+    assert.equal((await call(agent.accessToken,list)).status,401);
+    assert.equal((await call(old.token,list)).status,200);
+  });
+  const replacementLink=await as(otherMember,()=>issue(old.id));
+  const oldChild=(await gateway(()=>redeem(replacementLink.code))).data.accessToken;
+  assert.equal((await gateway(()=>call(oldChild,list))).status,200);
+  const membershipPending=await as(otherMember,()=>issue(old.id));
+  await db.query('delete from public.grocery_members where user_id=$1 and list_id=$2',[otherMember,list]);
+  await gateway(async()=>{
+    assert.deepEqual(await redeem(membershipPending.code),guarded);
+    assert.equal((await call(oldChild,list)).status,404);
+  });
+});
