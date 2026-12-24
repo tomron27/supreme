@@ -305,10 +305,10 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   function focusListMenu() { shell.current?.querySelector<HTMLButtonElement>('.compact-top-menu .list-menu-trigger')?.focus({ preventScroll: true }); }
   const actions = <>
     <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle}
-      aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{t.exportTitle}</button>
+      aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{language === 'he' ? t.exportShort : t.exportTitle}</button>
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
-    <button type="button" className="quiet" lang={other.language} dir={other.direction} aria-label={other.messages.switchTo}
-      onClick={toggle}>{other.messages.languageName}</button>
+    <button type="button" className="quiet" lang={other.language} aria-label={other.messages.switchTo}
+      onClick={toggle}><bdi dir={other.direction}>{other.messages.languageName}</bdi></button>
   </>;
   return <main className="shell compact-shell" ref={shell}>
     <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{actions}</ListMenu>}/>
