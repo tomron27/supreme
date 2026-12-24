@@ -4,7 +4,7 @@ Open the list in Supreme and choose **Connect an agent**, then **Create agent ac
 
 **Copy connection details** once. The bundle includes the app URL and a separate access key. The URL alone grants no permissions. Place the key in the agent's secure credential setup or secret store, never in the URL, chat, screenshots, or source control. It does not expire. Use **Disconnect** in Supreme to revoke it immediately. A key cannot access other lists or create accounts, even for a Supreme admin.
 
-Use the same origin as the Supreme deployment and send `Authorization: Bearer <token>` on every request. POST requests also require `Content-Type: application/json`. IDs are UUIDs. Responses are JSON; `Cache-Control: no-store` applies to both successful and failed requests.
+The setup URL opens a public agent landing page with a machine-readable OpenAPI schema. No manual prompt is needed. For API calls, use the same origin as the Supreme deployment and send `Authorization: Bearer <token>` on every request. POST requests also require `Content-Type: application/json`. IDs are UUIDs. Responses are JSON; `Cache-Control: no-store` applies to both successful and failed requests.
 
 | Method and path | Input and effect |
 | --- | --- |

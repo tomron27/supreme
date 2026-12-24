@@ -1,13 +1,20 @@
 import { createHash } from 'node:crypto';
+import { spec } from '../docs/agent/openapi.mjs';
 import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 
 const buildDir = process.argv[2] ?? 'dist';
 const root = new URL(`../${buildDir}/`, import.meta.url);
 if (buildDir === 'dist-staging' && process.env.VITE_SUPREME_AGENT_API === 'enabled') {
   await copyFile(new URL('../docs/agent-api.md', import.meta.url), new URL('agent-api.md', root));
+  for (const file of ['agent.html','agent-setup.css']) await copyFile(new URL(`../docs/agent/${file}`,import.meta.url),new URL(file,root));
+  await writeFile(new URL('agent-api.json',root),JSON.stringify(spec,null,2)+'\n');
+  const app=new URL('index.html',root);
+  const source=await readFile(app,'utf8');
+  if (!source.includes('</head>')) throw Error('Missing discovery link target');
+  await writeFile(app,source.replace('</head>','<link rel="service-desc" href="/agent-api.json" type="application/json"><link rel="service-doc" href="/agent.html"></head>'));
 }
 const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
-  .filter(file => file.isFile() && file.name !== 'sw.js')
+  .filter(file => file.isFile() && file.name !== 'sw.js' && !['agent.html','agent-setup.css','agent-api.json','agent-api.md'].includes(file.name))
   .map(file => (file.parentPath + '/' + file.name).slice(root.pathname.length).replace(/^\//, ''))
   .sort();
 const hash = createHash('sha256');

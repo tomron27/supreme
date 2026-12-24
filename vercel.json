@@ -6,6 +6,10 @@
   "outputDirectory": "dist-staging",
   "headers": [
     {
+      "source": "/agent.html",
+      "headers": [{ "key": "Link", "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc" }]
+    },
+    {
       "source": "/sw.js",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
     },

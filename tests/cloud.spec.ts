@@ -743,7 +743,7 @@ test('agent API settings offer one-step scoped access, copy once, Advanced, and 
   await expect(settings.getByRole('status')).toContainText('פרטי החיבור הועתקו');
   const copied=await page.evaluate(()=>navigator.clipboard.readText());
   const expected=/Supreme access key: (sup_v1_[a-f0-9]{64})$/.exec(copied)?.[1];
-  expect(expected).toBeDefined(); expect(copied).toBe(`Supreme URL: ${site}/\nSupreme access key: ${expected}`);
+  expect(expected).toBeDefined(); expect(copied).toBe(`Supreme URL: ${site}/agent.html\nSupreme access key: ${expected}`);
   expect(await page.evaluate(secret => JSON.stringify(localStorage).includes(secret!)||JSON.stringify(sessionStorage).includes(secret!),expected)).toBe(false);
   await expect(settings.locator('.api-tokens li').first()).toContainText('הוספה וסימון כנקנה');
   await expect(settings.locator('.api-tokens li').first()).not.toContainText('שיתוף');

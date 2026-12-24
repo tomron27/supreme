@@ -23,8 +23,8 @@ export function ApiCredentials({ lists, defaultList }: { lists: ListSummary[]; d
   const raw = useRef<HTMLTextAreaElement>(null);
   const chosen = lists.find(list => list.id === pick);
   const labelFor = (list:ListSummary) => list.legacy?t.shoppingList:list.name;
-  const connection = secret ? `Supreme URL: ${location.origin}/\nSupreme access key: ${secret}` : '';
-  const docs = <a href="/agent-api.md">{t.apiDocs}</a>;
+  const connection = secret ? `Supreme URL: ${location.origin}/agent.html\nSupreme access key: ${secret}` : '';
+  const docs = <a href="/agent.html">{t.apiDocs}</a>;
 
   async function refresh() {
     const result = await client!.rpc('supreme_list_api_tokens').abortSignal(AbortSignal.timeout(8000));

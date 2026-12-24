@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supreme agent setup</title>
+<meta name="description" content="Discover the Supreme shopping list API and securely connect your agent.">
+<link rel="service-desc" href="/agent-api.json" type="application/json">
+<link rel="stylesheet" href="/agent-setup.css">
+</head>
+<body><main>
+<a href="/">Supreme</a>
+<h1>Connect an agent to Supreme</h1>
+<p>The Supreme API lets an agent work with one shopping list without opening the app or signing in as a person.</p>
+<a class="primary" href="/agent-api.json">OpenAPI schema (JSON)</a>
+<ol>
+<li>In the list, create agent access and copy the connection details. Put the access key in the agent's secure credential setup. Do not include it in the URL or paste it into a chat message.</li>
+<li>Send the key as <code>Authorization: Bearer &lt;access key&gt;</code> to this site's API over HTTPS. The key applies to one list and stays active until disconnected.</li>
+<li>Start with <a href="/api/v1/lists"><code>GET /api/v1/lists</code></a> with the key to find your list ID. Read the list to get its items and their current generations. The schema describes each supported action and its permissions.</li>
+</ol>
+<p><a href="/agent-api.md">Full API reference</a></p>
+</main></body>
+</html>
