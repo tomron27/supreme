@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react';
 
 export const en = {
+  stagingBuild: "Staging",
+  greeting: (name: ReactNode) => <>Hi, {name}</>,
+  signedInEmail: (email: ReactNode) => <>Signed in as {email}</>,
+  signedIn: "Signed in",
+  createListHint: "Name your list. You can add items and share it after creating it.",
+  createListSubmit: "Create list",
+  backToLists: "Back to lists",
   listPicker: "Your shopping lists",
   selectList: "Current list",
   createList: "New list",

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocale } from '../i18n/locale';
 import { client } from './supabase';
@@ -60,19 +60,51 @@ export async function joinList(code: string): Promise<string> {
   return result.data;
 }
 
-export function ListsPanel({ lists, current, blocked, onSelect, onCreate }: {
+export function CreateListScreen({ onCreated, onBack }: { onCreated: (list: ListSummary) => void; onBack: () => void }) {
+  const { messages: t } = useLocale();
+  const field = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<'offline' | 'error' | null>(null);
+  useEffect(() => { if (window.matchMedia('(pointer: fine)').matches) field.current?.focus(); }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    if (!navigator.onLine) { setError('offline'); return; }
+    setBusy(true); setError(null);
+    try {
+      const result = await client!.rpc('grocery_create_list', { p_name: name }).abortSignal(AbortSignal.timeout(10000));
+      if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Missing list identifier');
+      onCreated({ id: result.data, name: name.trim(), role: 'owner', legacy: false });
+    } catch { setError('error'); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <p>{t.createListHint}</p>
+    <form className="new-list-form" onSubmit={submit}>
+      <label htmlFor="new-list-name">{t.listName}</label>
+      <input ref={field} id="new-list-name" required maxLength={60} dir="auto" autoComplete="off" value={name} disabled={busy} onChange={event => setName(event.target.value)}/>
+      <div className="new-list-actions">
+        <button type="submit" className="primary" disabled={!name.trim() || busy}>{t.createListSubmit}</button>
+        <button type="button" className="quiet" disabled={busy} onClick={onBack}>{t.backToLists}</button>
+      </div>
+    </form>
+    {error && <p role="alert" className="signin-error">{error === 'offline' ? t.listsOffline : t.listsCannotUpdate}</p>}
+  </>;
+}
+
+export function ListsPanel({ lists, current, blocked, onSelect, onOpenCreate }: {
   lists: ListSummary[]; current: ListSummary; blocked: boolean; onSelect: (id: string) => void;
-  onCreate: (id: string, name: string) => void;
+  onOpenCreate: () => void;
 }) {
   const { messages: t } = useLocale();
-  const [panel, setPanel] = useState<'create' | 'share' | null>(null);
-  const [name, setName] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'error' | 'offline' | 'copied' | 'revoked' | null>(null);
-  function toggle(next: 'create' | 'share') {
-    setPanel(currentPanel => currentPanel === next ? null : next);
+  function toggleShare() {
+    setShareOpen(wasOpen => !wasOpen);
     setStatus(null);
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -81,13 +113,9 @@ export function ListsPanel({ lists, current, blocked, onSelect, onCreate }: {
     if (!navigator.onLine) { setStatus('offline'); return; }
     setBusy(true); setStatus(null);
     try {
-      const create = panel === 'create';
-      const result = create
-        ? await client!.rpc('grocery_create_list', { p_name: name }).abortSignal(AbortSignal.timeout(10000))
-        : await client!.rpc('grocery_create_invite', { p_list: current.id, p_email: address }).abortSignal(AbortSignal.timeout(10000));
+      const result = await client!.rpc('grocery_create_invite', { p_list: current.id, p_email: address }).abortSignal(AbortSignal.timeout(10000));
       if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Missing result');
-      if (create) onCreate(result.data, name.trim());
-      else setCode(result.data);
+      setCode(result.data);
     } catch { setStatus('error'); }
     finally { setBusy(false); }
   }
@@ -105,22 +133,17 @@ export function ListsPanel({ lists, current, blocked, onSelect, onCreate }: {
   const invitation = code ? linkFor(code) : '';
   return <section className="list-controls" aria-label={t.listPicker}>
     <div className="list-control-row">
-      {lists.length > 1 && <label>
+      <label>
         <span className="sr-only">{t.selectList}</span>
         <select aria-label={t.selectList} value={current.id} disabled={blocked || busy} onChange={event => onSelect(event.target.value)}>
           {lists.map(list => <option key={list.id} value={list.id}>{list.legacy ? t.shoppingList : list.name}</option>)}
         </select>
-      </label>}
-      <button type="button" className="quiet" aria-expanded={panel === 'create'} disabled={blocked || busy} onClick={() => toggle('create')}>{t.createList}</button>
-      {current.role === 'owner' && <button type="button" className="quiet" aria-expanded={panel === 'share'} disabled={blocked || busy} onClick={() => toggle('share')}>{t.manageInvite}</button>}
+      </label>
+      <button type="button" className="quiet new-list-link" disabled={blocked || busy} onClick={onOpenCreate}>{t.createList}</button>
+      {current.role === 'owner' && <button type="button" className="quiet" aria-expanded={shareOpen} disabled={blocked || busy} onClick={toggleShare}>{t.manageInvite}</button>}
     </div>
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
-    {panel === 'create' && <form className="list-control-form" onSubmit={submit}>
-      <label htmlFor="new-list-name">{t.listName}</label>
-      <input id="new-list-name" required maxLength={60} dir="auto" value={name} onChange={event => setName(event.target.value)}/>
-      <button type="submit" className="primary" disabled={!name.trim() || busy || blocked}>{t.createList}</button>
-    </form>}
-    {panel === 'share' && <>
+    {shareOpen && <>
       <form className="list-control-form" onSubmit={submit}>
         <label htmlFor="list-invite-address">{t.inviteAddress}</label>
         <input id="list-invite-address" required type="email" maxLength={254} dir="ltr" spellCheck={false}

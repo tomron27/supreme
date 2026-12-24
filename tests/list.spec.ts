@@ -165,7 +165,10 @@ test('Hebrew layout mirrors the interface without reversing the mark, quantity o
   await expect(page.locator('.topbar .device')).toHaveText('דמו מקומי');
   expect(await x('.brand-wordmark')).toBeGreaterThan(await x('.device'));
   expect(await x('.hero-copy')).toBeGreaterThan(await x('.grocery-art'));
-  if (page.viewportSize()!.width >= 760) expect(await x('.shopping')).toBeGreaterThan(await x('.history'));
+  expect(await x('.shopping')).toBe(await x('.history'));
+  const y = async (selector: string) => (await page.locator(selector).first().boundingBox())!.y;
+  expect(await y('.history')).toBeGreaterThan(await y('.shopping'));
+  expect(await page.locator('.stage-label').count()).toBe(0);
   expect(await x('.add-input')).toBeGreaterThan(await x('.add-button'));
   expect(await x('.check-button')).toBeGreaterThan(await x('.item-text'));
   expect(await x('.item-text')).toBeGreaterThan(await x('.quantity'));
@@ -242,7 +245,13 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   expect(await x('.brand-icon')).toBeLessThan(await x('.brand-wordmark'));
   expect(await x('.check-button')).toBeLessThan(await x('.item-edit'));
   const desktop = page.viewportSize()!.width >= 760;
-  if (desktop) expect(await x('.shopping')).toBeLessThan(await x('.history'));
+  expect(await x('.shopping')).toBe(await x('.history'));
+  if (desktop) {
+    const buy = (await page.locator('.shopping').boundingBox())!;
+    const history = (await page.locator('.history').boundingBox())!;
+    expect(buy.width).toBe(history.width);
+    expect(history.y).toBeGreaterThanOrEqual(buy.y+buy.height);
+  }
   await hasNoOverflow(page);
 
   const itemEntry = page.getByRole('combobox', { name: 'Item name' });

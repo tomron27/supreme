@@ -20,6 +20,7 @@ const appPage = new URL('./index.html', self.registration.scope).href;
 const staticUrls = new Set(assets.map(asset => new URL(asset, self.registration.scope).href));
 self.addEventListener('install', event => event.waitUntil(
   caches.open(cacheName).then(cache => cache.addAll(assets.map(asset => new Request(new URL(asset, self.registration.scope), { cache: 'reload' }))))
+    .then(() => self.skipWaiting())
 ));
 self.addEventListener('activate', event => event.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith(prefix) && key !== cacheName).map(key => caches.delete(key))))
@@ -30,7 +31,15 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const appRoot = new URL(self.registration.scope);
   if (event.request.mode === 'navigate' && (url.pathname === appRoot.pathname || url.pathname === new URL(appPage).pathname)) {
-    event.respondWith(caches.open(cacheName).then(cache => cache.match(appPage)).then(response => response || fetch(event.request)));
+    // Prefer the latest app shell online. A timeout, error, or offline visit uses the installed shell.
+    event.respondWith((async () => {
+      try {
+        const live = await fetch(event.request, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+        if (live.ok) return live;
+      } catch { /* fall back to the offline shell */ }
+      const cached = await (await caches.open(cacheName)).match(appPage);
+      return cached || Response.error();
+    })());
   } else if (staticUrls.has(url.href)) {
     // Cache only known, public build assets. Dev preview may send Vary: Origin,
     // even though these files never vary with the requesting origin.

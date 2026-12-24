@@ -52,7 +52,7 @@ function server() {
     const access = [Buffer.from('{"alg":"HS256"}').toString('base64url'),
       Buffer.from(JSON.stringify({ sub: email, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'signature'].join('.');
     return { access_token: access, refresh_token: `refresh:${email}`, token_type: 'bearer', expires_in: 3600,
-      user: { id: email, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {} } };
+      user: { id: email, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: email === buyer ? { given_name: 'Tom', full_name: 'Tom Test' } : {} } };
   };
   async function connect(context: BrowserContext) {
     await context.route(url => url.origin === site && (url.pathname === '/' || url.pathname === '/index.html'), async route => {
@@ -226,7 +226,13 @@ test('one-time email link gate, no shared data for nonmembers, sign-out hides an
   await expect.poll(() => backend.snapshot.items.length).toBe(1);
   await expect(page.getByText('רשימה משותפת', { exact: true })).toHaveCount(0);
   await expect(page.locator('.topbar .device')).toHaveCount(0);
+  const activePanel=(await page.locator('.shopping').boundingBox())!;
+  const historyPanel=(await page.locator('.history').boundingBox())!;
+  expect(activePanel.width).toBe(historyPanel.width);
+  expect(activePanel.x).toBe(historyPanel.x);
+  expect(historyPanel.y).toBeGreaterThanOrEqual(activePanel.y+activePanel.height);
   if (testInfo.project.name === 'Android emulation') await page.screenshot({ path: testInfo.outputPath('shared-android.png') });
+  else await page.screenshot({ path: testInfo.outputPath('shared-desktop.png') });
   await page.getByRole('button', { name: 'יציאה' }).click();
   await expect(page.getByRole('heading', { name: 'כניסה לרשימת הקניות' })).toBeVisible();
   const logo = page.locator('img.brand-icon');
@@ -257,7 +263,7 @@ test('independent signed-in browsers sync quantity, notes and history over realt
     await add(page, 'חלב');
     await expect(row(teammate, 'חלב, כמות 1')).toBeVisible();
     await entry(teammate).fill('חלב');
-    await expect(teammate.getByRole('option')).toContainText('כבר ברשימה');
+    await expect(teammate.getByRole('listbox').getByRole('option')).toContainText('כבר ברשימה');
     await entry(teammate).press('Enter');
     await expect(teammate.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(1);
     await edit(teammate, 'חלב', '4', 'רק במבצע');
@@ -460,6 +466,8 @@ test('English covers sign-in, diagnostics, list status and sign-out without losi
   await expect(page.locator('.topbar .device')).toHaveCount(0);
   await expect(page.getByText('Shared list', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Your list is empty')).toBeVisible();
+  await expect(page.locator('.signed-in')).toHaveText('Hi, Tom');
+  await expect(page.locator('.stage-label')).toHaveText('Staging');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
   await page.reload();
@@ -473,9 +481,18 @@ test('owner creates and switches lists, shares with one verified Google account,
   await expect(page.getByRole('heading', { name: 'רשימת הקניות', exact: true })).toBeVisible();
   await add(page, 'Legacy carrots');
   await expect.poll(() => backend.snapshot.items.some(item => item.name === 'Legacy carrots')).toBe(true);
+  await expect(page.locator('.signed-in')).toHaveText('שלום, Tom');
+  await expect(page.locator('.stage-label')).toHaveText('גרסת בדיקה');
+  await expect(page.getByRole('combobox', { name: 'רשימה נוכחית', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'רשימה חדשה', exact: true })).toBeVisible();
+  await expect(entry(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'חזרה לרשימות', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'רשימת הקניות', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
+  if (!isMobile) await page.screenshot({ path: testInfo.outputPath('new-list-desktop.png') });
   await page.getByLabel('שם הרשימה', { exact: true }).fill('Saturday Market');
-  await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).last().click();
+  await page.getByRole('button', { name: 'יצירת רשימה', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
   await expect(page.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
   await add(page, 'Pears');
@@ -512,6 +529,7 @@ test('owner creates and switches lists, shares with one verified Google account,
     await friend.getByRole('button', { name: 'כניסה עם Google', exact: true }).click();
     await friend.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
     await expect(friend.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
+    await expect(friend.locator('.signed-in')).toContainText(relative);
     await expect(friend.locator('[data-sort-item="Pears"]')).toBeVisible();
     await expect(friend.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
     await expect(friend.getByRole('button', { name: 'שיתוף הרשימה', exact: true })).toHaveCount(0);

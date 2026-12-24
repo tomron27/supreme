@@ -85,9 +85,9 @@ function ItemRow({ scope, onLongPress, children }: { scope: Scope; onLongPress: 
   return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures}>{children}</div>;
 }
 
-export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls }: {
+export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls, greeting }: {
   list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
-  title?: string; controls?: ReactNode;
+  title?: string; controls?: ReactNode; greeting?: ReactNode;
 }) {
   const { messages: t, direction } = useLocale();
   const [query, setQuery] = useState('');
@@ -276,7 +276,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   return <main className="shell">
-    <TopBar demo={!shared}/>
+    <TopBar demo={!shared} staging={shared}/>
+    {greeting}
 
     <section className="hero" aria-labelledby="title">
       <div className="hero-copy">
@@ -292,6 +293,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     {message}
     <div className="workspace">
       <section className="shopping" aria-labelledby="active-title">
+        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
         <div className="composer-wrap">
           <form className="composer" onSubmit={submit} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) { setShowChoices(false); setChoiceIndex(-1); }
@@ -317,7 +319,6 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           </form>
         </div>
 
-        <div className="section-title"><h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2><span className="counter" dir="ltr">{list.active.length}</span></div>
         <p id="sort-hint" className="sr-only">{t.sortHint}</p>
         {list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
           <ul className={`active-list${list.active.length > 1 ? ' sortable-list' : ''}${reorder.preview?.before === null ? ' drop-end' : ''}`} aria-label={t.activeItems}>

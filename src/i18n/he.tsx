@@ -2,6 +2,13 @@ import type { ReactNode } from 'react';
 import type { Messages } from './en';
 
 export const he: Messages = {
+  stagingBuild: "גרסת בדיקה",
+  greeting: (name: ReactNode) => <>שלום, {name}</>,
+  signedInEmail: (email: ReactNode) => <>מחובר עם {email}</>,
+  signedIn: "מחובר",
+  createListHint: "בחרו שם לרשימה. אחרי היצירה תוכלו להוסיף פריטים ולשתף אותה.",
+  createListSubmit: "יצירת רשימה",
+  backToLists: "חזרה לרשימות",
   listPicker: "רשימות הקניות שלך",
   selectList: "רשימה נוכחית",
   createList: "רשימה חדשה",

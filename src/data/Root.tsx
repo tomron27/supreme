@@ -7,7 +7,7 @@ import { clearCloudCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { captureInvitation, clearListDirectory, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { captureInvitation, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import type { ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
@@ -32,9 +32,22 @@ function Diagnostics() {
   </details>;
 }
 
-function Gate({ title, children, login = false }: { title: string; children?: ReactNode; login?: boolean }) {
+type Identity = { name?: string; email?: string };
+function nameFor(user: { email?: string; user_metadata: Record<string, unknown> }): Identity {
+  const clean = (value: unknown) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : '';
+  const name = clean(user.user_metadata.given_name) || (clean(user.user_metadata.full_name) || clean(user.user_metadata.name)).split(/\s+/u)[0];
+  return { name: name ? [...name].slice(0,40).join('') : undefined, email: clean(user.email) || undefined };
+}
+function Greeting({ identity }: { identity?: Identity }) {
+  const { messages: t } = useLocale();
+  return <p className="signed-in">{identity?.name ? t.greeting(<bdi dir="auto">{identity.name}</bdi>) :
+    identity?.email ? t.signedInEmail(<bdi dir="ltr">{identity.email}</bdi>) : t.signedIn}</p>;
+}
+
+function Gate({ title, children, login = false, greeting }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode }) {
   return <main className="shell">
-    <TopBar/>
+    <TopBar staging/>
+    {greeting}
     <section className={login ? 'signin signin-login' : 'signin'} aria-labelledby="signin-title"><h1 id="signin-title">{title}</h1>{children}<Diagnostics/></section>
   </main>;
 }
@@ -115,7 +128,7 @@ async function signOutDevice(userId: string) {
   clearListDirectory(userId);
 }
 
-function SharedList({ userId, current, controls }: { userId: string; current: ListSummary; controls: (blocked: boolean) => ReactNode }) {
+function SharedList({ userId, current, controls, greeting }: { userId: string; current: ListSummary; controls: (blocked: boolean) => ReactNode; greeting: ReactNode }) {
   const { messages: t } = useLocale();
   const labels = { loading: t.connecting, synced: t.shoppingList, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
   const data = useCloudList(userId, current.id, current.legacy);
@@ -139,7 +152,7 @@ function SharedList({ userId, current, controls }: { userId: string; current: Li
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
     {exitError && <span role="alert">{t.signOutFailed}</span>}
   </footer>;
-  if (!data.ready) return <Gate title={labels[data.status]}>
+  if (!data.ready) return <Gate title={labels[data.status]} greeting={greeting}>
     <p role="status">{data.status === 'denied' ? t.notAuthorized :
       data.status === 'offline' ? t.firstSignInOffline :
       data.status === 'error' ? t.loadFailed : t.loadingList}</p>
@@ -147,7 +160,7 @@ function SharedList({ userId, current, controls }: { userId: string; current: Li
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} title={current.legacy ? undefined : current.name} controls={controls(Boolean(data.pending))} shared account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} title={current.legacy ? undefined : current.name} controls={controls(Boolean(data.pending))} shared greeting={greeting} account={<>{account}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -157,13 +170,15 @@ function SharedList({ userId, current, controls }: { userId: string; current: Li
   </div> : undefined}/>;
 }
 
-function Workspace({ userId, invitation, clearInvitation }: { userId: string; invitation: string | null; clearInvitation: () => void }) {
+function Workspace({ userId, invitation, clearInvitation, identity }: { userId: string; invitation: string | null; clearInvitation: () => void; identity?: Identity }) {
   const { messages: t } = useLocale();
   const [lists, setLists] = useState<ListSummary[] | null>(() => navigator.onLine ? null : readRememberedLists(userId));
   const [selected, setSelected] = useState(() => readSelectedList(userId));
   const [directoryFailed, setDirectoryFailed] = useState(false);
   const [leaveError, setLeaveError] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const greeting = <Greeting identity={identity}/>;
   const [inviteError, setInviteError] = useState<'rejected' | 'offline' | 'network' | null>(null);
   const blocked = useRef(false);
   const request = useRef(0);
@@ -214,18 +229,21 @@ function Workspace({ userId, invitation, clearInvitation }: { userId: string; in
     </div>
     {inviteError && <p role="alert">{{ rejected: t.inviteRejected, offline: t.listsOffline, network: t.listsCannotUpdate }[inviteError]}</p>}
   </aside>;
-  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} controls={isBlocked => {
+  if (creating && lists) return <Gate title={t.createList} greeting={greeting}>
+    <CreateListScreen onBack={() => setCreating(false)} onCreated={list => {
+      request.current++;
+      const next = [...lists, list];
+      setLists(next); rememberLists(userId, next); select(list.id); setCreating(false); void refresh();
+    }}/>
+  </Gate>;
+  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} controls={isBlocked => {
     blocked.current = isBlocked;
     return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} blocked={isBlocked || joining} onSelect={select}
-      onCreate={(id, name) => {
-        request.current++;
-        const next = [...lists, { id, name, role: 'owner' as const, legacy: false }];
-        setLists(next); rememberLists(userId, next); select(id); void refresh();
-      }}/></>;
+      onOpenCreate={() => { if (!blocked.current) setCreating(true); }}/></>;
   }}/>;
   blocked.current = false;
   const title = invitation ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? t.noAccess : t.connecting;
-  return <Gate title={title}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? t.notAuthorized : t.loadingList}</p>}
+  return <Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? t.notAuthorized : t.loadingList}</p>}
     <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
     {leaveError && <p role="alert">{t.signOutFailed}</p>}
   </Gate>;
@@ -235,6 +253,7 @@ function CloudRoot() {
   const { messages: t } = useLocale();
   const initial = offlineOwner();
   const [userId, setUserId] = useState<string | null>(initial);
+  const [identity, setIdentity] = useState<Identity>();
   const [ready, setReady] = useState(Boolean(initial));
   const [callback, setCallback] = useState<SignInCallback>('ok');
   const [linkReady, setLinkReady] = useState(false);
@@ -266,6 +285,7 @@ function CloudRoot() {
         } catch { /* Cached data is optional. */ }
       }
       setUserId(id);
+      setIdentity(session?.user ? nameFor(session.user) : undefined);
       setReady(true);
     });
     return () => {
@@ -275,7 +295,7 @@ function CloudRoot() {
     };
   }, []);
   if (!ready || !linkReady) return <Gate title={t.connecting}><p role="status">{t.wait}</p></Gate>;
-  return userId ? <Workspace key={userId} userId={userId} invitation={invitation} clearInvitation={clearInvitation}/> :
+  return userId ? <Workspace key={userId} userId={userId} identity={identity} invitation={invitation} clearInvitation={clearInvitation}/> :
     <Login callback={callback} invitation={invitation}/>;
 }
 
