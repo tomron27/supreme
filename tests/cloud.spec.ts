@@ -895,8 +895,20 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     for (const name of ['Apples','Bread','Cheese']) await add(page, name);
     const active = (tab: Page) => tab.locator('[data-sort-item] .item-name');
     await expect(active(friend)).toHaveText(['Apples','Bread','Cheese']);
-    await sortMenu(page).click();
-    await page.getByRole('button', { name: 'סידור ידני', exact: true }).click();
+    const done = page.getByRole('button', { name: 'סיום', exact: true });
+    if (isMobile) {
+      const box = (await active(page).last().boundingBox())!;
+      const session = await context.newCDPSession(page);
+      try {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }] });
+        await expect(done).toBeVisible();
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } finally { await session.detach(); }
+    } else {
+      await sortMenu(page).click();
+      await page.getByRole('button', { name: 'סידור ידני', exact: true }).click();
+      await expect(done).toBeFocused();
+    }
     const handle = page.getByRole('button', { name: 'הזזת Cheese', exact: true });
     await handle.scrollIntoViewIfNeeded();
     if (isMobile) {
@@ -912,6 +924,8 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     } else await handle.press('Home');
     await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
+    await done.click();
+    await expect(done).toHaveCount(0);
     await sortMenu(page).click();
     await page.getByRole('button', { name:'מיון לפי א-ב', exact:true }).click();
     await expect(active(page)).toHaveText(['Apples','Bread','Cheese']);
