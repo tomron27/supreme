@@ -1295,10 +1295,12 @@ test('holding an add-menu suggestion adds or restores and opens the regular edit
 
     await press(scrolled, true);
     await expect(page.locator('.editor')).toHaveCount(0);
+    await expect(sortMenu(page)).toHaveAttribute('aria-expanded','false');
     expect(backend.snapshot.items.some(item => item.name === scrolled)).toBe(false);
     await press(held);
     const editor = page.getByRole('form', {name:`עריכת ${held}`,exact:true});
     await expect(editor).toBeVisible();
+    await expect(sortMenu(page)).toHaveAttribute('aria-expanded','false');
     await expect(editor.getByLabel('כמות',{exact:true})).toBeFocused();
     await expect(editor.getByLabel('הערה',{exact:true})).toBeVisible();
     await expect(editor.getByRole('combobox',{name:'קטגוריה',exact:true})).toBeVisible();
