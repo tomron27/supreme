@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Action, Operation, Snapshot } from './list';
 import { project, toList, toOperation } from './list';
-import { applyCloud, client, readCloud } from './supabase';
-import { diag, diagnosticCode, flushDiagnostics } from './diagnostics';
+import { applyCloud, client, readCloud, uploadDiagnostics } from './supabase';
+import { diag as recordDiagnostic, diagnosticCode, flushDiagnostics } from './diagnostics';
 
 export type SyncStatus = 'loading' | 'synced' | 'syncing' | 'offline' | 'error' | 'denied';
 export type Notice = 'conflict' | 'rejected';
@@ -43,6 +43,10 @@ function createStore(userId: string, listId: string, legacy: boolean) {
   let running = false;
   let rerun = false;
   let stopped = false;
+  let lifetime = new AbortController();
+  const diag = (event: Parameters<typeof recordDiagnostic>[0], fields: Parameters<typeof recordDiagnostic>[1]) => {
+    if (!stopped) recordDiagnostic(event, fields, userId);
+  };
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
@@ -157,10 +161,8 @@ function createStore(userId: string, listId: string, legacy: boolean) {
         diag('list.snapshot', { outcome: 'ok', revision: snapshot.revision, queueSize: queue.length });
         lastSnapshotRevision = snapshot.revision;
       }
-      void flushDiagnostics(async (events, build) => {
-        const { error } = await client!.rpc('supreme_record_diagnostics', { p_events: events, p_build: build }).abortSignal(AbortSignal.timeout(5000));
-        return !error;
-      });
+      const signal = lifetime.signal;
+      void flushDiagnostics(userId, (events, build) => uploadDiagnostics(userId, events, build, signal));
       refreshDisk();
       status = queue.length ? 'syncing' : 'synced';
       failures = 0;
@@ -216,6 +218,7 @@ function createStore(userId: string, listId: string, legacy: boolean) {
     },
     start() {
       stopped = false;
+      lifetime = new AbortController();
       const channel = client!.channel(`grocery-list-revisions:${listId}`)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'grocery_lists', filter: `id=eq.${listId}` }, (payload) => {
           diag('sync.realtime', { outcome: 'ok', revision: typeof payload.new.revision === 'number' ? payload.new.revision : undefined });
@@ -234,6 +237,7 @@ function createStore(userId: string, listId: string, legacy: boolean) {
       void sync();
       return () => {
         stopped = true;
+        lifetime.abort();
         clearInterval(timer);
         clearTimeout(retryTimer);
         window.removeEventListener('online', onConnection);

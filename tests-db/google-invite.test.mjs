@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { googleInviteHandler } from '../server/google-invite.mjs';
 const now=1800000200, nonce='f'.repeat(64), reference='00000000-0000-4000-8000-000000000001';
-const origin='https://example.invalid', config=()=>({origin,audience:'Google audience',supabase:'https://sample.invalid',publishable:'sb_publishable_example'});
+const origin='https://example.invalid', config=()=>({origin,audience:'Google audience',bindingAvailable:true});
 const valid={kind:'list',credential:'header.payload.signature',code:reference,nonce};
 const identity={email_verified:true, email:'SAMPLE@example.invalid',sub:'google-subject',iat:now,nonce:createHash('sha256').update(nonce).digest('hex')};
 async function send(handler,payload=valid,opts={}) {

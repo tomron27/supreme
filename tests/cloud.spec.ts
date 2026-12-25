@@ -41,6 +41,16 @@ async function edit(page: Page, name: string, quantity: string, note: string) {
   await page.getByRole('button', { name: 'שמירה' }).click();
 }
 
+async function installGoogleInviteFixture(context: BrowserContext) {
+  await context.addInitScript(()=>{
+      let complete:(r:{credential:string})=>void;
+      Reflect.set(window,'google',{accounts:{id:{
+        initialize(options:{nonce:string;callback:typeof complete}) { if(!/^[0-9a-f]{64}$/.test(options.nonce))throw Error('Nonce missing'); complete=options.callback; },
+        renderButton(el:HTMLElement) { const b=document.createElement('button'); b.setAttribute('type','button');b.textContent='המשך עם Google';b.addEventListener('click',()=>complete({credential:'header.identity.signature'}));el.append(b); },
+      }}});
+    });
+}
+
 function server() {
   const categoryChoices = new Map<string,Map<string,{key:string;name:string;category:string}>>();
   const legacy = 'list-id';
@@ -60,6 +70,7 @@ function server() {
   const signInRequests = new Set<string>();
   const attempts = new Map<string, number>();
   let googleAccount = relative;
+  const uploadedDiagnostics: { user: string | undefined; eventIds: string[] }[] = [];
   const member = (list: string, id: string | undefined) => !!id && (lists.get(list)?.owner === id || lists.get(list)?.editors.has(id));
   function emit(snapshot: Snapshot) {
     for (const [socket, { topic, ref, list }] of sockets) if (list === snapshot.id) socket.send(JSON.stringify([ref, null, topic, 'postgres_changes', {
@@ -74,6 +85,15 @@ function server() {
       user: { id: email, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: email === buyer ? { given_name: 'Tom', full_name: 'Tom Test' } : {} } };
   };
   async function connect(context: BrowserContext) {
+    // The desktop clipboard is shared across test workers. Keep each browser's
+    // copied test invitation independent of concurrent browser sessions.
+    await context.addInitScript(() => {
+      let copied = '';
+      Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{
+        readText: async () => copied,
+        writeText: async (value: string) => { copied = value; },
+      }});
+    });
     await context.route(url => url.origin === site && (url.pathname === '/' || url.pathname === '/index.html'), async route => {
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': testPolicy } });
@@ -153,7 +173,11 @@ function server() {
           else personal.set(p_key,{key:p_key,name:p_name,category:p_category});
           categoryChoices.set(user,personal); return reply(null);
         }
-        case 'supreme_record_diagnostics': return reply(null);
+        case 'supreme_record_diagnostics': {
+          const data = req.postDataJSON();
+          uploadedDiagnostics.push({user, eventIds:data.p_events.map((event: {id: string}) => event.id)});
+          return reply(null);
+        }
         case 'supreme_list_api_tokens': return reply([...apiTokens.values()].filter(t => t.owner === user).map(({ owner, ...token }) => token));
         case 'supreme_create_agent_connection': {
           const {p_list,p_label,p_write,p_share,p_manage,p_delete_history}=req.postDataJSON();
@@ -303,6 +327,7 @@ function server() {
   }
   return { connect, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
+    get diagnostics() { return uploadedDiagnostics; },
     breakNextResponse() { loseResponse = true; }, failNextCategorySave() { rejectCategorySave = true; },
     setCategoryFor(user: string, name: string, category: string) {
       const key = categoryKey(name), personal = categoryChoices.get(user) ?? new Map();
@@ -598,7 +623,7 @@ test('diagnostic export contains operation outcomes but not emails or grocery co
   await expect(row(page, `${name}, כמות 1`)).toBeVisible();
   await edit(page, name, '2', note);
   await expect.poll(() => backend.snapshot.items[0]?.note).toBe(note);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('supreme-diagnostics:v1') ?? '{}').rows?.filter((row: { event: string, outcome: string }) => row.event === 'list.write' && row.outcome === 'applied').length)).toBe(2);
+  await expect.poll(() => page.evaluate(account => JSON.parse(localStorage.getItem(`supreme-diagnostics:v2:account:${encodeURIComponent(account)}`) ?? '{}').rows?.filter((row: { event: string, outcome: string }) => row.event === 'list.write' && row.outcome === 'applied').length, buyer)).toBe(2);
   await openSettings(page);
   await page.getByText('יומן תקלות', { exact: true }).click();
   const promise = page.waitForEvent('download');
@@ -703,17 +728,16 @@ test('owner creates and switches lists, shares with one verified Google account,
   const invited = await browser.newContext();
   try {
     await backend.connect(unwanted); await backend.connect(invited);
+    await installGoogleInviteFixture(invited);
     const friend = await invited.newPage();
     await friend.goto(link);
-    await expect(friend.getByText(/יש לך הזמנה לרשימה/)).toBeVisible();
+    await expect(friend.getByRole('heading',{name:'הזמנה לרשימת קניות',exact:true})).toBeVisible();
     expect(new URL(friend.url()).hash).toBe('');
-    await expect(friend.getByRole('heading', {name:'הרשמה עם Google'})).toBeVisible();
-    await expect(friend.getByText(/לא נשלח מייל/)).toBeVisible();
-    await expect(friend.getByRole('button', {name:'כניסה לחשבון קיים עם Google'})).toBeHidden();
+    const continueGoogle = friend.getByRole('button', {name:'המשך עם Google',exact:true});
+    await expect(continueGoogle).toBeVisible();
+    await expect(friend.getByRole('textbox')).toHaveCount(0);
     await friend.locator('.signin').screenshot({ path: testInfo.outputPath(isMobile?'ui-signup-android.png':'ui-signup-desktop.png') });
-    await friend.getByLabel('כתובת המייל של חשבון Google').fill(relative);
-    await friend.getByRole('button', {name:'המשך להרשמה עם Google'}).click();
-    await friend.getByRole('button', { name: 'הצטרפות לרשימה' }).click();
+    await continueGoogle.click();
     await expect(friend.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
     await expect(friend.locator('.signed-in')).toContainText(relative);
     await expect(friend.locator('[data-sort-item="Pears"]')).toBeVisible();
@@ -955,23 +979,24 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
   const second=await browser.newContext();
   try {
     await backend.connect(recipient); await backend.connect(second);
+    await installGoogleInviteFixture(recipient); await installGoogleInviteFixture(second);
     const friend=await recipient.newPage();
     let otp=0;
     friend.on('request',r=>{ if (new URL(r.url()).pathname.endsWith('/otp')) otp++; });
     await friend.goto(link);
-    await expect(friend.getByRole('heading',{name:'הרשמה עם Google'})).toBeVisible();
-    await expect(friend.getByText(/לא נשלח מייל/)).toBeVisible();
+    const continueGoogle = friend.getByRole('button', {name:'המשך עם Google',exact:true});
+    await expect(continueGoogle).toBeVisible();
+    await expect(friend.getByRole('textbox')).toHaveCount(0);
     await friend.screenshot({path:testInfo.outputPath(`app-recipient-${isMobile?'android':'desktop'}.png`)});
-    await friend.getByLabel('כתובת המייל של חשבון Google').fill(relative);
-    await friend.getByRole('button',{name:'המשך להרשמה עם Google'}).click();
+    await continueGoogle.click();
     await expect(friend.locator('.empty-directory')).toBeVisible();
     await expect(friend.getByRole('button',{name:'הצטרפות לרשימה'})).toHaveCount(0);
     await expect(friend.getByText('Private sample')).toHaveCount(0);
     await expect(friend.getByRole('button',{name:'הזמנת משתמש',exact:true})).toHaveCount(0);
     expect(otp).toBe(0);
     const other=await second.newPage(); await other.goto(link);
-    await expect(other.getByText(/ההזמנה כבר שומשה/)).toBeVisible();
-    await expect(other.getByRole('heading',{name:'הרשמה עם Google'})).toHaveCount(0);
+    await expect(other.getByRole('button', {name:'המשך עם Google',exact:true})).toBeVisible();
+    await expect(other.getByRole('textbox')).toHaveCount(0);
   } finally {
     await second.unrouteAll({ behavior: 'wait' });
     await recipient.unrouteAll({ behavior: 'wait' });
@@ -981,7 +1006,6 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
 
 
 for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) test(`single Google button uses verified identity for ${registered?'existing account list':appOnly?'app-only':'new account list'} invite`, async ({page,context,browser,isMobile},testInfo)=>{
-  test.skip(!process.env.VITE_SUPREME_GOOGLE_INVITE_CLIENT_ID,'Test the Google invitation flag in a separate run.');
   const backend=server();
   if (registered) backend.setGoogleUser(partner);
   await backend.connect(context); await login(page,buyer);
@@ -995,18 +1019,13 @@ for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) te
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
   if(appOnly) await openSettings(page); else await topMenu(page).click();
   await page.getByRole('button',{name:appOnly?'הזמנת משתמש':'העתקת קישור לשיתוף',exact:true}).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog', { name:appOnly?'קישור ההזמנה הועתק':'הקישור הועתק',exact:true })).toBeVisible();
   const url=await page.evaluate(()=>navigator.clipboard.readText());
+  expect(new URL(url).hash).toMatch(appOnly ? /^#appInvite=/ : /^#invite=/);
   const friendContext=await browser.newContext({viewport:{width:isMobile?320:1024,height:790}});
   try {
     await backend.connect(friendContext);
-    await friendContext.addInitScript(()=>{
-      let complete:(r:{credential:string})=>void;
-      Reflect.set(window,'google',{accounts:{id:{
-        initialize(options:{nonce:string;callback:typeof complete}) { if(!/^[0-9a-f]{64}$/.test(options.nonce))throw Error('Nonce missing'); complete=options.callback; },
-        renderButton(el:HTMLElement) { const b=document.createElement('button'); b.setAttribute('type','button');b.textContent='המשך עם Google';b.addEventListener('click',()=>complete({credential:'header.identity.signature'}));el.append(b); },
-      }}});
-    });
+    await installGoogleInviteFixture(friendContext);
     const friend=await friendContext.newPage();
     let otp=0; friend.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/otp'))otp++;});
     await friend.goto(url);
@@ -1403,4 +1422,46 @@ test('multiline notes keep fractional weight and remove controls separate at nar
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
+});
+
+test('diagnostics keep signed-out events and two accounts on one browser separate', async ({ context, page }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  const key = (account: string) => `supreme-diagnostics:v2:account:${encodeURIComponent(account)}`;
+  const localEvents = (storageKey: string) => page.evaluate(k => {
+    const data = JSON.parse(localStorage.getItem(k) ?? 'null');
+    return data?.rows as { id: string; event: string; outcome?: string; operationId?: string }[] | undefined;
+  }, storageKey);
+  const oldId = crypto.randomUUID();
+  await page.goto(site);
+  await page.evaluate(id => localStorage.setItem('supreme-diagnostics:v1', JSON.stringify({ sent: [], rows: [{ id, time: new Date().toISOString(), event: 'list.write' }] })), oldId);
+  // Reload initializes the new buffers and discards logs that had no account scope.
+  await login(page, buyer);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('supreme-diagnostics:v1'))).toBeNull();
+  await add(page, 'Synthetic diagnosis apples');
+  await expect.poll(async () => (await localEvents(key(buyer)))?.some(event => event.event === 'list.write' && event.outcome === 'applied')).toBe(true);
+  const buyerIds = new Set((await localEvents(key(buyer)))?.map(event => event.id));
+  const guestIds = new Set((await localEvents('supreme-diagnostics:v2:guest'))?.map(event => event.id));
+  await openSettings(page);
+  await page.getByRole('button', { name: 'יציאה', exact: true }).click();
+  await expect(page.getByLabel('כתובת מייל')).toBeVisible();
+  await expect.poll(() => localEvents(key(buyer))).toBeUndefined();
+  await login(page, partner);
+  await expect.poll(() => backend.diagnostics.some(event => event.user === partner)).toBe(true);
+  await add(page, 'Synthetic diagnosis pears');
+  await expect.poll(async () => (await localEvents(key(partner)))?.some(event => event.event === 'list.write' && event.outcome === 'applied')).toBe(true);
+  await openSettings(page);
+  await page.getByText('יומן תקלות', { exact: true }).click();
+  const result = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'הורדת יומן' }).click();
+  const stream = await (await result).createReadStream();
+  let json = '';
+  for await (const chunk of stream!) json += String(chunk);
+  const exported = JSON.parse(json).events as { id: string; event: string; operationId?: string }[];
+  for (const id of [...buyerIds, ...guestIds, oldId]) {
+    expect(exported.some(event => event.id === id)).toBe(false);
+    expect(backend.diagnostics.some(batch => batch.user === partner && batch.eventIds.includes(id))).toBe(false);
+  }
+  expect(exported.some(event => event.event === 'list.write' && event.operationId)).toBe(true);
+  await page.locator('.diagnostics').screenshot({path:testInfo.outputPath('account-diagnostics.png')});
 });

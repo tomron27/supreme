@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
+import { gatewayPool, hasGatewayConfig } from './supreme-gateway.mjs';
 
 const verifier = new OAuth2Client();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -26,24 +27,26 @@ async function decode(credential, audience) {
   return (await verifier.verifyIdToken({idToken:credential,audience})).getPayload();
 }
 
-async function prepare(kind, code, email, config) {
-  // This call gets the same permissions as an anonymous browser, never the
-  // Supabase owner account, API broker, or service-role key.
-  const rpc = kind === 'app' ? 'supreme_prepare_app_signup' : 'grocery_prepare_share_signup';
-  const response = await fetch(new URL(`/rest/v1/rpc/${rpc}`,config.supabase), {
-    method:'POST', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(7500),
-    headers:{'Content-Type':'application/json',apikey:config.publishable},
-    body:JSON.stringify({p_code:code,p_email:email}),
-  });
-  if (!response.ok) throw Error('binding unavailable');
-  return (await response.json()) === true;
+async function prepare(kind, code, email) {
+  const client = await gatewayPool().connect();
+  let committed = false;
+  try {
+    await client.query('begin');
+    await client.query("set local statement_timeout='4s'");
+    const result = await client.query('select supreme_gateway.bind_verified_google_invite($1,$2,$3) as bound', [kind, code, email]);
+    await client.query('commit');
+    committed = true;
+    return result.rows[0]?.bound === true;
+  } finally {
+    if (!committed) try { await client.query('rollback'); } catch { /* Connection is discarded. */ }
+    client.release(committed ? undefined : true);
+  }
 }
 
 export function googleInviteHandler({config=()=>({
   audience:process.env.VITE_SUPREME_GOOGLE_INVITE_CLIENT_ID,
   origin:process.env.SUPREME_GOOGLE_INVITE_ORIGIN,
-  supabase:process.env.VITE_SUPABASE_URL,
-  publishable:process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  bindingAvailable:hasGatewayConfig(),
 }),decodeIdentity=decode,prepareInvite=prepare, clock=()=>Math.floor(Date.now()/1000)}={}) {
   return async (req,res)=>{
     res.setHeader('Cache-Control','no-store');
@@ -51,7 +54,7 @@ export function googleInviteHandler({config=()=>({
     res.setHeader('X-Content-Type-Options','nosniff');
     const finish=(code,error)=>{res.statusCode=code;res.end(JSON.stringify(error?{error}:{ok:true}));};
     const c=config();
-    if (!c.audience || !c.origin || !c.supabase || !c.publishable?.startsWith('sb_publishable_')) return finish(503,'unavailable');
+    if (!c.audience || !c.origin || !c.bindingAvailable) return finish(503,'unavailable');
     if (req.method !== 'POST' || req.url?.includes('?')) return finish(404,'unknown_endpoint');
     if (req.headers.origin !== c.origin) return finish(403,'not_allowed');
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) return finish(400,'invalid_request');
@@ -73,7 +76,7 @@ export function googleInviteHandler({config=()=>({
     try {
       // Do not expose whether an address is attached to an account or invite.
       // Existing accounts can sign in regardless of the optional binding.
-      await prepareInvite(value.kind,value.code,identity.email.trim().toLowerCase(),c);
+      await prepareInvite(value.kind,value.code,identity.email.trim().toLowerCase());
       return finish(200);
     } catch { return finish(503,'unavailable'); }
   };

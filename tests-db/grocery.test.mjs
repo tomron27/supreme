@@ -891,3 +891,34 @@ test('guarded item patches merge separate fields, reject conflicting fields atom
   assert.equal(confirmed.applied, true);
   assert.equal(confirmed.snapshot.items.length, 1);
 });
+
+test('invitation binding is available only through the restricted server gateway after rollout', async () => {
+  for (const migration of ['20261224002100_verified_invite_gateway.sql', '20261224002200_close_anonymous_invite_binding.sql']) {
+    await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
+  }
+  await as(null, async () => {
+    const permissions = await scalar(`select not has_function_privilege('anon','public.grocery_prepare_share_signup(uuid,text)','EXECUTE')
+      and not has_function_privilege('anon','public.supreme_prepare_app_signup(uuid,text)','EXECUTE') data`);
+    assert.equal(permissions, true);
+  });
+  assert.equal(await scalar(`select not has_function_privilege('authenticated','supreme_gateway.bind_verified_google_invite(text,uuid,text)','EXECUTE')
+    and not has_schema_privilege('anon','supreme_gateway','USAGE')
+    and not has_table_privilege('supreme_api_gateway','supreme_private.app_invites','UPDATE')
+    and not has_table_privilege('supreme_api_gateway','supreme_private.list_invites','SELECT') data`), true);
+  await db.exec('update supreme_private.account_capacity set account_limit=registered+2 where singleton');
+  const list = await as(owner, () => create('Verified gateway fixture'));
+  const share = await as(owner, () => scalar('select public.grocery_direct_share_link($1,true) data',[list]));
+  const app = await as(owner, () => scalar('select public.supreme_create_app_invitation() data'));
+  const appEmail = 'gateway-app@example.invalid', listEmail = 'gateway-list@example.invalid';
+  async function bind(kind, code, email) {
+    try {
+      await db.exec('set role supreme_api_gateway');
+      return await scalar('select supreme_gateway.bind_verified_google_invite($1,$2,$3) data',[kind,code,email]);
+    } finally { await db.exec('reset role'); }
+  }
+  assert.equal(await bind('app', app.code, appEmail), true);
+  assert.equal(await bind('list', share.code, listEmail), true);
+  assert.equal(await bind('app', randomUUID(), appEmail), false);
+  assert.deepEqual(await hook(appEmail,'google'), {});
+  assert.deepEqual(await hook(listEmail,'google'), {});
+});

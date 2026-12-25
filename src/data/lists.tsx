@@ -69,18 +69,6 @@ export async function canCreateList(): Promise<boolean> {
   return data === true;
 }
 
-export async function inviteSignupAvailable(invitation: Invitation): Promise<boolean> {
-  const result = await client!.rpc('supreme_invite_signup_available', { p_code: invitation.code, p_app_only: invitation.appOnly }).abortSignal(AbortSignal.timeout(8000));
-  if (result.error) throw result.error;
-  return result.data === true;
-}
-
-export async function prepareShareSignup(invitation: Invitation, email: string): Promise<boolean> {
-  const result = await client!.rpc(invitation.appOnly ? 'supreme_prepare_app_signup' : 'grocery_prepare_share_signup', { p_code: invitation.code, p_email: email }).abortSignal(AbortSignal.timeout(10000));
-  if (result.error) throw result.error;
-  return result.data === true;
-}
-
 type ShareLink = { code: string; expiresAt: string; mayOnboard: boolean };
 async function getShareLink(listId: string, create: boolean): Promise<ShareLink | null> {
   const {data, error} = await client!.rpc('grocery_direct_share_link', { p_list: listId, p_create: create }).abortSignal(AbortSignal.timeout(10000));

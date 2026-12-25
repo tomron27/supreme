@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import pg from 'pg';
+import { gatewayPool } from './supreme-gateway.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
@@ -7,7 +7,6 @@ const setupPattern=/^sup_setup_[0-9a-f]{64}$/;
 const token = /^Bearer (sup_v1_[0-9a-f]{64})$/;
 const limit = 4096;
 const errors = new Set(['invalid_token','rate_limited','permission_denied','list_unavailable','invalid_request','item_limit','unknown_endpoint','batch_conflict','import_receipt_limit']);
-let pool;
 
 function parseRoute(method, path) {
   if (path === '/api/v1/lists' && method === 'GET') return {action:'lists'};
@@ -84,12 +83,7 @@ function validate(action,value) {
 }
 
 async function run(hash,route,value) {
-  if (!process.env.SUPREME_API_DB_URL || !process.env.SUPREME_API_DB_CA) throw Error('API unavailable');
-  // Do not append sslmode parameters to the connection URL; the pinned CA below owns TLS.
-  pool ??= new pg.Pool({connectionString:process.env.SUPREME_API_DB_URL,
-    ssl:{rejectUnauthorized:true,ca:process.env.SUPREME_API_DB_CA},max:1,idleTimeoutMillis:5000,connectionTimeoutMillis:2500,query_timeout:6500});
-  pool.listenerCount('error') || pool.on('error',()=>{});
-  const c=await pool.connect(); let ok=false;
+  const c=await gatewayPool().connect(); let ok=false;
   try {
     await c.query('begin');
     await c.query("set local statement_timeout='4s'");

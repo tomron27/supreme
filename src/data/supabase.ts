@@ -49,10 +49,23 @@ export function finishEmailLink() {
     try {
       const { data, error: exchangeError } = await client!.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
       const ok = !exchangeError && Boolean(data.session);
-      diag('auth.link_callback', { outcome: ok ? 'ok' : 'failed', errorCode: exchangeError ? diagnosticCode(exchangeError) : undefined });
+      diag('auth.link_callback', { outcome: ok ? 'ok' : 'failed', errorCode: exchangeError ? diagnosticCode(exchangeError) : undefined }, ok ? data.session?.user.id : undefined);
       return ok ? 'ok' : failure;
     } catch (err) { diag('auth.link_callback', { outcome: 'failed', errorCode: diagnosticCode(err) }); return failure; }
   })();
+}
+
+export async function uploadDiagnostics(userId: string, events: unknown[], build: string, signal: AbortSignal) {
+  const { data, error } = await client!.auth.getSession();
+  if (error || data.session?.user.id !== userId || signal.aborted) return false;
+  // Capture the token from this checked session. A later sign-in cannot swap it
+  // for a different shopper's token between the check and the request.
+  const response = await fetch(new URL('/rest/v1/rpc/supreme_record_diagnostics', url), {
+    method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    headers: { apikey: key!, Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_events: events, p_build: build }),
+  });
+  return response.ok;
 }
 
 export async function readCloud(listId: string): Promise<Snapshot | null> {

@@ -79,6 +79,7 @@ export const en = {
   listsOffline: "Go online to create a list or use an invitation.",
   continueGoogle: "Continue with Google",
   signInInviteOnly: "By invitation only.",
+  inviteSupportedSite: "To create an account, open the invitation on the Supreme site that sent it. If you already have an account, you can sign in here.",
   inviteLinkNeeded: "Open your invitation link to join.",
   inviteSignupNext: "New to Supreme? Use the sign-up option above.",
   googleFailed: "Google sign-in didn’t finish. Try again.",

@@ -80,6 +80,7 @@ export const he: Messages = {
   listsOffline: "כדי ליצור רשימה או להשתמש בהזמנה, צריך להתחבר לאינטרנט.",
   continueGoogle: "כניסה עם Google",
   signInInviteOnly: "הכניסה למוזמנים בלבד.",
+  inviteSupportedSite: "כדי לפתוח חשבון חדש, פתחו את ההזמנה באתר Supreme שממנו נשלחה. אם כבר יש לכם חשבון, אפשר להיכנס כאן.",
   inviteLinkNeeded: "כדי להצטרף, פותחים את קישור ההזמנה.",
   inviteSignupNext: "אם עוד אין לך חשבון, אפשר להירשם דרך ההזמנה למעלה.",
   googleFailed: "הכניסה עם Google לא הושלמה. אפשר לנסות שוב.",

@@ -10,17 +10,17 @@ import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { apiEnabled, client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, inviteSignupAvailable, joinList, listDirectory, ListsPanel, prepareShareSignup, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { canCreateList, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import { consumeAutoJoin, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
 
-function Diagnostics() {
+function Diagnostics({ userId }: { userId?: string }) {
   const { messages: t } = useLocale();
   const [cleared, setCleared] = useState(false);
   function download() {
-    const objectUrl = URL.createObjectURL(new Blob([exportDiagnostics()], { type: 'application/json' }));
+    const objectUrl = URL.createObjectURL(new Blob([exportDiagnostics(userId)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = objectUrl; link.download = 'supreme-diagnostics.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
@@ -30,7 +30,7 @@ function Diagnostics() {
     <p>{t.diagnosticsHint}</p>
     <div className="signin-options">
       <button className="quiet" type="button" onClick={download}>{t.downloadLog}</button>
-      <button className="quiet" type="button" onClick={() => { clearDiagnostics(); setCleared(true); }}>{t.clearLog}</button>
+      <button className="quiet" type="button" onClick={() => { clearDiagnostics(userId); setCleared(true); }}>{t.clearLog}</button>
     </div>
     {cleared && <p role="status">{t.logCleared}</p>}
   </details>;
@@ -48,13 +48,13 @@ function Greeting({ identity }: { identity?: Identity }) {
     identity?.email ? t.signedInEmail(<bdi dir="ltr">{identity.email}</bdi>) : t.signedIn}</p>;
 }
 
-function Gate({ title, children, login = false, greeting, empty = false }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode; empty?: boolean }) {
+function Gate({ title, children, login = false, greeting, empty = false, userId }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode; empty?: boolean; userId?: string }) {
   return <main className="shell">
     <TopBar staging/>
     {greeting}
     <section className={login ? 'signin signin-login' : empty ? 'signin empty-directory' : 'signin'} aria-labelledby="signin-title">
       {empty && <div className="empty-directory-icon"><Icon name="basket" size={29}/></div>}
-      <h1 id="signin-title">{title}</h1>{children}<Diagnostics/>
+      <h1 id="signin-title">{title}</h1>{children}<Diagnostics userId={userId}/>
     </section>
   </main>;
 }
@@ -67,30 +67,15 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   const [sent, setSent] = useState(false);
   const [googleFailure, setGoogleFailure] = useState(callback === 'google_error');
   const [needsInvitation, setNeedsInvitation] = useState(callback === 'invitation_needed');
-  const [inviteStatus, setInviteStatus] = useState<'checking' | 'signup' | 'existing' | 'unknown'>('checking');
-  useEffect(() => {
-    if (!invitation || !googleEnabled || googleInviteEnabled) return;
-    let active = true;
-    setInviteStatus('checking'); setSignupEmail(''); setSignupFailure(false);
-    void inviteSignupAvailable(invitation).then(eligible => { if (active) setInviteStatus(eligible ? 'signup' : 'existing'); },
-      () => { if (active) setInviteStatus('unknown'); });
-    return () => { active = false; };
-  }, [invitation]);
-  const [signupEmail, setSignupEmail] = useState('');
-  const [signupFailure, setSignupFailure] = useState(false);
-
-  async function loginWithGoogle(prepare = false) {
+  async function loginWithGoogle() {
     if (busy) return;
-    setBusy(true); setGoogleFailure(false); setSignupFailure(false); setNeedsInvitation(false);
+    setBusy(true); setGoogleFailure(false); setNeedsInvitation(false);
     try {
-      if (prepare && (!invitation || !(await prepareShareSignup(invitation,signupEmail.trim())))) {
-        setSignupFailure(true); setBusy(false); return;
-      }
       rememberGoogleAttempt(true);
       const redirectTo = new URL('./', window.location.href).toString();
       const { error } = await client!.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
       if (error) throw error;
-    } catch { rememberGoogleAttempt(false); setBusy(false); if (prepare) setSignupFailure(true); else setGoogleFailure(true); }
+    } catch { rememberGoogleAttempt(false); setBusy(false); setGoogleFailure(true); }
   }
 
   async function sendLink(event: FormEvent) {
@@ -118,8 +103,7 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
     <GoogleInvite invitation={invitation}/>
   </Gate>;
 
-  const showSignup = Boolean(invitation && googleEnabled && (inviteStatus === 'signup' || inviteStatus === 'unknown'));
-  const googleButton = googleEnabled && <button type="button" className="google-login" disabled={busy || Boolean(invitation && inviteStatus === 'checking')} onClick={() => void loginWithGoogle()}>
+  const googleButton = googleEnabled && <button type="button" className="google-login" disabled={busy} onClick={() => void loginWithGoogle()}>
     <img src="/brand/google-g.png" width="20" height="20" alt=""/>
     <span>{invitation ? t.existingGoogle : t.continueGoogle}</span>
   </button>;
@@ -144,24 +128,10 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   return <Gate title={t.signInTitle} login>
     <p className="signin-audience">{t.signInInviteOnly}</p>
     {invitation && <p className="invite-note">{invitation.appOnly ? t.appInviteReceived : t.inviteSignIn}</p>}
-    {invitation && googleEnabled && inviteStatus === 'checking' && <p role="status">{t.wait}</p>}
-    {showSignup && <div className="invite-signup">
-      <h2>{t.shareSignupTitle}</h2>
-      <form className="signin-email" onSubmit={event => { event.preventDefault(); void loginWithGoogle(true); }}>
-        <label htmlFor="invite-signup-email">{t.shareSignupEmail}</label>
-        <input id="invite-signup-email" aria-describedby="invite-signup-hint" type="email" value={signupEmail}
-          onChange={event => setSignupEmail(event.target.value)} required maxLength={254}
-          dir="ltr" autoComplete="email" autoCapitalize="none" spellCheck={false}/>
-        <p id="invite-signup-hint">{t.shareSignupHint}</p>
-        <button type="submit" className="primary" disabled={busy}>{t.shareSignupContinue}</button>
-      </form>
-      {signupFailure && <p role="status" className="signup-status">{t.shareSignupUnavailable}</p>}
-    </div>}
-    {needsInvitation && <p className="signup-status" role="status">{showSignup ? t.inviteSignupNext : t.inviteLinkNeeded}</p>}
+    {invitation && <p className="signup-status">{t.inviteSupportedSite}</p>}
+    {needsInvitation && <p className="signup-status" role="status">{t.inviteLinkNeeded}</p>}
     {googleFailure && <p className="signin-error" role="alert">{t.googleFailed}</p>}
-    {showSignup ? <details className="existing-signin" open={sent || error !== null || undefined}><summary>{t.existingAccount}</summary>
-      {invitation?.appOnly ? googleButton : existingLogin}</details> :
-      invitation?.appOnly ? inviteStatus === 'existing' && <><p role="status" className="signup-status">{t.appInviteInactive}</p>{googleButton}</> : existingLogin}
+    {existingLogin}
   </Gate>;
 }
 
@@ -175,6 +145,7 @@ async function signOutDevice(userId: string) {
   const { error } = await client!.auth.signOut({ scope: 'local' });
   if (error && (await client!.auth.getSession()).data.session) throw error;
   clearCategoryCache(userId);
+  clearDiagnostics(userId);
   clearCloudCache(userId);
   clearListDirectory(userId);
 }
@@ -191,11 +162,11 @@ function SharedList({ userId, current, controls, greeting, credentials }: { user
     setExitError(false);
     setSigningOut(true);
     try {
-      diag('auth.signout', { outcome: 'started' });
+      diag('auth.signout', { outcome: 'started' }, userId);
       // The SDK removes the local session before trying server revocation.
       await signOutDevice(userId);
       diag('auth.signout', { outcome: 'ok' });
-    } catch (error) { diag('auth.signout', { outcome: 'failed', errorCode: diagnosticCode(error) }); setExitError(true); }
+    } catch (error) { diag('auth.signout', { outcome: 'failed', errorCode: diagnosticCode(error) }, userId); setExitError(true); }
     finally { setSigningOut(false); }
   }
   const account = <footer className="account">
@@ -204,7 +175,7 @@ function SharedList({ userId, current, controls, greeting, credentials }: { user
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
     {exitError && <span role="alert">{t.signOutFailed}</span>}
   </footer>;
-  if (!data.ready) return <Gate title={labels[data.status]} greeting={greeting}>
+  if (!data.ready) return <Gate title={labels[data.status]} greeting={greeting} userId={userId}>
     <p role="status">{data.status === 'denied' ? t.notAuthorized :
       data.status === 'offline' ? t.firstSignInOffline :
       data.status === 'error' ? t.loadFailed : t.loadingList}</p>
@@ -212,7 +183,7 @@ function SharedList({ userId, current, controls, greeting, credentials }: { user
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} userId={userId} title={current.legacy ? undefined : current.name} controls={actions => controls(Boolean(data.pending), actions)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} userId={userId} title={current.legacy ? undefined : current.name} controls={actions => controls(Boolean(data.pending), actions)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -304,7 +275,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     </div>
     {inviteError && <p role="alert">{{ rejected: t.inviteRejected, offline: t.listsOffline, network: t.listsCannotUpdate }[inviteError]}</p>}
   </aside>;
-  if (creating && lists) return <Gate title={t.createList} greeting={greeting}>
+  if (creating && lists) return <Gate title={t.createList} greeting={greeting} userId={userId}>
     <CreateListScreen onBack={() => setCreating(false)} onCreated={list => {
       request.current++;
       const next = [...(directoryRef.current ?? []), list];
@@ -325,7 +296,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       }}/>{deleted && <p role="status" className="list-control-note">{t.listDeleted}</p>}</>;
   }}/>;
   blocked.current = false;
-  if (!invitation && !directoryFailed && lists && canStart) return <Gate title={t.emptyDirectoryTitle} greeting={greeting} empty>
+  if (!invitation && !directoryFailed && lists && canStart) return <Gate title={t.emptyDirectoryTitle} greeting={greeting} userId={userId} empty>
     <p>{t.emptyDirectoryHint}</p>
     <button type="button" className="primary empty-directory-create" onClick={() => setCreating(true)}><Icon name="plus" size={19}/>{t.createList}</button>
     {deleted && <p className="empty-directory-status" role="status"><Icon name="check" size={17}/>{t.listDeleted}</p>}
@@ -335,7 +306,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     </div>
   </Gate>;
   const title = invitation && !invitation.appOnly ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
-  return <Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
+  return <Gate title={title} greeting={greeting} userId={userId}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
     {appInvite}
     {canStart && lists && <button type="button" className="primary" onClick={() => setCreating(true)}>{t.createList}</button>}
     {deleted && <p role="status">{t.listDeleted}</p>}
@@ -372,10 +343,13 @@ function CloudRoot() {
     });
     const { data } = client!.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? (event === 'INITIAL_SESSION' ? offlineOwner() : null);
-      if (lastAccount.current && lastAccount.current !== id) clearCategoryCache(lastAccount.current);
+      if (lastAccount.current && lastAccount.current !== id) {
+        clearCategoryCache(lastAccount.current);
+        clearDiagnostics(lastAccount.current);
+      }
       lastAccount.current = id;
       if (event === 'INITIAL_SESSION' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
-        diag('auth.session', { outcome: id ? 'ok' : 'skipped' });
+        diag('auth.session', { outcome: id ? 'ok' : 'skipped' }, id ?? undefined);
       }
       if (session?.user.id || event === 'SIGNED_OUT') {
         try {
