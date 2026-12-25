@@ -1465,3 +1465,53 @@ test('diagnostics keep signed-out events and two accounts on one browser separat
   expect(exported.some(event => event.event === 'list.write' && event.operationId)).toBe(true);
   await page.locator('.diagnostics').screenshot({path:testInfo.outputPath('account-diagnostics.png')});
 });
+
+test('add suggestions handle touch without pointer events or a compatibility click', async ({ context, page, isMobile }, testInfo) => {
+  test.skip(!isMobile, 'Native touch paths are checked in the mobile browser project.');
+  const backend = server();
+  await backend.connect(context);
+  await context.addInitScript(() => {
+    // A mobile browser can omit the pointer stream or the click after touch.
+    // Leave native touch events and keyboard focus behavior untouched.
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click']) {
+      document.addEventListener(type, event => {
+        if (event.target instanceof Element && event.target.closest('.choices')) event.stopImmediatePropagation();
+      }, { capture: true });
+    }
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page, buyer);
+  const existing = 'תפוחים לבדיקה';
+  const newItem = 'גרנולה לבדיקה';
+  await add(page, existing);
+  const touch = await context.newCDPSession(page);
+  async function hold(name: string, delay: number, cancel = false) {
+    await entry(page).focus();
+    await entry(page).fill(name);
+    const option = page.getByRole('option', { name: new RegExp(name) });
+    await expect(option).toBeVisible();
+    await expect(entry(page)).toBeFocused();
+    const text = option.locator('bdi').first();
+    const box = (await text.boundingBox())!;
+    const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), id: 2 };
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    await touch.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+  }
+  try {
+    await hold(existing, 0);
+    await expect(row(page, `${existing}, כמות 1`)).toHaveClass(/\bhighlight\b/);
+    await expect(page.locator('.editor')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('mobile-short-tap.png') });
+    await hold(newItem, 700, true);
+    await expect(page.locator('.editor')).toHaveCount(0);
+    await expect(editTarget(page, newItem)).toHaveCount(0);
+    await hold(newItem, 750);
+    const editor = page.getByRole('form', { name: `עריכת ${newItem}`, exact: true });
+    await expect(editor).toBeVisible();
+    await expect(editor.getByLabel('כמות', { exact: true })).toBeFocused();
+    await expect(sortMenu(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => backend.snapshot.items.filter(item => item.name === newItem).length).toBe(1);
+    await page.screenshot({ path: testInfo.outputPath('mobile-long-press.png') });
+  } finally { await touch.detach(); }
+});

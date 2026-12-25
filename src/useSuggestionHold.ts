@@ -4,68 +4,91 @@ import type { MouseEvent, PointerEvent } from 'react';
 const holdTime = 550;
 const movementLimit = 10;
 
-type Press = { id: number; x: number; y: number; started: number; moved: boolean; touch: boolean };
+type Press = { id: number; x: number; y: number; started: number; moved: boolean };
+const begin = (id: number, x: number, y: number): Press => ({ id, x, y, started: performance.now(), moved: false });
+const moved = (press: Press, x: number, y: number) => press.moved || Math.hypot(x - press.x, y - press.y) > movementLimit;
+const held = (press: Press) => performance.now() - press.started >= holdTime;
 
-// Commit on release, so a swipe can cancel and the release cannot hit a control
-// on the newly opened editor. Short taps keep the existing click behavior.
 export function useSuggestionHold(onTap: () => void, onHold: () => void) {
   const node = useRef<HTMLLIElement>(null);
-  const press = useRef<Press | null>(null);
+  const pointer = useRef<Press | null>(null);
   const suppressClick = useRef(false);
-  const hold = useRef(onHold);
-  hold.current = onHold;
+  const choose = useRef({ onTap, onHold });
+  choose.current = { onTap, onHold };
 
-  const finish = (previous: Press, x: number, y: number, prevent: () => void) => {
-    press.current = null;
-    const moved = previous.moved || Math.hypot(x - previous.x, y - previous.y) > movementLimit;
-    if (!moved && performance.now() - previous.started < holdTime) return;
-    suppressClick.current = true;
-    prevent();
-    if (!moved) hold.current();
-  };
   useEffect(() => {
     const option = node.current;
     if (!option) return;
-    const ended = (event: TouchEvent) => {
-      const previous = press.current;
+    let press: Press | null = null;
+    const start = (event: TouchEvent) => {
       const touch = event.changedTouches[0];
-      if (!previous?.touch || !touch) return;
-      // Cancel the native touch-generated click before removing the suggestion.
-      // Otherwise Android can send that click to a control newly under the finger.
-      finish(previous, touch.clientX, touch.clientY, () => { if (event.cancelable) event.preventDefault(); });
+      press = touch && event.touches.length === 1 ? begin(touch.identifier, touch.clientX, touch.clientY) : null;
     };
-    option.addEventListener('touchend', ended, { passive: false });
-    return () => option.removeEventListener('touchend', ended);
+    const move = (event: TouchEvent) => {
+      const previous = press;
+      if (!previous) return;
+      const touch = Array.from(event.changedTouches).find(touch => touch.identifier === previous.id);
+      if (event.touches.length !== 1 || !event.cancelable || (touch && moved(previous, touch.clientX, touch.clientY))) previous.moved = true;
+    };
+    const end = (event: TouchEvent) => {
+      const previous = press;
+      press = null;
+      if (!previous) return;
+      const touch = Array.from(event.changedTouches).find(touch => touch.identifier === previous.id);
+      if (!touch || !event.cancelable) return;
+      // Suppress the browser-generated click before the option disappears. The
+      // entire touch gesture is handled here, without waiting for that click or
+      // combining it with a pointer stream that the browser may cancel.
+      event.preventDefault();
+      if (event.touches.length || moved(previous, touch.clientX, touch.clientY)) return;
+      if (held(previous)) choose.current.onHold();
+      else choose.current.onTap();
+    };
+    const cancel = () => { press = null; };
+    option.addEventListener('touchstart', start, { passive: true });
+    option.addEventListener('touchmove', move, { passive: true });
+    option.addEventListener('touchend', end, { passive: false });
+    option.addEventListener('touchcancel', cancel);
+    return () => {
+      option.removeEventListener('touchstart', start);
+      option.removeEventListener('touchmove', move);
+      option.removeEventListener('touchend', end);
+      option.removeEventListener('touchcancel', cancel);
+    };
   }, []);
 
   return {
     ref: node,
     onPointerDown(event: PointerEvent<HTMLLIElement>) {
+      if (event.pointerType === 'touch' || !event.isPrimary || event.button !== 0) return;
       suppressClick.current = false;
-      if (!event.isPrimary || event.button !== 0) { press.current = null; return; }
-      press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(), moved: false, touch: event.pointerType === 'touch' };
+      pointer.current = begin(event.pointerId, event.clientX, event.clientY);
     },
     onPointerMove(event: PointerEvent<HTMLLIElement>) {
-      const previous = press.current;
-      if (previous?.id === event.pointerId && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) > movementLimit) previous.moved = true;
+      const previous = pointer.current;
+      if (previous?.id === event.pointerId) previous.moved = moved(previous, event.clientX, event.clientY);
     },
     onPointerCancel(event: PointerEvent<HTMLLIElement>) {
-      if (press.current?.id === event.pointerId) { press.current = null; suppressClick.current = true; }
+      if (pointer.current?.id === event.pointerId) { pointer.current = null; suppressClick.current = true; }
     },
     onPointerLeave(event: PointerEvent<HTMLLIElement>) {
-      if (press.current?.id === event.pointerId && event.pointerType !== 'touch') { press.current = null; suppressClick.current = true; }
+      if (pointer.current?.id === event.pointerId) { pointer.current = null; suppressClick.current = true; }
     },
     onPointerUp(event: PointerEvent<HTMLLIElement>) {
-      const previous = press.current;
-      if (previous?.id !== event.pointerId || previous.touch) return;
-      finish(previous, event.clientX, event.clientY, () => event.preventDefault());
+      const previous = pointer.current;
+      if (previous?.id !== event.pointerId) return;
+      pointer.current = null;
+      if (moved(previous, event.clientX, event.clientY)) suppressClick.current = true;
+      else if (held(previous)) {
+        suppressClick.current = true;
+        event.preventDefault();
+        choose.current.onHold();
+      }
     },
-    onContextMenu(event: MouseEvent<HTMLLIElement>) {
-      if (press.current || suppressClick.current) event.preventDefault();
-    },
+    onContextMenu(event: MouseEvent<HTMLLIElement>) { event.preventDefault(); },
     onMouseDown(event: MouseEvent<HTMLLIElement>) { event.preventDefault(); },
     onClick(event: MouseEvent<HTMLLIElement>) {
-      if (!suppressClick.current || event.detail === 0) onTap();
+      if (!suppressClick.current || event.detail === 0) choose.current.onTap();
       suppressClick.current = false;
     },
   };
