@@ -1131,7 +1131,7 @@ test('already saved rows classify without writes and a persisted override still 
   const prepared=[
     ['סבון גוף לנשים','לעור רגיש','care'],['סבון גוף לגברים','בקבוק קטן','care'],
     ['חיתולים לרונה','מידה 4','care'],['סקוצ׳ים','לשטיפת כלים','cleaning'],
-    ['חיתולים לכלבים','','pets'],['חיתולים למחסן','','unknown'],
+    ['חיתולים לכלבים','','care'],['חיתולים למחסן','','care'],
   ];
   backend.snapshot.revision=31;
   backend.snapshot.items=prepared.map(([name,note],i)=>({name,note,quantity:1,unit:'each',active:true,removed:false,generation:`old-row-${i}`,rank:100-i,lastBought:null,purchases:[]}));

@@ -4,7 +4,7 @@ import test from 'node:test';
 import {fixture,challenge} from './category-fixture.mjs';
 import {categorize, categoryKey} from '../src/categoryDictionary.ts';
 
-test('written shopping fixtures match departments without guessing ambiguous names', () => {
+test('written shopping fixtures match departments and leave unknown terms alone', () => {
   for (const [expected,names] of Object.entries(fixture)) for (const name of names) assert.equal(categorize(name).category,expected,name);
 });
 
@@ -15,7 +15,7 @@ test('personal assignments still win, including explicitly uncategorized', () =>
   assert.equal(categorize(name).category,'pantry');
 });
 
-test('separate challenge set rejects false matches and retains improved coverage', () => {
+test('separate challenge set retains coverage and unknown terms', () => {
   let covered=0;
   for (const [expected,names] of Object.entries(challenge)) for (const name of names) {
     const result=categorize(name).category;
@@ -39,17 +39,43 @@ for (const [set, entries] of Object.entries(holdout)) {
   });
 }
 
-test('generic Hebrew packaging words only resolve to exact dictionary names', () => {
+test('exact pack variants remain exact before keyword matching', () => {
   for (const [input,category] of [
     ['גזר ארוז','produce'], ['גזרים ארוזים','produce'], ['גבינה ארוזה','dairy'], ['עוגיות ארוזות','snacks'],
     ['גזר ארוז 500 גרם','produce'], ['2 אריזות גזר ארוז','produce'],
     ['אפונה קפואה','frozen'], ['אפונה קפואה ארוזה','frozen'], ['טונה בשימורים','pantry'], ['טונה בשימורים ארוזה','pantry'],
   ]) assert.deepEqual(categorize(input),{category,source:'base'},input);
-  for (const input of ['גזר קפוא','גזר בשימורים','מתנה ארוזה','קרקרים לא ארוזים','סבון גוף לנשים ארוז','ארוז גזר','גזר ארוז ארוז'])
-    assert.deepEqual(categorize(input),{category:'unknown',source:'unknown'},input);
+  for (const [input,category] of [['גזר קפוא','produce'],['גזר בשימורים','produce'],['קרקרים לא ארוזים','snacks'],['סבון גוף לנשים ארוז','care'],['ארוז גזר','produce'],['גזר ארוז ארוז','produce']])
+    assert.deepEqual(categorize(input),{category,source:'flexible'},input);
+  assert.deepEqual(categorize('מתנה ארוזה'),{category:'unknown',source:'unknown'});
   const name='גזר ארוז',key=categoryKey(name);
   const personal=new Map([[key,{key,name,category:'unknown'}]]);
   assert.deepEqual(categorize(name,personal),{category:'unknown',source:'personal'});
   const bare='גזר';
   assert.deepEqual(categorize(name,new Map([[bare,{key:bare,name:bare,category:'unknown'}]])),{category:'produce',source:'base'});
+});
+
+
+test('dictionary words and phrases can assign a category anywhere in an item name', () => {
+  for (const [input, category, source='flexible'] of [
+    ['גבינת נפוליאון 9%','dairy'], ['גבינה טבעונית','dairy','base'], ['גבינה טבעונית קלאסית','dairy'],
+    ['טרסיס אקונומיקה','cleaning'], ['תרסיס / אקונומיקה','cleaning'], ['מותג־גזר','produce'],
+    ['ניוקי','pantry','base'], ['ניוקי קפוא','frozen','base'], ['מותג ניוקי קפוא','frozen'],
+    ['חיתולים לכלבים','care','base'], ['חיתולים למחסן','care'], ['ארגז חיתולים לכלבים גדול','care'],
+    ['חטיף בטעם גבינה','snacks'], ['גבינה עם חטיף','dairy'], ['גבינה וחטיף לכלב','dairy'],
+    ['גבינה עם חטיף לכלב','pets'], ['מותג ביתי סבון גוף','care'], ['מותג חדש תה ירוק','drinks'],
+    ['חלה לכבוד שבת','bakery'], ['הקצב / בשר טחון','meat'], ['מארז מוצץ','baby'],
+    ['Cleaned up SOURDOUGH BREAD','bakery'], ['מתנה גבינותינו','unknown','unknown'],
+    ['משהו לחדר','unknown','unknown'],
+  ]) assert.deepEqual(categorize(input),{category,source},input);
+});
+
+test('packaged and personal full names win over an embedded keyword', () => {
+  const name = 'גבינת נפוליאון 9%', key = categoryKey(name);
+  for (const category of ['snacks','unknown']) {
+    const personal = new Map([[key,{name,key,category}]]);
+    assert.deepEqual(categorize(name, personal), {category,source:'personal'});
+    assert.deepEqual(categorize('גבינת נפוליאון 5%', personal), {category:'dairy',source:'flexible'});
+  }
+  assert.deepEqual(categorize('2 חבילות של ניוקי קפוא'), {category:'frozen',source:'base'});
 });

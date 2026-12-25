@@ -1,4 +1,4 @@
-// Exact product aliases and tightly scoped packaging variants. Personal choices always win.
+// Match personal choices, then exact aliases, then product keywords.
 import { hebrewCategoryTerms } from './categoryTerms.he.ts';
 import { buildHebrewTypoMatcher } from './categoryTypo.ts';
 import { matchNaturalShoppingPhrase } from './categoryNatural.he.ts';
@@ -45,6 +45,31 @@ for (const category of departmentOrder) if (category !== 'unknown') {
   }
 }
 export const dictionarySize = base.size;
+// Use complete dictionary terms as keywords; do not split multiword aliases into generic words.
+const keywordTokens = (value: string) => value.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+const keywords = new Map<string, { tail: string[]; category: Department }[]>();
+for (const [key, category] of base) {
+  const [first, ...tail] = keywordTokens(key);
+  if (!first) continue;
+  const entries = keywords.get(first) ?? [];
+  entries.push({ tail, category });
+  keywords.set(first, entries);
+}
+function matchKeyword(value: string): Department | undefined {
+  const words = keywordTokens(value);
+  let best: Department | undefined;
+  let longest = -1;
+  for (let i=0; i<words.length; i++) {
+    for (const {tail, category} of keywords.get(words[i]) ?? []) {
+      // More words wins; for equally specific hits prefer the first in the item name.
+      if (tail.length > longest && tail.every((word, offset) => word === words[i+offset+1])) {
+        best = category;
+        longest = tail.length;
+      }
+    }
+  }
+  return best;
+}
 const matchTypo = buildHebrewTypoMatcher(base);
 // A trailing numeric pack size needs a recognized unit.
 const packageSize = /(?:[,，] ?| )\d+(?:[.,]\d+)? ?(?:קג|קילו(?:גרם)?|גרם|גר|ג|מל|מיליליטר|ליטר|יח(?:ידות)?|kg|g|ml|l|pcs)(?:[.)])?$/u;
@@ -74,7 +99,7 @@ export function categorize(name: string, personal?: ReadonlyMap<string,Override>
   if (packaged) return { category: packaged, source: 'base' };
   const variant = modifiers.find(([pattern]) => pattern.test(unpacked));
   if (variant) return { category: variant[1], source: 'base' };
-  const flexible = matchNaturalShoppingPhrase(unpacked) ?? matchTypo(unpacked);
+  const flexible = matchKeyword(unpacked) ?? matchNaturalShoppingPhrase(unpacked) ?? matchTypo(unpacked);
   if (flexible) return { category: flexible, source: 'flexible' };
   return { category: 'unknown', source: 'unknown' };
 }

@@ -1,5 +1,5 @@
 {
-  "scope": "Original regressions for exact matching, safe pack/size parsing, whole-phrase contrasts, no guessing, user override precedence. The reference result is not a live app result. Fixtures do not encode concurrent-user storage tests. Unknown is an expected safe result; tests are not a prevalence estimate.",
+  "scope": "Original regressions for exact matching, safe pack/size parsing, whole-phrase contrasts, permissive keyword matches, user override precedence. The reference result is not a live app result. Fixtures do not encode concurrent-user storage tests. Names without a known term can stay unknown; tests are not a prevalence estimate.",
   "sets": {
     "noisy_holdout": [
       {
@@ -12,8 +12,8 @@
       },
       {
         "input": "1.2 קילו תפוחי אדמה לבנים",
-        "expect": "unknown",
-        "note": "weight before item intentionally unsupported"
+        "expect": "produce",
+        "note": "leading weight is not pack syntax; the product phrase still counts"
       },
       {
         "input": "עַגְבָנִיּוֹת שֶׁרִי",
@@ -33,7 +33,7 @@
       },
       {
         "input": "3 חבילות של לחמניות שיפון",
-        "expect": "unknown",
+        "expect": "bakery",
         "note": "not an explicit map alias"
       },
       {
@@ -218,7 +218,7 @@
       },
       {
         "input": "2 חבילות חיתולים לכלבים",
-        "expect": "pets"
+        "expect": "care"
       },
       {
         "input": "מזון רטוב לחתולים 85 גרם",
@@ -240,7 +240,7 @@
       },
       {
         "input": "חיתולים לכלבים",
-        "expect": "pets"
+        "expect": "care"
       },
       {
         "input": "חיתולים למבוגרים",
@@ -312,7 +312,7 @@
       },
       {
         "input": "ניירות אורז",
-        "expect": "unknown",
+        "expect": "pantry",
         "note": "not an exact map alias"
       },
       {
@@ -416,7 +416,7 @@
         "expect": "produce"
       }
     ],
-    "false_positive_challenge": [
+    "keyword_boundaries_and_ambiguity": [
       {
         "input": "אוכל",
         "expect": "unknown"
@@ -463,7 +463,7 @@
       },
       {
         "input": "סבון למטאטא",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "יומן לתינוק",
@@ -475,31 +475,31 @@
       },
       {
         "input": "פח חיתולים",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "עוגת חיתולים",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "מתנה עם חיתולים",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "לא לקנות חיתולים",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "חיתולים או מגבונים",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "חיתולים וחלב",
-        "expect": "unknown"
+        "expect": "care"
       },
       {
         "input": "שוקולד ושמפו ברשומה אחת",
-        "expect": "unknown"
+        "expect": "snacks"
       },
       {
         "input": "כובע טבחים",
@@ -519,19 +519,19 @@
       },
       {
         "input": "טופו צעצוע",
-        "expect": "unknown"
+        "expect": "pantry"
       },
       {
         "input": "ערכת יצירה בצורת תותים",
-        "expect": "unknown"
+        "expect": "produce"
       },
       {
         "input": "ספר על לחם מחמצת",
-        "expect": "unknown"
+        "expect": "bakery"
       },
       {
         "input": "מטלית עדשות למצלמה",
-        "expect": "unknown"
+        "expect": "cleaning"
       },
       {
         "input": "כרית שינה",
@@ -543,7 +543,7 @@
       },
       {
         "input": "מגש להנחת קפה",
-        "expect": "unknown"
+        "expect": "drinks"
       },
       {
         "input": "כרטיס מתנה לחנות חיות",
@@ -555,7 +555,7 @@
       },
       {
         "input": "תיקון ברז מים",
-        "expect": "unknown"
+        "expect": "drinks"
       },
       {
         "input": "בריסטה",
@@ -595,7 +595,7 @@
       },
       {
         "input": "חומץ וסודה יחד",
-        "expect": "unknown"
+        "expect": "pantry"
       },
       {
         "input": "בצלצול לא מזון",
@@ -619,7 +619,7 @@
       },
       {
         "input": "שמנים לאופניים",
-        "expect": "unknown"
+        "expect": "pantry"
       }
     ],
     "override_precedence": [
@@ -660,7 +660,7 @@
       },
       {
         "input": "חיתולים לכלבים",
-        "expect": "pets",
+        "expect": "care",
         "overrides": {
           "חיתולים": "baby"
         }

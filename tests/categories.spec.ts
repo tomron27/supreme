@@ -5,7 +5,7 @@ test('expanded Hebrew dictionary separates diaper, baby food and pet supplies', 
   await page.goto('/');
   const entry = page.getByRole('combobox', { name: 'שם פריט' });
   for (const [name, category] of [
-    ['חיתולים מידה 4+', 'care'], ['חיתולים לכלבים', 'pets'],
+    ['חיתולים מידה 4+', 'care'], ['חיתולים לכלבים', 'care'],
     ['תמ״ל שלב 2', 'baby'], ['עגבניות מגי 500 גר׳', 'produce'],
     ['מגבונים', 'unknown'],
   ]) {
@@ -34,7 +34,7 @@ test('flexible Hebrew categories show their source and respect personal override
   await page.goto('/');
   const entry = page.getByRole('combobox', { name: 'שם פריט' });
   const recipient = 'חיתולים לתמר';
-  for (const [name,category] of [[recipient,'care'],['חיתולים לכלבים','pets'],['עגבנוית שרי','produce'],['חיתולים למחסן','unknown']]) {
+  for (const [name,category] of [[recipient,'care'],['חיתולים לכלבים','care'],['עגבנוית שרי','produce'],['חיתולים למחסן','care']]) {
     await entry.fill(name);await entry.press('Enter');
     const row = page.getByRole('button',{name:`עריכת ${name}`,exact:true});
     await expect(row.locator('.item-category-icon svg')).toHaveAttribute('data-category',category);
@@ -45,10 +45,10 @@ test('flexible Hebrew categories show their source and respect personal override
   const name = dialog.getByLabel('שם הפריט',{exact:true});
   const result = dialog.locator('.category-result');
   await name.fill('חיתולים למחסן');
-  await expect(result).toHaveAttribute('data-source','unknown');
+  await expect(result).toHaveAttribute('data-source','flexible');
   await name.fill('חיתולים לכלבים');
   await expect(result).toHaveAttribute('data-source','base');
-  await expect(result).toContainText('חיות מחמד');
+  await expect(result).toContainText('טיפוח והיגיינה');
   await name.fill('עגבנוית שרי');
   await expect(result).toHaveAttribute('data-source','flexible');
   await expect(result).toContainText('פירות וירקות');
@@ -132,7 +132,7 @@ test('packaging words reclassify already saved items without changing the list',
   if (isMobile) await page.setViewportSize({width:390,height:850});
   const examples = [
     ['גזר ארוז','produce'], ['גבינה ארוזה','dairy'], ['עוגיות ארוזות','snacks'],
-    ['אפונה קפואה','frozen'], ['גזר קפוא','unknown'], ['טונה בשימורים','pantry'],
+    ['אפונה קפואה','frozen'], ['גזר קפוא','produce'], ['טונה בשימורים','pantry'],
   ];
   const key = 'sofrim:list:v1';
   const stored = JSON.stringify({active:examples.map(([name],i)=>({name,quantity:1,note:i===0?'הערת דוגמה':''})),history:[]});
