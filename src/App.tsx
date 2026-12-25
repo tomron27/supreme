@@ -29,10 +29,10 @@ type Undo = Extract<Action, { kind: 'undo' }>;
 type CategorySelection = Department | 'automatic';
 const categoryEditorText = {
   he: { label: 'קטגוריה', automatic: (name: string) => `אוטומטי (${name})`, personal: 'הבחירה משפיעה רק על התצוגה שלך.',
-    loading: 'טוען את הקטגוריות שלך…', unavailable: 'לא הצלחנו לטעון את הקטגוריות שלך.', retry: 'טעינה מחדש',
+    loading: 'טוען את הקטגוריות שלך…', offline: 'אפשר לשנות קטגוריה אישית כשיש חיבור.', unavailable: 'לא הצלחנו לטעון את הקטגוריות שלך.', retry: 'טעינה מחדש',
     failed: 'הקטגוריה לא נשמרה. אפשר לנסות שוב.', saving: 'שומר קטגוריה…', rename: 'אחרי שמירת השם החדש אפשר לבחור קטגוריה. כדי לשמור קודם את הקטגוריה, החזירו את השם הקודם.' },
   en: { label: 'Category', automatic: (name: string) => `Automatic (${name})`, personal: 'This choice is saved only for you.',
-    loading: 'Loading your categories…', unavailable: 'Could not load your categories.', retry: 'Reload',
+    loading: 'Loading your categories…', offline: 'Connect to change your personal category.', unavailable: 'Could not load your categories.', retry: 'Reload',
     failed: 'The category was not saved. Try again.', saving: 'Saving category…', rename: 'Save the new name before choosing a category. To save the category first, restore the old name.' },
 };
 
@@ -123,6 +123,7 @@ function EditItem({ item, onSave, onCancel, onRemove, existing, dictionary, savi
           </select>
         </div>
         <div className="edit-category-hint" id="edit-category-hint">{nameChanged ? categoryText.rename : categoryText.personal}</div>
+        {dictionary.status === 'offline' && <p className="edit-category-hint" role="status">{categoryText.offline}</p>}
         {dictionary.status === 'loading' && <p className="edit-category-hint" role="status">{categoryText.loading}</p>}
         {dictionary.status === 'failed' && <p className="edit-category-hint" role="status">{categoryText.unavailable} <button type="button" className="quiet" onClick={dictionary.reload}>{categoryText.retry}</button></p>}
         {categoryError && <p className="edit-error" role="alert">{categoryText.failed}</p>}
@@ -145,8 +146,8 @@ function ItemRow({ scope, drag, onEdit, children }: {
   }}>{children}</div>;
 }
 
-export default function App({ list, dispatch, storageProblem, shared = false, message, account, preserveDemo, title, controls }: {
-  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
+export default function App({ list, dispatch, storageProblem, shared = false, userId, message, account, preserveDemo, title, controls }: {
+  list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; userId?: string; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
   title?: string; controls?: (actions: ReactNode) => ReactNode;
 }) {
   const { messages: t, direction, language, other, toggle } = useLocale();
@@ -165,7 +166,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [sortMode, setSortMode] = useState<'manual' | 'alphabetical' | 'category'>('category');
   const [filter, setFilter] = useState<Department | null>(null);
   const [categoryOpen,setCategoryOpen] = useState(false);
-  const dictionary = useCategories(shared);
+  const dictionary = useCategories(userId);
   const settings = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);

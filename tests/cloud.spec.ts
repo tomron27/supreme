@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { project } from '../src/data/list';
+import { categoryKey } from '../src/categoryDictionary';
 import type { Operation, Snapshot } from '../src/data/list';
 
 const site = 'http://localhost:4174';
@@ -302,7 +303,12 @@ function server() {
   }
   return { connect, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
-    breakNextResponse() { loseResponse = true; }, failNextCategorySave() { rejectCategorySave = true; } };
+    breakNextResponse() { loseResponse = true; }, failNextCategorySave() { rejectCategorySave = true; },
+    setCategoryFor(user: string, name: string, category: string) {
+      const key = categoryKey(name), personal = categoryChoices.get(user) ?? new Map();
+      personal.set(key, {key, name, category});
+      categoryChoices.set(user, personal);
+    } };
 }
 
 async function login(page: Page, email: string, wrongLinkFirst = false) {
@@ -1206,4 +1212,48 @@ test('two editors merge separate fields and reject an offline same-field edit af
     await expect(row(page, `${name}, כמות 4`)).toContainText('הערה מעודכנת');
     await page.screenshot({ path: testInfo.outputPath('offline-edit-conflict.png') });
   } finally { await partnerContext.close(); }
+});
+
+test('offline reopen keeps explicit Uncategorized per account, then refreshes the choice on reconnect', async ({ context, page }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  const name = 'טחינה';
+  const icon = () => row(page, `${name}, כמות 1`).locator('.item-category-icon svg');
+  const category = () => page.getByRole('combobox', { name: 'קטגוריה', exact: true });
+  await login(page, buyer);
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await add(page, name);
+  await expect(icon()).toHaveAttribute('data-category', 'pantry');
+  const original = structuredClone(backend.snapshot);
+  await editTarget(page, name).click();
+  await category().selectOption('unknown');
+  await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await expect(icon()).toHaveAttribute('data-category', 'unknown');
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(icon()).toHaveAttribute('data-category', 'unknown');
+  await editTarget(page, name).click();
+  await expect(category()).toHaveValue('unknown');
+  await expect(category()).toBeDisabled();
+  await expect(page.locator('.editor')).toContainText('אפשר לשנות קטגוריה אישית כשיש חיבור');
+  await page.screenshot({ path: testInfo.outputPath('offline-personal-category.png') });
+  backend.setCategoryFor(buyer, name, 'snacks');
+  await context.setOffline(false);
+  await expect(category()).toHaveValue('snacks');
+  await expect(category()).toBeEnabled();
+  await page.getByRole('button', { name: 'חזור', exact: true }).click();
+  await expect(icon()).toHaveAttribute('data-category', 'snacks');
+  await page.screenshot({ path: testInfo.outputPath('personal-categories-reconnected.png') });
+
+  await openSettings(page);
+  await page.getByRole('button', { name: 'יציאה', exact: true }).click();
+  await expect(page.getByLabel('כתובת מייל')).toBeVisible();
+  await expect.poll(() => page.evaluate(account => localStorage.getItem(`supreme:category-choices:account:v1:${encodeURIComponent(account)}`), buyer)).toBeNull();
+  await login(page, partner);
+  await expect(icon()).toHaveAttribute('data-category', 'pantry');
+  await context.setOffline(true);
+  await page.reload();
+  await expect(icon()).toHaveAttribute('data-category', 'pantry');
+  expect(backend.snapshot).toEqual(original);
 });

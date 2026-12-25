@@ -5,6 +5,7 @@ import { ApiCredentials } from './ApiCredentials';
 import { Icon } from '../art';
 import { TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
+import { clearCategoryCache } from './categories';
 import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
@@ -173,6 +174,7 @@ function offlineOwner() {
 async function signOutDevice(userId: string) {
   const { error } = await client!.auth.signOut({ scope: 'local' });
   if (error && (await client!.auth.getSession()).data.session) throw error;
+  clearCategoryCache(userId);
   clearCloudCache(userId);
   clearListDirectory(userId);
 }
@@ -210,7 +212,7 @@ function SharedList({ userId, current, controls, greeting, credentials }: { user
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} title={current.legacy ? undefined : current.name} controls={actions => controls(Boolean(data.pending), actions)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} userId={userId} title={current.legacy ? undefined : current.name} controls={actions => controls(Boolean(data.pending), actions)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -347,6 +349,7 @@ function CloudRoot() {
   const { messages: t } = useLocale();
   const initial = offlineOwner();
   const [userId, setUserId] = useState<string | null>(initial);
+  const lastAccount = useRef(initial);
   const [identity, setIdentity] = useState<Identity>();
   const [ready, setReady] = useState(Boolean(initial));
   const [callback, setCallback] = useState<SignInCallback>('ok');
@@ -369,6 +372,8 @@ function CloudRoot() {
     });
     const { data } = client!.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? (event === 'INITIAL_SESSION' ? offlineOwner() : null);
+      if (lastAccount.current && lastAccount.current !== id) clearCategoryCache(lastAccount.current);
+      lastAccount.current = id;
       if (event === 'INITIAL_SESSION' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
         diag('auth.session', { outcome: id ? 'ok' : 'skipped' });
       }
