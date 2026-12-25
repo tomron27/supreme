@@ -1310,6 +1310,20 @@ test('holding an add-menu suggestion adds or restores and opens the regular edit
     await expect(row(page,`${held}, כמות 1`)).not.toContainText('לא לשמור את הטיוטה');
     await expect.poll(() => backend.snapshot.items.filter(item => item.name === held).length).toBe(1);
 
+    await openSuggestion(ordinary);
+    if (isMobile) await option(ordinary).tap(); else await option(ordinary).click();
+    const located = row(page, `${ordinary}, כמות 1`);
+    await expect(located).toBeFocused();
+    await expect(located).toHaveClass(/\bhighlight\b/);
+    await expect(located).toBeInViewport();
+    await expect(row(page, `${held}, כמות 1`)).toBeInViewport();
+    await expect(page.locator('.editor')).toHaveCount(0);
+    await page.screenshot({path:testInfo.outputPath('short-tap-locates-item-and-neighbor.png')});
+    // The behavior is for suggestions, not direct taps on the list itself.
+    await editTarget(page, ordinary).click();
+    await expect(page.getByRole('form', {name:`עריכת ${ordinary}`,exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'חזור',exact:true}).click();
+
     await press(held); // Already active: edit in place without adding a duplicate.
     await expect(editor).toBeVisible();
     await editor.getByLabel('כמות',{exact:true}).fill('3');

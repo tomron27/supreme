@@ -190,7 +190,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   const displayedItems = filter ? sortedItems.filter(item => activeCategories.get(item.name) === filter) : sortedItems;
   const activeList = useRef<HTMLUListElement>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
-  const revealRestored = useRef<string | null>(null);
+  const revealRow = useRef<{ name: string; block: ScrollLogicalPosition } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const shoppingTitle = useRef<HTMLDivElement>(null);
@@ -264,13 +264,13 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   }, [editing]);
 
   useEffect(() => {
-    const name = revealRestored.current;
-    if (!name) return;
-    const row = rows.current.get(`active:${name}`);
+    const target = revealRow.current;
+    if (!target) return;
+    const row = rows.current.get(`active:${target.name}`);
     if (!row) return;
-    revealRestored.current = null;
+    revealRow.current = null;
     row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: 'nearest' });
+    row.scrollIntoView({ block: target.block });
   }, [list.active, filter]);
 
   useEffect(() => {
@@ -300,18 +300,18 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
     const existing = list.active.find(item => item.name === name);
     if (filter && categoryOf(name) !== filter) {
       setFilter(null);
-      if (existing && !andEdit) revealRestored.current = name;
+      if (existing && !andEdit) revealRow.current = { name, block: 'center' };
     }
     if (existing) {
       if (andEdit) { openEditor(existing, 'active'); return; }
       const row = rows.current.get(`active:${name}`);
       row?.focus({ preventScroll: true });
-      row?.scrollIntoView({ block: 'nearest' });
+      row?.scrollIntoView({ block: 'center' });
       setHighlight(name);
       setAnnouncement(() => (messages: Messages) => messages.alreadyAdded(name));
       return;
     }
-    if (fromHistory && !andEdit) revealRestored.current = name;
+    if (fromHistory && !andEdit) revealRow.current = { name, block: 'nearest' };
     if (andEdit) setPendingEdit(name);
     dispatch({ kind: 'add', name });
     setAnnouncement(() => (messages: Messages) => choice.type === 'history' ? messages.itemRestored(name) : messages.itemAdded(name));
