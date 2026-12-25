@@ -2,7 +2,7 @@ import { CategoryIcon } from './CategoryIcon';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { CategoryDictionaryPanel, categoriesTitle } from './CategoryDictionaryPanel';
-import { categorize, categoryLabel, departmentOrder } from './categoryDictionary';
+import { categorize, categoryKey, categoryLabel, departmentOrder, isDepartment } from './categoryDictionary';
 import type { Department } from './categoryDictionary';
 import { useCategories } from './data/categories';
 import { ListExport } from './ListExport';
@@ -24,67 +24,116 @@ const alphabet = { he: new Intl.Collator('he', { numeric: true, sensitivity: 'ba
 type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
 type Undo = Extract<Action, { kind: 'undo' }>;
 
+type CategorySelection = Department | 'automatic';
+const categoryEditorText = {
+  he: { label: 'קטגוריה', automatic: (name: string) => `אוטומטי (${name})`, personal: 'הבחירה משפיעה רק על התצוגה שלך.',
+    loading: 'טוען את הקטגוריות שלך…', unavailable: 'לא הצלחנו לטעון את הקטגוריות שלך.', retry: 'טעינה מחדש',
+    failed: 'הקטגוריה לא נשמרה. אפשר לנסות שוב.', saving: 'שומר קטגוריה…', rename: 'אחרי שמירת השם החדש אפשר לבחור קטגוריה. כדי לשמור קודם את הקטגוריה, החזירו את השם הקודם.' },
+  en: { label: 'Category', automatic: (name: string) => `Automatic (${name})`, personal: 'This choice is saved only for you.',
+    loading: 'Loading your categories…', unavailable: 'Could not load your categories.', retry: 'Reload',
+    failed: 'The category was not saved. Try again.', saving: 'Saving category…', rename: 'Save the new name before choosing a category. To save the category first, restore the old name.' },
+};
+
 type Editor = { name: string; generation?: string; scope: Scope };
 type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boolean } |
   { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string } |
   { kind: 'replaceBought'; from: VisibleItem; updated: VisibleItem; scope: Scope; generation: string | null };
 
-function EditItem({ item, onSave, onCancel, onRemove, existing }: {
-  item: VisibleItem; onSave: (item: VisibleItem) => void; onCancel: () => void;
-  onRemove: () => void; existing: Set<string>;
+function EditItem({ item, onSave, onCancel, onRemove, existing, dictionary, saving }: {
+  item: VisibleItem; onSave: (item: VisibleItem, category: CategorySelection | undefined, detailsChanged: boolean) => Promise<boolean>; onCancel: () => void;
+  onRemove: () => void; existing: Set<string>; dictionary: ReturnType<typeof useCategories>; saving: boolean;
 }) {
-  const { messages: t, direction } = useLocale();
+  const { messages: t, direction, language } = useLocale();
+  const categoryText = categoryEditorText[language];
+  const initial = useRef(item);
   const [name, setName] = useState(item.name);
   const [quantity, setQuantity] = useState(String(item.quantity));
   const [note, setNote] = useState(item.note);
   const [unit, setUnit] = useState<Unit>(unitOf(item));
+  const [selection, setSelection] = useState<CategorySelection | null>(null);
+  const [categoryError, setCategoryError] = useState(false);
   const normalizedName = nameKey(name);
+  const automatic = categorize(item.name).category;
+  const storedCategory = dictionary.entries.get(categoryKey(item.name))?.category ?? 'automatic';
+  const selectedCategory = selection ?? storedCategory;
+  const categoryChanged = selection !== null && selection !== storedCategory;
+  const nameChanged = normalizedName !== item.name;
+  const ready = dictionary.status === 'ready' && !dictionary.busy;
   const duplicate = normalizedName !== item.name && existing.has(normalizedName);
   const n = Number(quantity);
   const quantityValid = quantity !== '' && validQuantity(n, unit);
-  const valid = quantityValid && !!normalizedName && !duplicate;
+  const valid = quantityValid && !!normalizedName && !duplicate && (!categoryChanged || (!nameChanged && ready)) && !saving;
   const min = unit === 'kg' ? .001 : 1;
   const adjust = (amount: number) => setQuantity(String(Math.min(MAX_QUANTITY, Math.max(min, Number((n + amount).toFixed(3))))));
-  function save(event: FormEvent) {
+  async function save(event: FormEvent) {
     event.preventDefault();
-    if (valid) onSave({ ...item, name: normalizedName, quantity: n, note: note.trim(), unit });
+    if (!valid) return;
+    setCategoryError(false);
+    const noteChanged = note !== initial.current.note;
+    const detailsChanged = nameChanged || n !== initial.current.quantity || unit !== unitOf(initial.current) || noteChanged;
+    const nextNote = categoryChanged && !noteChanged ? item.note : note.trim();
+    const ok = await onSave({ ...item, name: normalizedName, quantity: n, note: nextNote, unit },
+      categoryChanged ? selectedCategory : undefined, detailsChanged);
+    if (!ok) setCategoryError(true);
   }
   return <form className="editor" onSubmit={save} onKeyDown={event => {
-    if (event.key === 'Escape') onCancel();
-  }} aria-label={t.editItem(item.name)}>
-    <div className="edit-name">
-      <label htmlFor="edit-name">{t.itemName}</label>
-      <input id="edit-name" maxLength={MAX_NAME} required dir="auto" value={name} aria-invalid={duplicate}
-        aria-describedby={duplicate ? 'edit-name-error' : undefined} onChange={event => setName(event.target.value)}/>
-      {duplicate && <p className="edit-error" id="edit-name-error">{t.duplicateName}</p>}
-    </div>
-    <div className="edit-grid">
-      <div>
-        <label htmlFor="edit-quantity">{t.quantity}</label>
-        <div className="measure-controls">
-          <div className="stepper" dir="ltr">
-            <button type="button" className="quiet" aria-label={t.decreaseQuantity} disabled={!quantityValid || n <= min} onClick={() => adjust(unit === 'kg' ? -.1 : -1)}><Icon name="minus" size={15}/></button>
-            <input id="edit-quantity" dir="ltr" type="text" inputMode={unit === 'kg' ? 'decimal' : 'numeric'} maxLength={unit === 'kg' || quantity.includes('.') ? 7 : 3} required value={quantity}
-              aria-describedby={!quantityValid && quantity ? 'edit-quantity-error' : undefined}
-              onChange={event => setQuantity(event.target.value.replace(/,/g, '.').replace(unit === 'kg' ? /[^0-9.]/g : /[^0-9]/g, ''))}/>
-            <button type="button" className="quiet" aria-label={t.increaseQuantity} disabled={!quantityValid || n >= MAX_QUANTITY} onClick={() => adjust(unit === 'kg' ? .1 : 1)}><Icon name="plus" size={15}/></button>
+    if (event.key === 'Escape' && !saving) onCancel();
+  }} aria-label={t.editItem(item.name)} aria-busy={saving}>
+    <fieldset className="edit-fields" disabled={saving}>
+      <div className="edit-name">
+        <label htmlFor="edit-name">{t.itemName}</label>
+        <input id="edit-name" maxLength={MAX_NAME} required dir="auto" value={name} aria-invalid={duplicate}
+          aria-describedby={duplicate ? 'edit-name-error' : undefined} onChange={event => setName(event.target.value)}/>
+        {duplicate && <p className="edit-error" id="edit-name-error">{t.duplicateName}</p>}
+      </div>
+      <div className="edit-grid">
+        <div>
+          <label htmlFor="edit-quantity">{t.quantity}</label>
+          <div className="measure-controls">
+            <div className="stepper" dir="ltr">
+              <button type="button" className="quiet" aria-label={t.decreaseQuantity} disabled={!quantityValid || n <= min} onClick={() => adjust(unit === 'kg' ? -.1 : -1)}><Icon name="minus" size={15}/></button>
+              <input id="edit-quantity" dir="ltr" type="text" inputMode={unit === 'kg' ? 'decimal' : 'numeric'} maxLength={unit === 'kg' || quantity.includes('.') ? 7 : 3} required value={quantity}
+                aria-describedby={!quantityValid && quantity ? 'edit-quantity-error' : undefined}
+                onChange={event => setQuantity(event.target.value.replace(/,/g, '.').replace(unit === 'kg' ? /[^0-9.]/g : /[^0-9]/g, ''))}/>
+              <button type="button" className="quiet" aria-label={t.increaseQuantity} disabled={!quantityValid || n >= MAX_QUANTITY} onClick={() => adjust(unit === 'kg' ? .1 : 1)}><Icon name="plus" size={15}/></button>
+            </div>
+            <div className="unit-toggle" role="group" aria-label={t.unit}>
+              <button type="button" aria-pressed={unit === 'each'} onClick={() => setUnit('each')}>{t.each}</button>
+              <button type="button" aria-pressed={unit === 'kg'} onClick={() => setUnit('kg')}>{t.kg}</button>
+            </div>
           </div>
-          <div className="unit-toggle" role="group" aria-label={t.unit}>
-            <button type="button" aria-pressed={unit === 'each'} onClick={() => setUnit('each')}>{t.each}</button>
-            <button type="button" aria-pressed={unit === 'kg'} onClick={() => setUnit('kg')}>{t.kg}</button>
-          </div>
+          {!quantityValid && quantity && <p className="edit-error" id="edit-quantity-error">{unit === 'kg' ? t.badWeight : t.badQuantity}</p>}
         </div>
-        {!quantityValid && quantity && <p className="edit-error" id="edit-quantity-error">{unit === 'kg' ? t.badWeight : t.badQuantity}</p>}
+        <div className="note-field">
+          <label htmlFor="edit-note">{t.note}</label>
+          <input id="edit-note" maxLength={MAX_NOTE} placeholder={t.notePlaceholder} dir={note ? 'auto' : direction} value={note} onChange={event => setNote(event.target.value)}/>
+        </div>
       </div>
-      <div className="note-field">
-        <label htmlFor="edit-note">{t.note}</label>
-        <input id="edit-note" maxLength={MAX_NOTE} placeholder={t.notePlaceholder} dir={note ? 'auto' : direction} value={note} onChange={event => setNote(event.target.value)}/>
+      <div className="edit-category">
+        <label htmlFor="edit-category">{categoryText.label}</label>
+        <div className="edit-category-input">
+          <span aria-hidden="true"><CategoryIcon category={selectedCategory === 'automatic' ? automatic : selectedCategory}/></span>
+          <select id="edit-category" value={selectedCategory} aria-describedby="edit-category-hint" disabled={!ready || !normalizedName || (nameChanged && !selection)}
+            onChange={event => {
+              const value = event.target.value;
+              if (value === 'automatic' || isDepartment(value)) setSelection(value === storedCategory ? null : value);
+              setCategoryError(false);
+            }}>
+            <option value="automatic">{categoryText.automatic(categoryLabel(automatic, language))}</option>
+            {departmentOrder.map(category => <option key={category} value={category}>{categoryLabel(category, language)}</option>)}
+          </select>
+        </div>
+        <div className="edit-category-hint" id="edit-category-hint">{nameChanged ? categoryText.rename : categoryText.personal}</div>
+        {dictionary.status === 'loading' && <p className="edit-category-hint" role="status">{categoryText.loading}</p>}
+        {dictionary.status === 'failed' && <p className="edit-category-hint" role="status">{categoryText.unavailable} <button type="button" className="quiet" onClick={dictionary.reload}>{categoryText.retry}</button></p>}
+        {categoryError && <p className="edit-error" role="alert">{categoryText.failed}</p>}
       </div>
-    </div>
-    <div className="edit-actions">
-      <button className="primary" type="submit" disabled={!valid}>{t.save}</button>
-      <button className="edit-delete" type="button" onClick={onRemove}>{t.deleteEditItem}</button>
-    </div>
+      <div className="edit-actions">
+        <button className="primary" type="submit" disabled={!valid}>{t.save}</button>
+        <button className="edit-delete" type="button" onClick={onRemove}>{t.deleteEditItem}</button>
+      </div>
+    </fieldset>
+    {saving && <p className="edit-category-hint" role="status">{categoryText.saving}</p>}
   </form>;
 }
 
@@ -106,6 +155,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
   const [editing, setEditing] = useState<Editor | null>(null);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const categoryCommit = useRef(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const dialogElement = useRef<HTMLDialogElement>(null);
   const [highlight, setHighlight] = useState('');
@@ -278,6 +329,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   }
 
   function openEditor(item: VisibleItem, scope: Scope) {
+    if (categoryCommit.current) return;
     preserveDemo?.();
     focusNewEditor.current = true;
     setEditing({ name: item.name, generation: item.generation, scope });
@@ -299,9 +351,35 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     setAnnouncement(() => (messages: Messages) => messages.itemSaved(updated.name));
   }
 
+  async function saveFromEditor(from: VisibleItem, updated: VisibleItem, scope: Scope, category: CategorySelection | undefined, detailsChanged: boolean) {
+    if (categoryCommit.current || !isEditing(from, scope)) return false;
+    if (category !== undefined) {
+      // The category dictionary is personal and keyed by name, not by list row.
+      if (from.name !== updated.name) return false;
+      const nextCategory = category === 'automatic' ? null : category;
+      categoryCommit.current = true;
+      setSavingCategory(true);
+      try {
+        if (!await dictionary.save(from.name, nextCategory)) return false;
+        if (scope === 'active' && filter && (nextCategory ?? categorize(from.name).category) !== filter) setFilter(null);
+      } finally {
+        categoryCommit.current = false;
+        setSavingCategory(false);
+      }
+      if (!detailsChanged) {
+        // A category-only save must not create a shared-list operation.
+        closeEditor();
+        setAnnouncement(() => (messages: Messages) => messages.itemSaved(from.name));
+        return true;
+      }
+    }
+    saveEdit(from, updated, scope);
+    return true;
+  }
+
   function editForm(item: VisibleItem, scope: Scope) {
-    return <EditItem item={item} existing={activeNames} onCancel={() => closeEditor()}
-      onSave={updated => saveEdit(item, updated, scope)} onRemove={() => remove(item, scope)}/>;
+    return <EditItem item={item} existing={activeNames} onCancel={() => closeEditor()} dictionary={dictionary} saving={savingCategory}
+      onSave={(updated, category, detailsChanged) => saveFromEditor(item, updated, scope, category, detailsChanged)} onRemove={() => remove(item, scope)}/>;
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
@@ -323,12 +401,13 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
 
   function rowActionButton(item: VisibleItem, scope: Scope) {
     if (isEditing(item, scope)) return <button className="item-remove item-back quiet" type="button" data-row-control title={t.backFromEdit}
-      aria-label={t.backFromEdit} onClick={() => closeEditor()}><Icon name="back" size={20}/></button>;
+      aria-label={t.backFromEdit} disabled={savingCategory} onClick={() => closeEditor()}><Icon name="back" size={20}/></button>;
     return <button className="item-remove quiet" type="button" data-row-control title={t.remove}
       aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/></button>;
   }
 
   function buy(item: VisibleItem) {
+    if (categoryCommit.current && isEditing(item, 'active')) return;
     if (editing?.name === item.name) setEditing(null);
     listHeading.current?.focus({ preventScroll: true });
     dispatch({ kind: 'buy', name: item.name, expected: item.generation });
@@ -407,7 +486,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
                 icon={<>{filter ? <CategoryIcon category={filter}/> : <Icon name="filter" size={17}/>}<span className="filter-trigger-text">{t.filterShort}</span></>}>
                 <button type="button" className="quiet" aria-pressed={filter === null} onClick={() => { setFilter(null);setEditing(null); }}><Icon name="filter" size={17}/>{t.filterAll}</button>
                 {filterOptions.map(dept => <button key={dept} type="button" className="quiet" aria-pressed={filter === dept}
-                  onClick={() => { setFilter(dept);setEditing(null); }}><CategoryIcon category={dept}/>{categoryLabel(dept, language)}</button>)}
+                  disabled={savingCategory} onClick={() => { setFilter(dept);setEditing(null); }}><CategoryIcon category={dept}/>{categoryLabel(dept, language)}</button>)}
               </ListMenu>}
           </div>
         </div>
@@ -419,7 +498,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name || reorder.ghost?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}${reorder.preview?.after === item.name ? ' drop-after' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow scope="active" onEdit={() => openEditor(item, 'active')}
                 drag={canMove(item) ? reorder.direct(item) : undefined}>
-                <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} onClick={() => buy(item)}>
+                <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} disabled={savingCategory && isEditing(item, 'active')} onClick={() => buy(item)}>
                   <span className="checkbox"><Icon name="check" size={14}/></span>
                 </button>
                 {rowEditButton(item, 'active')}{rowActionButton(item, 'active')}
@@ -439,6 +518,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
               aria-label={historyExpanded ? t.collapseHistory : t.expandHistory}
               aria-expanded={historyExpanded} aria-controls="history-items" onClick={event => {
                 event.currentTarget.focus({ preventScroll: true });
+                if (categoryCommit.current) return;
                 if (historyExpanded && editing?.scope === 'history' && !reusable.slice(0, 3).some(item => item.name === editing.name)) setEditing(null);
                 setHistoryExpanded(!historyExpanded);
               }}><Icon name="chevron" size={22}/></button>}
@@ -449,7 +529,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
           {(historyExpanded ? bought : bought.slice(0, 3)).map(item =>
             <li key={item.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
               <ItemRow scope="history" onEdit={() => openEditor(item, 'history')}>
-                <button className="reuse quiet" type="button" data-row-control aria-label={t.restoreItem(item.name)} onClick={() => choose({ type: 'history', name: item.name }, true)}>
+                <button className="reuse quiet" type="button" data-row-control aria-label={t.restoreItem(item.name)} disabled={savingCategory && isEditing(item, 'history')} onClick={() => choose({ type: 'history', name: item.name }, true)}>
                   <Icon name="plus" size={19}/>
                 </button>
                 {rowEditButton(item, 'history')}{rowActionButton(item, 'history')}

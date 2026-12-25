@@ -416,3 +416,11 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .compact-shell .active-list.direct-dragging .drop-after{box-shadow:inset 0 -3px #356849}
 .drag-ghost{position:fixed;z-index:12;pointer-events:none;display:flex;gap:7px;align-items:center;inline-size:max-content;max-inline-size:44vw;transform:translate(-50%,calc(-100% - 13px));padding:7px 11px;background:#eaf3e7;border:1px solid #aecbb4;border-radius:11px;color:#234b38;box-shadow:0 5px 16px #193e302d;font-size:14px;font-weight:730;white-space:nowrap}
 .drag-ghost bdi{overflow:hidden;text-overflow:ellipsis}.drag-ghost svg{flex:none}
+
+/* Category preferences are edited inside the same form as the item. */
+.edit-fields{min-inline-size:0;padding:0;margin:0;border:0}
+.edit-category{margin-block-start:10px}
+.edit-category-input{position:relative}
+.edit-category-input>span{display:grid;place-items:center;position:absolute;inset-inline-start:10px;inset-block:0;pointer-events:none}
+.edit-category-input select{display:block;width:100%;min-block-size:45px;padding-inline:36px 8px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
+.edit-category-hint{font-size:12px;line-height:1.4;color:#4a6355;margin:4px 0 0}

@@ -49,6 +49,7 @@ function server() {
   const mockSetupCode=()=>`sup_setup_${(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','')}`;
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
   let loseResponse = false;
+  let rejectCategorySave = false;
   let verifyCount = 0;
   const appInvites=new Map<string,{email:string|null;used:boolean}>();
   const signInRequests = new Set<string>();
@@ -139,6 +140,7 @@ function server() {
         case 'logout': return route.fulfill({ status: 204, headers: cors });
         case 'grocery_my_categories': return user ? reply([...categoryChoices.get(user)?.values() ?? []]) : reply({code:'42501'},403);
         case 'grocery_set_my_category': {
+          if (rejectCategorySave) { rejectCategorySave = false; return reply({code:'temporary_error'},503); }
           if (!user) return reply({code:'42501'},403);
           const {p_key,p_name,p_category} = req.postDataJSON();
           const personal = categoryChoices.get(user) ?? new Map();
@@ -295,7 +297,7 @@ function server() {
   }
   return { connect, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
-    breakNextResponse() { loseResponse = true; } };
+    breakNextResponse() { loseResponse = true; }, failNextCategorySave() { rejectCategorySave = true; } };
 }
 
 async function login(page: Page, email: string, wrongLinkFirst = false) {
@@ -1090,14 +1092,19 @@ test('category overrides follow one user to another browser without changing a s
     const friend=await other.newPage(), mirror=await same.newPage();
     await login(page,buyer);await login(friend,partner);
     await add(page,'טחינה');await expect(row(friend,'טחינה, כמות 1')).toBeVisible();
-    const revision=backend.snapshot.revision;
+    const original=structuredClone(backend.snapshot);
     const inlineIcon=(tab:Page) => row(tab,'טחינה, כמות 1').locator('.item-category-icon svg');
     await expect(inlineIcon(friend)).toHaveAttribute('data-category','pantry');
-    const owner=await open(page);
-    await owner.getByLabel('קטגוריה אישית',{exact:true}).selectOption('snacks');
-    await owner.getByRole('button',{name:'שמירת שיוך אישי',exact:true}).click();
-    await expect(owner.locator('.category-result')).toContainText('חטיפים ומתוקים');
-    await owner.getByRole('button',{name:'סגירה',exact:true}).click();
+    await editTarget(page,'טחינה').click();
+    const owner=page.getByRole('form',{name:'עריכת טחינה',exact:true});
+    await owner.getByRole('combobox',{name:'קטגוריה',exact:true}).selectOption('snacks');
+    backend.failNextCategorySave();
+    await owner.getByRole('button',{name:'שמירה',exact:true}).click();
+    await expect(owner.getByRole('alert')).toContainText('הקטגוריה לא נשמרה');
+    await expect(inlineIcon(page)).toHaveAttribute('data-category','pantry');
+    expect(backend.snapshot).toEqual(original);
+    await owner.getByRole('button',{name:'שמירה',exact:true}).click();
+    await expect(owner).toHaveCount(0);
     await expect(inlineIcon(page)).toHaveAttribute('data-category','snacks');
     await login(mirror,buyer);
     await expect(inlineIcon(mirror)).toHaveAttribute('data-category','snacks');
@@ -1109,7 +1116,7 @@ test('category overrides follow one user to another browser without changing a s
     await expect(member.locator('.category-result')).toContainText('שיוך מובנה');
     await secondBrowser.getByRole('button',{name:'הסרת שיוך אישי',exact:true}).click();
     await expect(secondBrowser.locator('.category-result')).toContainText('מזווה ובישול');
-    expect(backend.snapshot.revision).toBe(revision);
+    expect(backend.snapshot).toEqual(original);
   } finally { await other.close();await same.close(); }
 });
 
