@@ -25,6 +25,10 @@ async function add(page: Page, name: string) { await entry(page).fill(name); awa
 const editTarget = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
 const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
+async function useManualOrder(page: Page) {
+  await sortMenu(page).click();
+  await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+}
 async function openSettings(page: Page) {
   await topMenu(page).click();
   await page.getByRole('button', { name: /^(הגדרות חשבון|Account settings)$/ }).click();
@@ -883,6 +887,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     const friend = await second.newPage();
     await login(page, buyer);
     await login(friend, partner);
+    await useManualOrder(page);await useManualOrder(friend);
     for (const name of ['Cheese','Bread','Apples']) await add(page, name);
     const active = (tab: Page) => tab.locator('.active-list .item-name');
     await expect(active(friend)).toHaveText(['Apples','Bread','Cheese']);
@@ -908,7 +913,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await page.getByRole('button', { name:'נוכחי, לפי הסדר הידני', exact:true }).click();
     await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
     if (isMobile) await page.screenshot({ path: testInfo.outputPath('touch-order-android.png') });
-    await friend.reload();
+    await friend.reload();await useManualOrder(friend);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
     await context.setOffline(true);
     await page.getByRole('button', { name: 'עריכת Bread', exact: true }).press('Alt+Home');
@@ -1053,6 +1058,7 @@ test('bought is newest first; separate browsers preserve parked To Buy slots thr
     await backend.connect(second);
     const peer = await second.newPage();
     await login(page,buyer); await login(peer,partner);
+    await useManualOrder(page);await useManualOrder(peer);
     for (const name of ['Dates','Cheese','Bread','Apples']) await add(page,name);
     const active = (tab: Page) => tab.locator('.active-list .item-name');
     const bought = (tab: Page) => tab.locator('.history-list .item-name');
@@ -1070,7 +1076,7 @@ test('bought is newest first; separate browsers preserve parked To Buy slots thr
     await context.setOffline(true);
     await page.getByRole('button',{name:'החזרת Bread לרשימה',exact:true}).click();
     await expect(active(page)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);
-    await page.reload();
+    await page.reload();await useManualOrder(page);
     await expect(active(page)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);
     await context.setOffline(false);
     await expect(active(peer)).toHaveText(['Eggs','Dates','Apples','Bread','Cheese']);

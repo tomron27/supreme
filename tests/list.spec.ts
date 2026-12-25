@@ -7,6 +7,10 @@ const row = (page: Page, label: string) => page.getByRole('listitem', { name: la
 const editTarget = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
 const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
+async function useManualOrder(page: Page) {
+  await sortMenu(page).click();
+  await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+}
 async function edit(page: Page, item: string) { await editTarget(page, item).click(); }
 
 
@@ -387,6 +391,7 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
 test('shopping rows are compact with full-size controls and wrap long names', async ({ page, isMobile }, testInfo) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 840 });
   await page.goto('/');
+  await useManualOrder(page);
   const list = page.locator('.active-list');
   await entry(page).fill('אורז');
   await entry(page).press('Enter');
@@ -433,7 +438,7 @@ test('shopping rows are compact with full-size controls and wrap long names', as
 
 test('alphabetical view keeps the manual order and frees space for names on mobile', async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 830 });
-  await page.goto('/');
+  await page.goto('/');await useManualOrder(page);
   const items = page.locator('.active-list .item-name');
   const manual = page.getByRole('button', { name: 'נוכחי, לפי הסדר הידני' });
   const alpha = page.getByRole('button', { name: 'מיון לפי א-ב' });
@@ -461,12 +466,14 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   await sortMenu(page).click();
   await alpha.click();
   await page.reload();
+  await expect(items).toHaveText(['עגבניות שרי','לחם מחמצת','חלב','פסטה']);
+  await useManualOrder(page);
   await expect(items).toHaveText(expected);
 });
 
 test('one uninterrupted touch holds and moves a row while a quick swipe still scrolls', async ({page,context,isMobile}) => {
   test.skip(!isMobile,'Exercises native touch events');
-  await page.setViewportSize({width:320,height:480});await page.goto('/');
+  await page.setViewportSize({width:320,height:480});await page.goto('/');await useManualOrder(page);
   const names=page.locator('.active-list .item-name');const original=await names.allTextContents();
   const cdp=await context.newCDPSession(page);
   const point=async(el:ReturnType<Page['locator']>,fraction=.5)=>{const r=(await el.boundingBox())!;return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height*fraction)};};
@@ -484,7 +491,7 @@ test('one uninterrupted touch holds and moves a row while a quick swipe still sc
     await touch('touchEnd');
     const revised=[original[1],original[2],original[0],original[3]];
     await expect(names).toHaveText(revised);await expect(page.locator('.drag-ghost,.editor,.sort-handle')).toHaveCount(0);
-    await page.reload();await expect(names).toHaveText(revised);
+    await page.reload();await useManualOrder(page);await expect(names).toHaveText(revised);
     await names.first().tap();await expect(page.locator('.editor')).toBeVisible();
     await page.getByRole('button',{name:'חזור',exact:true}).tap();
     await page.locator('.active-list .check-button').first().tap();await expect(names).toHaveText(revised.slice(1));
@@ -555,7 +562,7 @@ test('local demo allows saving an exact bought name only after confirmation', as
 
 test('preview: newest on top and a restored item returns to its previous slot', async ({ page, isMobile }, testInfo) => {
   if (isMobile) await page.setViewportSize({width:390,height:844});
-  await page.goto('/');
+  await page.goto('/');await useManualOrder(page);
   await page.evaluate(async () => { await document.fonts.ready; await document.querySelector<HTMLImageElement>('img.brand-icon')?.decode(); });
   const active = page.locator('.active-list .item-name');
   const history = page.locator('.history-list .item-name');
@@ -574,7 +581,7 @@ test('preview: newest on top and a restored item returns to its previous slot', 
   await expect(row(page,'חלב, כמות 2')).toBeFocused();
   await expect(page.locator('.history-sort,.history .sort-handle,.history .reorder-done')).toHaveCount(0);
   await capture('03-restored');
-  await page.reload();
+  await page.reload();await useManualOrder(page);
   await expect(active).toHaveText(restored);
   await tap(page.getByRole('button',{name:'סימון פסטה כנקנה',exact:true}));
   await tap(page.getByRole('button',{name:'סימון חלב כנקנה',exact:true}));
@@ -585,6 +592,7 @@ test('preview: newest on top and a restored item returns to its previous slot', 
 test('original Hebrew dictionary supports personal correction, new terms, inline icons and reset', async ({page,isMobile},testInfo) => {
   if (isMobile) await page.setViewportSize({width:390,height:840});
   await page.goto('/');
+  await useManualOrder(page);
   const take = (name:string) => page.screenshot({path:testInfo.outputPath(`${name}-${isMobile?'touch':'desktop'}.png`),fullPage:true,animations:'disabled'});
   const show = async () => {
     await topMenu(page).click();
@@ -618,6 +626,7 @@ test('original Hebrew dictionary supports personal correction, new terms, inline
   await expect(icon).toHaveAttribute('data-category','snacks');
   await expect(names).toHaveText(manual);
   await page.reload();
+  await useManualOrder(page);
   await expect(icon).toHaveAttribute('data-category','snacks');
   await expect(names).toHaveText(manual);
   await expect(page.locator('.active-list .item-category-icon')).toHaveCount(manual.length);
@@ -640,7 +649,7 @@ test('original Hebrew dictionary supports personal correction, new terms, inline
 
 test('category sorting and filtering are separate flat views that leave saved order and Bought intact', async ({page,isMobile},testInfo) => {
   if (isMobile) await page.setViewportSize({width:390,height:840});
-  await page.goto('/');
+  await page.goto('/');await useManualOrder(page);
   for(const name of ['אבוקדו','אורז','גזר','טחינה']) {await entry(page).fill(name);await entry(page).press('Enter');}
   const active=page.locator('.active-list .item-name');
   const history=page.locator('.history-list .item-name');
@@ -676,7 +685,7 @@ test('category sorting and filtering are separate flat views that leave saved or
   await entry(page).fill('חלב');await entry(page).press('Enter');
   await expect(page.getByRole('button',{name:'ניקוי סינון',exact:true})).toHaveCount(0);
   await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
-  await page.reload(); await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
+  await page.reload();await useManualOrder(page); await expect(active).toHaveText(manual.filter(name=>name!=='לחם מחמצת'));
 });
 
 test('sort menu is identical across modes and direct hold-drag respects category boundaries',async ({page,context,isMobile})=>{
@@ -744,4 +753,32 @@ test('open item replaces its X with Back and leaves Delete next to Save in eithe
   await boughtForm.getByRole('button',{name:'מחיקה',exact:true}).click();
   await expect(bought.getByRole('button',{name:'החזרת בננות לרשימה',exact:true})).toHaveCount(0);
   await hasNoOverflow(page);
+});
+
+test('categories are the default on opening a list and never rewrite its manual order', async ({page,isMobile},testInfo) => {
+  if (isMobile) await page.setViewportSize({width:390,height:850});
+  const manual = ['גבינה ארוזה','גזר ארוז','טונה בשימורים','עגבניות שרי','אפונה קפואה'];
+  const grouped = ['גזר ארוז','עגבניות שרי','גבינה ארוזה','טונה בשימורים','אפונה קפואה'];
+  const original = JSON.stringify({active:manual.map(name=>({name,quantity:1,note:''})),history:[{name:'לחם',purchases:[{quantity:1,note:''}]},{name:'תפוח עץ',purchases:[{quantity:1,note:''}]}]});
+  const key = 'sofrim:list:v1';
+  await page.addInitScript(({key,original})=>{if(!localStorage.getItem(key))localStorage.setItem(key,original);},{key,original});
+  await page.goto('/');
+  const active=page.locator('.active-list .item-name'),history=page.locator('.history-list .item-name');
+  const checkDefault = async () => {
+    await expect(active).toHaveText(grouped);
+    await expect(history).toHaveText(['לחם','תפוח עץ']);
+    await expect(sortMenu(page)).toContainText('קטגוריות');
+    expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(original);
+  };
+  await checkDefault();
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:testInfo.outputPath('category-default.png'),animations:'disabled'});
+  if(isMobile) { await page.setViewportSize({width:320,height:850});await hasNoOverflow(page); }
+  await sortMenu(page).click();
+  await expect(page.getByRole('button',{name:'לפי קטגוריות',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  await expect(active).toHaveText(manual);
+  await sortMenu(page).click();await page.getByRole('button',{name:'מיון לפי א-ב',exact:true}).click();
+  await expect(active).toHaveText(['אפונה קפואה','גבינה ארוזה','גזר ארוז','טונה בשימורים','עגבניות שרי']);
+  await page.reload();await checkDefault();
 });

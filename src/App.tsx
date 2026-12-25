@@ -163,7 +163,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [announcement, setAnnouncement] = useState<((messages: Messages) => string) | null>(null);
-  const [sortMode, setSortMode] = useState<'manual' | 'alphabetical' | 'category'>('manual');
+  const [sortMode, setSortMode] = useState<'manual' | 'alphabetical' | 'category'>('category');
   const [filter, setFilter] = useState<Department | null>(null);
   const [categoryOpen,setCategoryOpen] = useState(false);
   const dictionary = useCategories(shared);
