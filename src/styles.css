@@ -43,7 +43,7 @@ ul{list-style:none;padding:0}
 .add-button{min-height:44px}
 .history-hint{color:var(--muted);font-size:13px;line-height:1.45}
 .choices{position:absolute;inset-inline:0;inset-block-start:calc(100% + 5px);z-index:3;border:1px solid #c9d9cd;border-radius:14px;background:var(--paper);box-shadow:0 8px 25px rgb(21 67 55 / .15);max-height:min(53dvh,355px);overflow:auto;overscroll-behavior:contain}
-.choices li{display:flex;min-height:54px;gap:10px;align-items:center;padding:7px 11px;cursor:pointer;overflow-wrap:anywhere;font-weight:660}
+.choices li{-webkit-touch-callout:none;user-select:none;touch-action:pan-y;display:flex;min-height:54px;gap:10px;align-items:center;padding:7px 11px;cursor:pointer;overflow-wrap:anywhere;font-weight:660}
 .choices li + li{border-top:1px solid var(--line)}
 .choices li:is(:hover,[aria-selected='true']){background:#edf3e9}
 .choice-icon{flex:0 0 30px;height:30px;display:grid;place-items:center;border-radius:8px;background:var(--pale);color:var(--green)}

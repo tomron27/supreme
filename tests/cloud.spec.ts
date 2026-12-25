@@ -1257,3 +1257,69 @@ test('offline reopen keeps explicit Uncategorized per account, then refreshes th
   await expect(icon()).toHaveAttribute('data-category', 'pantry');
   expect(backend.snapshot).toEqual(original);
 });
+
+test('holding an add-menu suggestion adds or restores and opens the regular editor, and tapping still only adds', async ({ context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  const option = (name: string) => page.getByRole('option', { name: new RegExp(name) });
+  const ordinary = 'קרקרים לבדיקה';
+  const held = 'גרנולה לבדיקה';
+  const scrolled = 'קינואה לבדיקה';
+  const cdp = isMobile ? await context.newCDPSession(page) : null;
+  const openSuggestion = async (name: string) => {
+    await entry(page).fill(name);
+    await expect(option(name)).toBeVisible();
+    const box = (await option(name).boundingBox())!;
+    return {x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2)};
+  };
+  const press = async (name: string, moved = false) => {
+    const point = await openSuggestion(name);
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[point] });
+    else { await page.mouse.move(point.x,point.y); await page.mouse.down(); }
+    if (moved) {
+      if (cdp) await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{...point,y:point.y-65}]});
+      else await page.mouse.move(point.x,point.y-65);
+    }
+    await new Promise(resolve => setTimeout(resolve, 640));
+    if (cdp) await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+    else await page.mouse.up();
+  };
+  try {
+    await openSuggestion(ordinary);
+    if (isMobile) await option(ordinary).tap(); else await option(ordinary).click();
+    await expect(editTarget(page, ordinary)).toBeVisible();
+    await expect(page.locator('.editor')).toHaveCount(0);
+    await expect.poll(() => backend.snapshot.items.filter(item => item.name === ordinary).length).toBe(1);
+    await page.screenshot({path:testInfo.outputPath('plain-tap-adds-only.png')});
+
+    await press(scrolled, true);
+    await expect(page.locator('.editor')).toHaveCount(0);
+    expect(backend.snapshot.items.some(item => item.name === scrolled)).toBe(false);
+    await press(held);
+    const editor = page.getByRole('form', {name:`עריכת ${held}`,exact:true});
+    await expect(editor).toBeVisible();
+    await expect(editor.getByLabel('כמות',{exact:true})).toBeFocused();
+    await expect(editor.getByLabel('הערה',{exact:true})).toBeVisible();
+    await expect(editor.getByRole('combobox',{name:'קטגוריה',exact:true})).toBeVisible();
+    await expect(editor.getByRole('button',{name:'מחיקה',exact:true})).toHaveClass('edit-delete');
+    await page.screenshot({path:testInfo.outputPath('held-suggestion-opens-editor.png')});
+    await editor.getByLabel('הערה',{exact:true}).fill('לא לשמור את הטיוטה');
+    await page.getByRole('button',{name:'חזור',exact:true}).click();
+    await expect(editor).toHaveCount(0);
+    await expect(row(page,`${held}, כמות 1`)).not.toContainText('לא לשמור את הטיוטה');
+    await expect.poll(() => backend.snapshot.items.filter(item => item.name === held).length).toBe(1);
+
+    await press(held); // Already active: edit in place without adding a duplicate.
+    await expect(editor).toBeVisible();
+    await editor.getByLabel('כמות',{exact:true}).fill('3');
+    await editor.getByLabel('הערה',{exact:true}).fill('עם שקדים');
+    await editor.getByRole('button',{name:'שמירה',exact:true}).click();
+    await expect(row(page,`${held}, כמות 3`)).toContainText('עם שקדים');
+    await buy(page,held).click();
+    await expect(page.getByRole('button',{name:`החזרת ${held} לרשימה`})).toBeVisible();
+    await press(held);
+    await expect(editor.getByLabel('כמות',{exact:true})).toHaveValue('3');
+    await expect(editor.getByLabel('הערה',{exact:true})).toHaveValue('עם שקדים');
+  } finally { await cdp?.detach(); }
+});

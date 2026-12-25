@@ -20,6 +20,7 @@ import { likelyDuplicate } from './nearName';
 import { useLongPress } from './useLongPress';
 import type { HoldDrag } from './useLongPress';
 import { useListReorder } from './useListReorder';
+import { useSuggestionHold } from './useSuggestionHold';
 
 const alphabet = { he: new Intl.Collator('he', { numeric: true, sensitivity: 'base' }), en: new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) };
 
@@ -37,9 +38,18 @@ const categoryEditorText = {
 };
 
 type Editor = { name: string; generation?: string; scope: Scope };
-type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boolean } |
+type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boolean; andEdit: boolean } |
   { kind: 'rename'; from: VisibleItem; patch: ItemPatch; scope: Scope; existing: string } |
   { kind: 'replaceBought'; from: VisibleItem; patch: ItemPatch; scope: Scope; generation: string | null };
+
+function Suggestion({ choice, index, selected, onChoose }: { choice: Choice; index: number; selected: boolean; onChoose: (andEdit: boolean) => void }) {
+  const { messages: t } = useLocale();
+  const gesture = useSuggestionHold(() => onChoose(false), () => onChoose(true));
+  return <li id={`choice-${index}`} role="option" aria-selected={selected} {...gesture}>
+    <span className="choice-icon"><Icon name={choice.type === 'active' ? 'arrow' : choice.type === 'history' ? 'history' : 'plus'} size={18}/></span>
+    <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? t.activeSuggestion(<bdi dir="ltr">{choice.quantity}</bdi>) : choice.type === 'history' ? t.pastSuggestion : t.newSuggestion}</small></span>
+  </li>;
+}
 
 function EditItem({ item, onSave, onCancel, onRemove, existing, dictionary, saving }: {
   item: VisibleItem; onSave: (patch: ItemPatch, category: CategorySelection | undefined) => Promise<boolean>; onCancel: () => void;
@@ -155,6 +165,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
   const [editing, setEditing] = useState<Editor | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<string | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const categoryCommit = useRef(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -262,23 +273,37 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
     row.scrollIntoView({ block: 'nearest' });
   }, [list.active, filter]);
 
-  function choose(choice: Choice, fromHistory = false, allowSeparate = false) {
+  useEffect(() => {
+    if (!pendingEdit) return;
+    const item = list.active.find(row => row.name === pendingEdit);
+    if (item && rows.current.has(`active:${pendingEdit}`)) {
+      openEditor(item, 'active');
+    } else {
+      const timeout = window.setTimeout(() => setPendingEdit(null), 5000);
+      return () => window.clearTimeout(timeout);
+    }
+  }, [pendingEdit, list.active, filter]);
+
+  function choose(choice: Choice, fromHistory = false, allowSeparate = false, andEdit = false) {
+    if (andEdit && categoryCommit.current) return;
+    setPendingEdit(null);
     const name = choice.name;
     if (choice.type === 'new' && !allowSeparate && !names.has(name)) {
       const near = likelyDuplicate(name, [...names]);
       if (near) {
-        setDialog({ kind: 'near', choice, existing: near, inHistory: !activeNames.has(near) });
+        setDialog({ kind: 'near', choice, existing: near, inHistory: !activeNames.has(near), andEdit });
         setShowChoices(false); setChoiceIndex(-1);
         return;
       }
     }
     setQuery(''); setShowChoices(false); setChoiceIndex(-1);
-    const existing = list.active.some(item => item.name === name);
+    const existing = list.active.find(item => item.name === name);
     if (filter && categoryOf(name) !== filter) {
       setFilter(null);
-      if (existing) revealRestored.current = name;
+      if (existing && !andEdit) revealRestored.current = name;
     }
     if (existing) {
+      if (andEdit) { openEditor(existing, 'active'); return; }
       const row = rows.current.get(`active:${name}`);
       row?.focus({ preventScroll: true });
       row?.scrollIntoView({ block: 'nearest' });
@@ -286,12 +311,13 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
       setAnnouncement(() => (messages: Messages) => messages.alreadyAdded(name));
       return;
     }
-    if (fromHistory) revealRestored.current = name;
+    if (fromHistory && !andEdit) revealRestored.current = name;
+    if (andEdit) setPendingEdit(name);
     dispatch({ kind: 'add', name });
     setAnnouncement(() => (messages: Messages) => choice.type === 'history' ? messages.itemRestored(name) : messages.itemAdded(name));
     if (fromHistory) {
       setHighlight(name);
-    } else {
+    } else if (!andEdit) {
       input.current?.focus({ preventScroll: true });
     }
   }
@@ -304,10 +330,10 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
 
   function inputKeys(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter' && dropdown && choiceIndex >= 0) {
+    if (event.key === 'Enter' && dropdown && (choiceIndex >= 0 || event.shiftKey)) {
       event.preventDefault();
-      const choice = choices[choiceIndex];
-      if (choice) choose(choice);
+      const choice = choices[Math.max(0, choiceIndex)];
+      if (choice) choose(choice, false, false, event.shiftKey);
     } else if (event.key === 'Escape') {
       setShowChoices(false); setChoiceIndex(-1);
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && choices.length) {
@@ -330,6 +356,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
 
   function openEditor(item: VisibleItem, scope: Scope) {
     if (categoryCommit.current) return;
+    setPendingEdit(null);
     preserveDemo?.();
     focusNewEditor.current = true;
     setEditing({ name: item.name, generation: item.generation, scope });
@@ -455,21 +482,18 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
           }}>
             <label className="sr-only" htmlFor="item-entry">{t.entryName}</label>
             <input id="item-entry" ref={input} className="add-input" role="combobox" aria-autocomplete="list"
-              aria-expanded={dropdown} aria-controls={dropdown ? 'item-matches' : undefined}
+              aria-expanded={dropdown} aria-keyshortcuts="Shift+Enter" aria-controls={dropdown ? 'item-matches' : undefined}
               aria-activedescendant={dropdown && choiceIndex >= 0 ? `choice-${choiceIndex}` : undefined}
               type="text" dir={query ? 'auto' : direction} autoComplete="off" enterKeyHint="go" maxLength={MAX_NAME}
               placeholder={t.compactAdd} value={query} onFocus={() => setShowChoices(true)} onKeyDown={inputKeys}
-              onChange={event => { setQuery(event.target.value); setShowChoices(true); setChoiceIndex(-1); }}/>
+              onChange={event => { setPendingEdit(null); setQuery(event.target.value); setShowChoices(true); setChoiceIndex(-1); }}/>
             <button className="primary add-button" type="submit" aria-label={activeMatch ? t.jumpToItem : historyMatch ? t.restoreToList : t.addItem}>
               <Icon name={activeMatch ? 'arrow' : historyMatch ? 'history' : 'plus'} size={20}/>
               <span>{activeMatch ? t.jump : historyMatch ? t.restore : t.add}</span>
             </button>
             {dropdown && <ul id="item-matches" className="choices" role="listbox" aria-label={t.suggestions}>
-              {choices.map((choice, index) => <li key={`${choice.type}:${choice.name}`} id={`choice-${index}`} role="option"
-                aria-selected={index === choiceIndex} onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)}>
-                <span className="choice-icon"><Icon name={choice.type === 'active' ? 'arrow' : choice.type === 'history' ? 'history' : 'plus'} size={18}/></span>
-                <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? t.activeSuggestion(<bdi dir="ltr">{choice.quantity}</bdi>) : choice.type === 'history' ? t.pastSuggestion : t.newSuggestion}</small></span>
-              </li>)}
+              {choices.map((choice, index) => <Suggestion key={`${choice.type}:${choice.name}`} choice={choice} index={index}
+                selected={index === choiceIndex} onChoose={andEdit => choose(choice, false, false, andEdit)}/>)}
             </ul>}
           </form>
         </div>
@@ -550,9 +574,9 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
         <p id="decision-text">{t.similarPrompt(dialog.inHistory, <bdi>{dialog.existing}</bdi>, <bdi>{dialog.choice.name}</bdi>)}</p>
         <div className="decision-actions decision-options">
           <button className="primary initial-dialog-action" type="button" onClick={() => {
-            closeDialog(); choose({ type: dialog.inHistory ? 'history' : 'active', name: dialog.existing }, dialog.inHistory, true);
+            closeDialog(); choose({ type: dialog.inHistory ? 'history' : 'active', name: dialog.existing }, dialog.inHistory, true, dialog.andEdit);
           }}>{dialog.inHistory ? t.restoreExisting : t.jumpToItem}</button>
-          <button className="quiet decision-secondary" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true); }}>{t.addSeparate}</button>
+          <button className="quiet decision-secondary" type="button" onClick={() => { closeDialog(); choose(dialog.choice, false, true, dialog.andEdit); }}>{t.addSeparate}</button>
           <button className="quiet decision-cancel" type="button" onClick={closeDialog}>{t.cancel}</button>
         </div>
       </>}
