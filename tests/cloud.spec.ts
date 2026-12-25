@@ -1586,3 +1586,57 @@ test('touch check is opt-in, contains only event categories, and stops after dow
   await details.getByRole('button', { name: 'מחיקת הבדיקה', exact: true }).click();
   await expect(download).toHaveCount(0);
 });
+
+test('Android keyboard blur does not dismiss a suggestion before the held finger is released', async ({ context, page, isMobile }, testInfo) => {
+  test.skip(!isMobile, 'This reproduces the Chrome Android touch sequence.');
+  const backend = server();
+  await backend.connect(context);
+  await page.setViewportSize({ width: 360, height: 700 });
+  await login(page, buyer);
+  const existing = 'תפוחים לבדיקה';
+  await add(page, existing);
+  const touch = await context.newCDPSession(page);
+  async function press() {
+    await entry(page).focus();
+    await entry(page).fill(existing);
+    const option = page.getByRole('option', { name: new RegExp(existing) });
+    await expect(option).toBeVisible();
+    const box = (await option.boundingBox())!;
+    const point = { x: Math.round(box.x + box.width * .75), y: Math.round(box.y + box.height / 2) };
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    // Device trace: Chrome lets the keyboard lose focus before the context menu
+    // and before lifting the finger. Emulation needs explicit focus loss.
+    await entry(page).evaluate((input: HTMLElement) => input.blur());
+    await expect(entry(page)).not.toBeFocused();
+    await expect(option).toBeVisible();
+    return option;
+  }
+  try {
+    await entry(page).focus();
+    await entry(page).fill(existing);
+    await expect(page.locator('.choices')).toBeVisible();
+    await entry(page).evaluate((input: HTMLElement) => input.blur());
+    await expect(page.locator('.choices')).toHaveCount(0);
+
+    await press();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(row(page, `${existing}, כמות 1`)).toHaveClass(/\bhighlight\b/);
+    await expect(page.locator('.editor')).toHaveCount(0);
+
+    await press();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(page.locator('.editor')).toHaveCount(0);
+    const option = await press();
+    const canceledContextMenu = await option.evaluate(element => !element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    expect(canceledContextMenu).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const editor = page.getByRole('form', { name: `עריכת ${existing}`, exact: true });
+    await expect(editor).toBeVisible();
+    await expect(editor.getByLabel('כמות', { exact: true })).toBeFocused();
+    await expect(sortMenu(page)).toHaveAttribute('aria-expanded', 'false');
+    expect(backend.snapshot.items.filter(item => item.name === existing)).toHaveLength(1);
+    await page.screenshot({ path: testInfo.outputPath('long-press-after-keyboard-blur.png') });
+  } finally { await touch.detach(); }
+});

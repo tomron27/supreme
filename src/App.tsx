@@ -43,9 +43,11 @@ type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boole
   { kind: 'rename'; from: VisibleItem; patch: ItemPatch; scope: Scope; existing: string } |
   { kind: 'replaceBought'; from: VisibleItem; patch: ItemPatch; scope: Scope; generation: string | null };
 
-function Suggestion({ choice, index, selected, onChoose }: { choice: Choice; index: number; selected: boolean; onChoose: (andEdit: boolean) => void }) {
+function Suggestion({ choice, index, selected, onChoose, onTouchState }: {
+  choice: Choice; index: number; selected: boolean; onChoose: (andEdit: boolean) => void; onTouchState: (active: boolean) => void;
+}) {
   const { messages: t } = useLocale();
-  const gesture = useSuggestionHold(() => onChoose(false), () => onChoose(true));
+  const gesture = useSuggestionHold(() => onChoose(false), () => onChoose(true), onTouchState);
   return <li id={`choice-${index}`} role="option" aria-selected={selected} {...gesture}>
     <span className="choice-icon"><Icon name={choice.type === 'active' ? 'arrow' : choice.type === 'history' ? 'history' : 'plus'} size={18}/></span>
     <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? t.activeSuggestion(<bdi dir="ltr">{choice.quantity}</bdi>) : choice.type === 'history' ? t.pastSuggestion : t.newSuggestion}</small></span>
@@ -165,6 +167,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   const [query, setQuery] = useState('');
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
+  const suggestionTouch = useRef<{ blurred: boolean } | null>(null);
   const [editing, setEditing] = useState<Editor | null>(null);
   const [pendingEdit, setPendingEdit] = useState<string | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
@@ -223,6 +226,13 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
       .map(item => ({ type: 'history' as const, name: item.name })),
   ].slice(0, 6) as Choice[] : [];
   const dropdown = showChoices && choices.length > 0;
+  function dismissSuggestions() { setShowChoices(false); setChoiceIndex(-1); }
+  function suggestionTouchState(active: boolean) {
+    if (active) { suggestionTouch.current ??= { blurred: false }; return; }
+    const previous = suggestionTouch.current;
+    suggestionTouch.current = null;
+    if (previous?.blurred) dismissSuggestions();
+  }
   const isEditing = (item: VisibleItem, scope: Scope) => Boolean(editing?.scope === scope && editing.name === item.name && editing.generation === item.generation);
 
   useEffect(() => {
@@ -479,7 +489,11 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
       <section className="shopping" aria-labelledby="active-title">
         <div className="composer-wrap">
           <form className="composer" onSubmit={submit} onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) { setShowChoices(false); setChoiceIndex(-1); }
+            if (event.currentTarget.contains(event.relatedTarget)) return;
+            // On Android the keyboard can give up focus while a suggestion is
+            // still being held. Do not unmount its release handler mid-gesture.
+            if (suggestionTouch.current) suggestionTouch.current.blurred = true;
+            else dismissSuggestions();
           }}>
             <label className="sr-only" htmlFor="item-entry">{t.entryName}</label>
             <input id="item-entry" ref={input} className="add-input" role="combobox" aria-autocomplete="list"
@@ -494,7 +508,8 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
             </button>
             {dropdown && <ul id="item-matches" className="choices" role="listbox" aria-label={t.suggestions}>
               {choices.map((choice, index) => <Suggestion key={`${choice.type}:${choice.name}`} choice={choice} index={index}
-                selected={index === choiceIndex} onChoose={andEdit => choose(choice, false, false, andEdit)}/>)}
+                selected={index === choiceIndex} onChoose={andEdit => choose(choice, false, false, andEdit)}
+                onTouchState={suggestionTouchState}/>)}
             </ul>}
           </form>
         </div>

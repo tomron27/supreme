@@ -10,21 +10,33 @@ const begin = (id: number, x: number, y: number): Press => ({ id, x, y, started:
 const moved = (press: Press, x: number, y: number) => press.moved || Math.hypot(x - press.x, y - press.y) > movementLimit;
 const held = (press: Press) => performance.now() - press.started >= holdTime;
 
-export function useSuggestionHold(onTap: () => void, onHold: () => void) {
+export function useSuggestionHold(onTap: () => void, onHold: () => void, onTouchState: (active: boolean) => void) {
   const node = useRef<HTMLLIElement>(null);
   const pointer = useRef<Press | null>(null);
   const suppressClick = useRef(false);
-  const choose = useRef({ onTap, onHold });
-  choose.current = { onTap, onHold };
+  const choose = useRef({ onTap, onHold, onTouchState });
+  choose.current = { onTap, onHold, onTouchState };
 
   useEffect(() => {
     const option = node.current;
     if (!option) return;
     let press: Press | null = null;
+    const clearPress = () => {
+      const previous = press;
+      press = null;
+      if (previous) choose.current.onTouchState(false);
+      return previous;
+    };
     const start = (event: TouchEvent) => {
       const touch = event.changedTouches[0];
-      press = touch && event.touches.length === 1 ? begin(touch.identifier, touch.clientX, touch.clientY) : null;
-      traceGesture(press ? 'tracked' : 'multiple-touches');
+      if (!touch || event.touches.length !== 1) {
+        clearPress();
+        traceGesture('multiple-touches');
+        return;
+      }
+      press = begin(touch.identifier, touch.clientX, touch.clientY);
+      choose.current.onTouchState(true);
+      traceGesture('tracked');
     };
     const move = (event: TouchEvent) => {
       const previous = press;
@@ -37,15 +49,15 @@ export function useSuggestionHold(onTap: () => void, onHold: () => void) {
     };
     const end = (event: TouchEvent) => {
       const previous = press;
-      press = null;
       if (!previous) { traceGesture('no-matching-touch'); return; }
       const touch = Array.from(event.changedTouches).find(touch => touch.identifier === previous.id);
-      if (!touch) { traceGesture('no-matching-touch'); return; }
-      if (!event.cancelable) { traceGesture('end-not-cancelable'); return; }
+      if (!touch) { clearPress(); traceGesture('no-matching-touch'); return; }
+      if (!event.cancelable) { clearPress(); traceGesture('end-not-cancelable'); return; }
       // Suppress the browser-generated click before the option disappears. The
       // entire touch gesture is handled here, without waiting for that click or
       // combining it with a pointer stream that the browser may cancel.
       event.preventDefault();
+      clearPress();
       if (event.touches.length || moved(previous, touch.clientX, touch.clientY)) {
         if (!previous.moved) traceGesture('movement-rejected');
         return;
@@ -53,7 +65,7 @@ export function useSuggestionHold(onTap: () => void, onHold: () => void) {
       if (held(previous)) { traceGesture('hold'); choose.current.onHold(); }
       else { traceGesture('tap'); choose.current.onTap(); }
     };
-    const cancel = () => { press = null; traceGesture('touch-canceled'); };
+    const cancel = () => { clearPress(); traceGesture('touch-canceled'); };
     option.addEventListener('touchstart', start, { passive: true });
     option.addEventListener('touchmove', move, { passive: true });
     option.addEventListener('touchend', end, { passive: false });
@@ -63,6 +75,7 @@ export function useSuggestionHold(onTap: () => void, onHold: () => void) {
       option.removeEventListener('touchmove', move);
       option.removeEventListener('touchend', end);
       option.removeEventListener('touchcancel', cancel);
+      clearPress();
     };
   }, []);
 
