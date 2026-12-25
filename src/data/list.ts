@@ -1,5 +1,7 @@
 import { detailsOf, markBought, restoreItem, unitOf } from '../model';
 import type { History, Item, List, Purchase, Unit } from '../model';
+import { applyItemPatch } from './itemEdit';
+import type { ItemPatch } from './itemEdit';
 
 export type VisibleItem = Item & { generation?: string };
 export type VisibleHistory = History & { generation?: string };
@@ -12,7 +14,7 @@ export type Action =
   | { kind: 'move'; name: string; expected?: string; before: string | null; beforeExpected?: string }
   | { kind: 'move_slots'; name: string; expected?: string; before: string | null; cohort: { name: string; generation?: string }[] }
   | { kind: 'remove'; name: string; id: string; expected?: string }
-  | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; details?: Item; replaceBoughtGeneration?: string | null }
+  | { kind: 'edit' | 'delete'; name: string; expected?: string; scope: Scope; patch?: ItemPatch; replaceBoughtGeneration?: string | null }
   | { kind: 'undo'; name: string; removal: string; item: Item; position: number };
 
 // Keep one order for visible and temporarily parked names. Removing from the
@@ -45,7 +47,8 @@ export function reduceLocal(list: List, action: Action): List {
     }
     case 'buy': return existing ? withOrder(markBought(list, existing), order) : list;
     case 'edit': {
-      const details = action.details;
+      const source = action.scope === 'active' ? existing : past && !existing ? restoreItem(past.name, past) : undefined;
+      const details = source && action.patch ? applyItemPatch(source, action.patch) : undefined;
       const target = details?.name !== action.name ? list.history.find(item => item.name === details?.name) : undefined;
       if (action.replaceBoughtGeneration !== undefined && !target) return list;
       if (!details || (action.scope === 'active' ? !existing : existing || !past) ||
@@ -98,7 +101,7 @@ export type RecordItem = Item & {
 export type Snapshot = { id: string; revision: number; items: RecordItem[] };
 export type Operation = {
   id: string; kind: Action['kind'] | 'edit_history' | 'delete_history' | 'move_history'; name: string; generation: string | null;
-  details?: Purchase; newName?: string; cohort?: {name:string;generation?:string}[]; before?: string | null; beforeGeneration?: string | null; replaceBoughtGeneration?: string;
+  patch?: ItemPatch; details?: Purchase; newName?: string; cohort?: {name:string;generation?:string}[]; before?: string | null; beforeGeneration?: string | null; replaceBoughtGeneration?: string;
 };
 
 export function toOperation(snapshot: Snapshot, action: Action): Operation | undefined {
@@ -111,8 +114,8 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
     if (!item || item.active || item.lastBought === null || (action.expected !== undefined && item.generation !== action.expected)) return;
   } else if (!item?.active || (action.expected !== undefined && item.generation !== action.expected)) return;
   const replacement = 'replaceBoughtGeneration' in action ? action.replaceBoughtGeneration : undefined;
-  if (replacement !== undefined && (action.kind !== 'edit' || !replacement || !action.details || action.details.name === action.name ||
-      !snapshot.items.some(target => target.name === action.details!.name && !target.active && target.lastBought !== null && target.generation === replacement))) return;
+  if (replacement !== undefined && (action.kind !== 'edit' || !replacement || !action.patch?.name || action.patch.name === action.name ||
+      !snapshot.items.some(target => target.name === action.patch!.name && !target.active && target.lastBought !== null && target.generation === replacement))) return;
   const anchor = action.kind === 'move' && action.before !== null ? snapshot.items.find(row => row.name === action.before && row.active) : undefined;
   if (action.kind === 'move' && (action.before === action.name || (action.before !== null && (!anchor ||
       (action.beforeExpected !== undefined && anchor.generation !== action.beforeExpected))))) return;
@@ -124,7 +127,7 @@ export function toOperation(snapshot: Snapshot, action: Action): Operation | und
     ...(replacement ? { replaceBoughtGeneration: replacement } : {}),
     ...(action.kind === 'move_slots' ? {before:action.before,cohort:action.cohort} : {}),
     ...(action.kind === 'move' ? { before: action.before, beforeGeneration: anchor?.generation ?? null } : {}),
-    ...('details' in action && action.details ? { details: detailsOf(action.details), newName: action.details.name } : {}),
+    ...(action.kind === 'edit' && action.patch ? { patch: action.patch } : {}),
   };
 }
 
@@ -167,15 +170,21 @@ export function project(snapshot: Snapshot, operation: Operation): Snapshot {
       if (kind === 'delete' || kind === 'delete_history') {
         return { ...snapshot, revision, items: snapshot.items.filter(entry => entry.name !== operation.name) };
       }
-      if (!operation.details) return snapshot;
-      const name = operation.newName ?? item.name;
+      // Old persisted outbox entries still deserialize with their full payload.
+      const details = operation.patch ? applyItemPatch(item, operation.patch) : operation.details && {
+        ...operation.details, name: operation.newName ?? item.name,
+      };
+      if (!details) return snapshot;
+      const { name } = details;
       if (name !== item.name) {
         const collision = snapshot.items.find(entry => entry.name === name);
         if (operation.replaceBoughtGeneration ? (!collision || collision.active || collision.lastBought === null ||
-          collision.generation !== operation.replaceBoughtGeneration) : (collision && (collision.active || collision.lastBought !== null))) return snapshot;
+          collision.generation !== operation.replaceBoughtGeneration || (operation.patch?.boughtBefore && (
+            collision.note !== operation.patch.boughtBefore.note || collision.quantity !== operation.patch.boughtBefore.quantity ||
+            unitOf(collision) !== operation.patch.boughtBefore.unit))) : (collision && (collision.active || collision.lastBought !== null))) return snapshot;
         discard = [item.name, name];
       }
-      next = { ...item, ...operation.details, unit: unitOf(operation.details), name, generation: name === item.name ? item.generation : id };
+      next = { ...item, ...details, unit: unitOf(details), name, generation: name === item.name ? item.generation : id };
     } else {
       if (!item.active) return snapshot;
       if (kind === 'remove') next = { ...item, active: false, removed: true, generation: id };

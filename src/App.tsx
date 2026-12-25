@@ -5,6 +5,8 @@ import { CategoryDictionaryPanel, categoriesTitle } from './CategoryDictionaryPa
 import { categorize, categoryKey, categoryLabel, departmentOrder, isDepartment } from './categoryDictionary';
 import type { Department } from './categoryDictionary';
 import { useCategories } from './data/categories';
+import { itemPatch } from './data/itemEdit';
+import type { ItemPatch } from './data/itemEdit';
 import { ListExport } from './ListExport';
 import { Icon } from './art';
 import { ListMenu } from './ListMenu';
@@ -36,11 +38,11 @@ const categoryEditorText = {
 
 type Editor = { name: string; generation?: string; scope: Scope };
 type Dialog = { kind: 'near'; choice: Choice; existing: string; inHistory: boolean } |
-  { kind: 'rename'; from: VisibleItem; updated: VisibleItem; scope: Scope; existing: string } |
-  { kind: 'replaceBought'; from: VisibleItem; updated: VisibleItem; scope: Scope; generation: string | null };
+  { kind: 'rename'; from: VisibleItem; patch: ItemPatch; scope: Scope; existing: string } |
+  { kind: 'replaceBought'; from: VisibleItem; patch: ItemPatch; scope: Scope; generation: string | null };
 
 function EditItem({ item, onSave, onCancel, onRemove, existing, dictionary, saving }: {
-  item: VisibleItem; onSave: (item: VisibleItem, category: CategorySelection | undefined, detailsChanged: boolean) => Promise<boolean>; onCancel: () => void;
+  item: VisibleItem; onSave: (patch: ItemPatch, category: CategorySelection | undefined) => Promise<boolean>; onCancel: () => void;
   onRemove: () => void; existing: Set<string>; dictionary: ReturnType<typeof useCategories>; saving: boolean;
 }) {
   const { messages: t, direction, language } = useLocale();
@@ -69,11 +71,8 @@ function EditItem({ item, onSave, onCancel, onRemove, existing, dictionary, savi
     event.preventDefault();
     if (!valid) return;
     setCategoryError(false);
-    const noteChanged = note !== initial.current.note;
-    const detailsChanged = nameChanged || n !== initial.current.quantity || unit !== unitOf(initial.current) || noteChanged;
-    const nextNote = categoryChanged && !noteChanged ? item.note : note.trim();
-    const ok = await onSave({ ...item, name: normalizedName, quantity: n, note: nextNote, unit },
-      categoryChanged ? selectedCategory : undefined, detailsChanged);
+    const patch = itemPatch(initial.current, { name: normalizedName, quantity: n, note, unit });
+    const ok = await onSave(patch, categoryChanged ? selectedCategory : undefined);
     if (!ok) setCategoryError(true);
   }
   return <form className="editor" onSubmit={save} onKeyDown={event => {
@@ -335,27 +334,30 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
     setEditing({ name: item.name, generation: item.generation, scope });
   }
 
-  function saveEdit(from: VisibleItem, updated: VisibleItem, scope: Scope, allowSeparate = false, replaceBoughtGeneration?: string | null) {
+  function saveEdit(from: VisibleItem, patch: ItemPatch, scope: Scope, allowSeparate = false, replaceBoughtGeneration?: string | null) {
     if (!isEditing(from, scope)) return;
-    if (from.name !== updated.name && !allowSeparate) {
-      const target = reusable.find(entry => entry.name === updated.name);
+    if (patch.name && !allowSeparate) {
+      const target = reusable.find(entry => entry.name === patch.name);
       if (target) {
-        setDialog({ kind: 'replaceBought', from, updated, scope, generation: target.generation ?? null });
+        const previous = restoreItem(target.name, target);
+        const boughtBefore = { note: previous.note, quantity: previous.quantity, unit: unitOf(previous) };
+        setDialog({ kind: 'replaceBought', from, patch: { ...patch, boughtBefore }, scope, generation: target.generation ?? null });
         return;
       }
-      const near = likelyDuplicate(updated.name, [...names].filter(name => name !== from.name));
-      if (near) { setDialog({ kind: 'rename', from, updated, scope, existing: near }); return; }
+      const near = likelyDuplicate(patch.name, [...names].filter(name => name !== from.name));
+      if (near) { setDialog({ kind: 'rename', from, patch, scope, existing: near }); return; }
     }
-    dispatch({ kind: 'edit', name: from.name, scope, details: updated, expected: from.generation, replaceBoughtGeneration });
-    closeEditor(updated.name);
-    setAnnouncement(() => (messages: Messages) => messages.itemSaved(updated.name));
+    dispatch({ kind: 'edit', name: from.name, scope, patch, expected: from.generation, replaceBoughtGeneration });
+    const updatedName = patch.name ?? from.name;
+    closeEditor(updatedName);
+    if (!shared) setAnnouncement(() => (messages: Messages) => messages.itemSaved(updatedName));
   }
 
-  async function saveFromEditor(from: VisibleItem, updated: VisibleItem, scope: Scope, category: CategorySelection | undefined, detailsChanged: boolean) {
+  async function saveFromEditor(from: VisibleItem, patch: ItemPatch, scope: Scope, category: CategorySelection | undefined) {
     if (categoryCommit.current || !isEditing(from, scope)) return false;
     if (category !== undefined) {
       // The category dictionary is personal and keyed by name, not by list row.
-      if (from.name !== updated.name) return false;
+      if (patch.name) return false;
       const nextCategory = category === 'automatic' ? null : category;
       categoryCommit.current = true;
       setSavingCategory(true);
@@ -366,20 +368,18 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         categoryCommit.current = false;
         setSavingCategory(false);
       }
-      if (!detailsChanged) {
-        // A category-only save must not create a shared-list operation.
-        closeEditor();
-        setAnnouncement(() => (messages: Messages) => messages.itemSaved(from.name));
-        return true;
-      }
     }
-    saveEdit(from, updated, scope);
+    if (!Object.keys(patch).length) {
+      // A category-only save must not create a shared-list operation.
+      closeEditor();
+      if (category !== undefined) setAnnouncement(() => (messages: Messages) => messages.itemSaved(from.name));
+    } else saveEdit(from, patch, scope);
     return true;
   }
 
   function editForm(item: VisibleItem, scope: Scope) {
     return <EditItem item={item} existing={activeNames} onCancel={() => closeEditor()} dictionary={dictionary} saving={savingCategory}
-      onSave={(updated, category, detailsChanged) => saveFromEditor(item, updated, scope, category, detailsChanged)} onRemove={() => remove(item, scope)}/>;
+      onSave={(patch, category) => saveFromEditor(item, patch, scope, category)} onRemove={() => remove(item, scope)}/>;
   }
 
   function rowEditButton(item: VisibleItem, scope: Scope) {
@@ -557,20 +557,20 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
       </>}
       {dialog?.kind === 'replaceBought' && <>
         <h2 id="decision-title">{t.replaceBoughtTitle}</h2>
-        <p id="decision-text">{t.replaceBoughtPrompt(<bdi dir="auto">{dialog.updated.name}</bdi>)}</p>
+        <p id="decision-text">{t.replaceBoughtPrompt(<bdi dir="auto">{dialog.patch.name!}</bdi>)}</p>
         <div className="decision-actions">
           <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.cancel}</button>
           <button className="primary" type="button" onClick={() => {
-            closeDialog(); saveEdit(dialog.from, dialog.updated, dialog.scope, true, dialog.generation);
+            closeDialog(); saveEdit(dialog.from, dialog.patch, dialog.scope, true, dialog.generation);
           }}>{t.replaceBoughtConfirm}</button>
         </div>
       </>}
       {dialog?.kind === 'rename' && <>
         <h2 id="decision-title">{t.similarName}</h2>
-        <p id="decision-text">{t.renamePrompt(<bdi>{dialog.existing}</bdi>, <bdi>{dialog.updated.name}</bdi>)}</p>
+        <p id="decision-text">{t.renamePrompt(<bdi>{dialog.existing}</bdi>, <bdi>{dialog.patch.name!}</bdi>)}</p>
         <div className="decision-actions">
           <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.backToEditing}</button>
-          <button className="primary" type="button" onClick={() => { closeDialog(); saveEdit(dialog.from, dialog.updated, dialog.scope, true); }}>{t.saveSeparate}</button>
+          <button className="primary" type="button" onClick={() => { closeDialog(); saveEdit(dialog.from, dialog.patch, dialog.scope, true); }}>{t.saveSeparate}</button>
         </div>
       </>}
     </dialog>

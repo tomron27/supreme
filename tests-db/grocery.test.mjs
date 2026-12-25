@@ -29,6 +29,7 @@ before(async () => {
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001600_keep_to_buy_slot.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001800_personal_category_dictionary.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL("../supabase/migrations/20261224001900_reorder_category_slots.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261224002000_guard_item_edits.sql', import.meta.url), 'utf8'));
 });
 after(() => db.close());
 
@@ -832,4 +833,61 @@ test('category slot moves are atomic, preserve unrelated and parked positions, a
   });
   await as(outsider,()=>assert.rejects(()=>call(randomUUID(),null,[]),{code:'42501'}));
   await as(null,()=>assert.rejects(()=>call(randomUUID(),null,[]),{code:'42501'}));
+});
+
+test('guarded item patches merge separate fields, reject conflicting fields atomically and replay immutable receipts', async () => {
+  const list = await as(owner, () => create('Guarded synthetic list'));
+  const code = await as(owner, () => invite(list, emails.get(otherMember)));
+  await as(otherMember, () => accept(code));
+  const name = 'Synthetic apples';
+  const seeded = await as(owner, () => writeFor(list, 'add', name));
+  const generation = seeded.snapshot.items[0].generation;
+  function patch(user, changes, options = {}) {
+    return as(user, () => scalar('select public.grocery_patch_item_for($1,$2,$3,$4,$5,$6::jsonb,$7) data',
+      [list, options.id ?? randomUUID(), options.kind ?? 'edit', options.name ?? name, options.generation ?? generation, changes, options.bought ?? null]));
+  }
+  const note = (before, after) => ({ note: { before, after } });
+  const measure = (quantity, unit = 'each') => ({ quantity, unit });
+  const quantity = (before, after) => ({ measure: { before, after } });
+  await assert.rejects(() => patch(outsider, note('', 'not applied')), { code: '42501' });
+  await assert.rejects(() => patch(null, note('', 'not applied')), { code: '42501' });
+  await assert.rejects(() => patch(owner, { note: { before: null, after: 'invalid' } }), { code: '22023' });
+  await assert.rejects(() => patch(owner, quantity(measure(1), measure(3.5))), { code: '22023' });
+  assert.equal((await patch(owner, note('', 'From shopper A'))).applied, true);
+  const merged = await patch(otherMember, quantity(measure(1), measure(2.5, 'kg')));
+  assert.equal(merged.applied, true);
+  assert.deepEqual(merged.snapshot.items.map(({ quantity, unit, note }) => ({ quantity, unit, note })),
+    [{ quantity: 2.5, unit: 'kg', note: 'From shopper A' }]);
+  const id = randomUUID();
+  const conflicting = { ...note('', 'Stale draft'), ...quantity(measure(2.5, 'kg'), measure(3)) };
+  const blocked = await patch(otherMember, conflicting, { id });
+  assert.equal(blocked.applied, false);
+  assert.deepEqual(blocked.snapshot, merged.snapshot);
+  const cleared = await patch(owner, note('From shopper A', ''));
+  const replay = await patch(otherMember, conflicting, { id });
+  assert.equal(replay.applied, false);
+  assert.deepEqual(replay.snapshot, cleared.snapshot);
+  const successId = randomUUID();
+  const first = await patch(otherMember, note('', 'Saved once'), { id: successId });
+  const repeat = await patch(otherMember, note('', 'Saved once'), { id: successId });
+  assert.equal(repeat.applied, true);
+  assert.deepEqual(repeat.snapshot, first.snapshot);
+  const bought = await as(owner, () => writeFor(list, 'buy', name, { generation }));
+  assert.equal((await patch(owner, note('Saved once', 'Stale active edit'))).applied, false);
+  const renamed = await patch(owner, { name: 'Synthetic pears' }, { kind: 'edit_history', generation: bought.snapshot.items[0].generation });
+  assert.equal(renamed.applied, true);
+  assert.equal(renamed.snapshot.items[0].name, 'Synthetic pears');
+  assert.equal(renamed.snapshot.items[0].note, 'Saved once');
+  const fresh = await as(owner, () => writeFor(list, 'add', 'Synthetic peaches'));
+  const source = fresh.snapshot.items.find(item => item.name === 'Synthetic peaches');
+  const target = fresh.snapshot.items.find(item => item.name === 'Synthetic pears');
+  const replacement = { name: target.name, boughtBefore: { quantity: target.quantity, unit: target.unit, note: target.note } };
+  const options = { name: source.name, generation: source.generation, bought: target.generation };
+  await patch(otherMember, note('Saved once', 'Updated after confirmation'), { kind: 'edit_history', name: target.name, generation: target.generation });
+  const staleReplacement = await patch(owner, replacement, options);
+  assert.equal(staleReplacement.applied, false);
+  assert.equal(staleReplacement.snapshot.items.length, 2);
+  const confirmed = await patch(owner, { ...replacement, boughtBefore: { ...replacement.boughtBefore, note: 'Updated after confirmation' } }, options);
+  assert.equal(confirmed.applied, true);
+  assert.equal(confirmed.snapshot.items.length, 1);
 });

@@ -250,6 +250,7 @@ function server() {
           const list = req.postDataJSON().p_list;
           return reply(member(list,user) ? snapshots.get(list) : null);
         }
+        case 'grocery_patch_item_for':
         case 'grocery_replace_bought_for':
         case 'grocery_move_bought_for':
         case 'grocery_apply_for': {
@@ -259,7 +260,7 @@ function server() {
           let snapshot = snapshots.get(list)!;
           const op: Operation = {
             id: data.p_operation_id, kind: req.url().endsWith('/grocery_move_bought_for') ? 'move_history' : data.p_kind, name: data.p_name, generation: data.p_generation,
-            before: data.p_before, beforeGeneration: data.p_before_generation, replaceBoughtGeneration: data.p_bought_generation,
+            before: data.p_before, beforeGeneration: data.p_before_generation, replaceBoughtGeneration: data.p_bought_generation ?? undefined, patch: data.p_patch,
             ...(data.p_quantity != null ? { details: { quantity: data.p_quantity, note: data.p_note, unit: data.p_unit }, newName: data.p_new_name ?? undefined } : {}),
           };
           const key = `${list}:${user}:${op.id}`;
@@ -1166,4 +1167,43 @@ test('already saved rows classify without writes and a persisted override still 
     const fresh=await second.newPage();await login(fresh,buyer);await check(fresh,true);
     await fresh.reload();await check(fresh,true);
   } finally {await second.close();}
+});
+
+test('two editors merge separate fields and reject an offline same-field edit after reload', async ({ browser, context, page }, testInfo) => {
+  const backend = server();
+  const partnerContext = await browser.newContext();
+  try {
+    await backend.connect(context);
+    await backend.connect(partnerContext);
+    const teammate = await partnerContext.newPage();
+    await login(page, buyer);
+    await login(teammate, partner);
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    const name = 'תפוחים לבדיקה';
+    const quantity = (p: Page) => p.getByLabel('כמות', { exact: true });
+    const note = (p: Page) => p.getByLabel('הערה', { exact: true });
+    const save = (p: Page) => p.getByRole('button', { name: 'שמירה', exact: true }).click();
+    await add(page, name);
+    await expect(editTarget(teammate, name)).toBeVisible();
+    await editTarget(teammate, name).click();
+    await quantity(teammate).fill('4');
+    await edit(page, name, '1', 'מהמכשיר הראשון');
+    await expect.poll(() => backend.snapshot.items[0].note).toBe('מהמכשיר הראשון');
+    await save(teammate);
+    await expect(row(page, `${name}, כמות 4`)).toContainText('מהמכשיר הראשון');
+    await page.screenshot({ path: testInfo.outputPath('separate-edits-merged.png') });
+
+    await context.setOffline(true);
+    await editTarget(page, name).click();
+    await note(page).fill('טיוטה ללא חיבור');
+    await save(page);
+    await page.reload();
+    await expect(row(page, `${name}, כמות 4`)).toContainText('טיוטה ללא חיבור');
+    await edit(teammate, name, '4', 'הערה מעודכנת');
+    await expect.poll(() => backend.snapshot.items[0].note).toBe('הערה מעודכנת');
+    await context.setOffline(false);
+    await expect(page.locator('.sync-message')).toContainText('שינוי אחד לא הוחל');
+    await expect(row(page, `${name}, כמות 4`)).toContainText('הערה מעודכנת');
+    await page.screenshot({ path: testInfo.outputPath('offline-edit-conflict.png') });
+  } finally { await partnerContext.close(); }
 });
