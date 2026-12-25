@@ -127,3 +127,35 @@ test('inline category can be added, canceled, changed and restored to automatic'
   await page.reload();
   await expect(icon).toHaveAttribute('data-category','unknown');
 });
+
+test('packaging words reclassify already saved items without changing the list', async ({page,isMobile},testInfo) => {
+  if (isMobile) await page.setViewportSize({width:390,height:850});
+  const examples = [
+    ['גזר ארוז','produce'], ['גבינה ארוזה','dairy'], ['עוגיות ארוזות','snacks'],
+    ['אפונה קפואה','frozen'], ['גזר קפוא','unknown'], ['טונה בשימורים','pantry'],
+  ];
+  const key = 'sofrim:list:v1';
+  const stored = JSON.stringify({active:examples.map(([name],i)=>({name,quantity:1,note:i===0?'הערת דוגמה':''})),history:[]});
+  await page.addInitScript(({key,stored})=>{if (!localStorage.getItem(key)) localStorage.setItem(key,stored);},{key,stored});
+  await page.goto('/');
+  const edit = (name:string) => page.getByRole('button',{name:`עריכת ${name}`,exact:true});
+  const check = async () => {
+    for (const [name,category] of examples) await expect(edit(name).locator('svg[data-category]')).toHaveAttribute('data-category',category);
+    await expect(edit(examples[0][0])).toContainText('הערת דוגמה');
+    expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(stored);
+  };
+  await check();
+  await page.reload();await check();
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:testInfo.outputPath('packaged-list.png'),animations:'disabled'});
+  await edit('גזר ארוז').click();
+  const picker = page.getByRole('combobox',{name:'קטגוריה',exact:true});
+  await expect(picker.locator('option:checked')).toHaveText('אוטומטי (פירות וירקות)');
+  if(isMobile) await page.screenshot({path:testInfo.outputPath('packaged-carrot.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'חזור',exact:true}).click();
+  await edit('גבינה ארוזה').click();
+  await expect(picker.locator('option:checked')).toHaveText('אוטומטי (חלב, גבינות וביצים)');
+  if(isMobile) await page.screenshot({path:testInfo.outputPath('packaged-cheese.png'),animations:'disabled'});
+  await page.getByRole('button',{name:'חזור',exact:true}).click();
+  await check();
+});

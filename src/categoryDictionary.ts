@@ -46,12 +46,13 @@ for (const category of departmentOrder) if (category !== 'unknown') {
 }
 export const dictionarySize = base.size;
 const matchTypo = buildHebrewTypoMatcher(base);
-// Strip only a trailing numeric pack size with a recognized unit. Never strip a word
-// simply because it follows a known product: it may change the department entirely.
+// A trailing numeric pack size needs a recognized unit.
 const packageSize = /(?:[,，] ?| )\d+(?:[.,]\d+)? ?(?:קג|קילו(?:גרם)?|גרם|גר|ג|מל|מיליליטר|ליטר|יח(?:ידות)?|kg|g|ml|l|pcs)(?:[.)])?$/u;
 // Allow a leading integer only when it names an unambiguous count/container.
 // An unknown remainder stays unknown; leading weights and bare counts are not accepted.
 const packageCount = /^(?:[1-9]\d{0,2}) (?:יח(?:ידה|ידות)?|חביל(?:ה|ות)|אריז(?:ה|ות)|בקבו(?:ק|קים)|קופס(?:ה|אות)|שק(?:ית|יות))(?: של)? /u;
+// These words describe packaging, unlike preparations such as frozen or canned.
+const packageWord = / ארוז(?:ה|ים|ות)?$/u;
 const modifiers: [RegExp, Department][] = [
   [/^(?:חלב|יוגורט(?: יווני)?|קוטג|גבינה לבנה|שמנת(?: לבישול)?) \d{1,2}(?:[.,]\d+)?%$/u,'dairy'],
   [/^ביצים (?:s|m|l|xl|קטנות|בינוניות|גדולות|אורגניות|חופש)$/u,'dairy'],
@@ -67,6 +68,10 @@ export function categorize(name: string, personal?: ReadonlyMap<string,Override>
   const unpacked = key.replace(packageCount,'').replace(packageSize,'').trimEnd();
   const exact = base.get(key) ?? base.get(unpacked);
   if (exact) return { category: exact, source: 'base' };
+  const withoutPackageWord = unpacked.replace(packageWord, '');
+  // Strip one word only, and only accept an exact built-in name, never a guess.
+  const packaged = withoutPackageWord !== unpacked ? base.get(withoutPackageWord) : undefined;
+  if (packaged) return { category: packaged, source: 'base' };
   const variant = modifiers.find(([pattern]) => pattern.test(unpacked));
   if (variant) return { category: variant[1], source: 'base' };
   const flexible = matchNaturalShoppingPhrase(unpacked) ?? matchTypo(unpacked);

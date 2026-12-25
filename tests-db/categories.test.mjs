@@ -38,3 +38,18 @@ for (const [set, entries] of Object.entries(holdout)) {
     }
   });
 }
+
+test('generic Hebrew packaging words only resolve to exact dictionary names', () => {
+  for (const [input,category] of [
+    ['גזר ארוז','produce'], ['גזרים ארוזים','produce'], ['גבינה ארוזה','dairy'], ['עוגיות ארוזות','snacks'],
+    ['גזר ארוז 500 גרם','produce'], ['2 אריזות גזר ארוז','produce'],
+    ['אפונה קפואה','frozen'], ['אפונה קפואה ארוזה','frozen'], ['טונה בשימורים','pantry'], ['טונה בשימורים ארוזה','pantry'],
+  ]) assert.deepEqual(categorize(input),{category,source:'base'},input);
+  for (const input of ['גזר קפוא','גזר בשימורים','מתנה ארוזה','קרקרים לא ארוזים','סבון גוף לנשים ארוז','ארוז גזר','גזר ארוז ארוז'])
+    assert.deepEqual(categorize(input),{category:'unknown',source:'unknown'},input);
+  const name='גזר ארוז',key=categoryKey(name);
+  const personal=new Map([[key,{key,name,category:'unknown'}]]);
+  assert.deepEqual(categorize(name,personal),{category:'unknown',source:'personal'});
+  const bare='גזר';
+  assert.deepEqual(categorize(name,new Map([[bare,{key:bare,name:bare,category:'unknown'}]])),{category:'produce',source:'base'});
+});
