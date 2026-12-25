@@ -1339,3 +1339,68 @@ test('holding an add-menu suggestion adds or restores and opens the regular edit
     await expect(editor.getByLabel('הערה',{exact:true})).toHaveValue('עם שקדים');
   } finally { await cdp?.detach(); }
 });
+
+test('multiline notes keep fractional weight and remove controls separate at narrow widths', async ({ context, isMobile, page }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  const first = 'אגס לדוגמה';
+  const second = 'אפרסמון לדוגמה';
+  const notes = ['לבחור פירות יציבים ובגודל דומה, מאריזה שכוללת כמה גדלים לפי הצורך.\nאפשר להחליף בפרי עונתי מתאים לפי המלאי.',
+    'אריזהחתימהרבשלביתללאהפסקהביןהמיליםכדילבדוקשבירתטקסטארוך\nמשקל לדוגמה: SAMPLE-PACK / בלי תוספות.'];
+  for (const [index, name] of [first, second].entries()) {
+    await add(page, name);
+    await editTarget(page, name).click();
+    await page.getByRole('button', { name: 'ק״ג', exact: true }).click();
+    await page.getByLabel('כמות', { exact: true }).fill(index ? '998.875' : '1.5');
+    await page.getByLabel('הערה', { exact: true }).fill(notes[index]);
+    await page.getByRole('button', { name: 'שמירה', exact: true }).click();
+    await expect(page.locator('.editor')).toHaveCount(0);
+  }
+  const widths = isMobile ? [320, 360, 393] : [1100];
+  const inspect = async () => page.locator('.active-list li').evaluateAll(items => items.map(item => {
+    const note = item.querySelector('.item-note')!;
+    const badge = item.querySelector('.quantity')!;
+    const remove = item.querySelector('.item-remove')!;
+    const check = item.querySelector('.check-button')!;
+    function textRects(element: Element) {
+      const content = document.createRange(); content.selectNodeContents(element);
+      return [...content.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+    }
+    function overlaps(a: DOMRect, b: DOMRect) {
+      return Math.min(a.right,b.right) - Math.max(a.left,b.left) > .5 && Math.min(a.bottom,b.bottom) - Math.max(a.top,b.top) > .5;
+    }
+    const noteRects = textRects(note), badgeRects = textRects(badge);
+    const badgeBox = badge.getBoundingClientRect(), xBox = remove.getBoundingClientRect(), checkBox = check.getBoundingClientRect();
+    return {
+      wrapped: new Set(noteRects.map(rect => Math.round(rect.top))).size >= 2,
+      collision: noteRects.some(rect => [badgeBox,xBox,checkBox,...badgeRects].some(control => overlaps(rect,control))),
+      badgeFits: badgeRects.every(rect => rect.left >= badgeBox.left - .5 && rect.right <= badgeBox.right + .5),
+      xFits: xBox.width >= 44,
+    };
+  }));
+  for (const width of widths) {
+    await page.setViewportSize({width,height:840});
+    await page.locator('.active-list').screenshot({ path: testInfo.outputPath(`multiline-rtl-${width}.png`) });
+    const geometry = await inspect();
+    expect(geometry).toHaveLength(2);
+    for (const measured of geometry) {
+      expect(measured).toMatchObject({collision:false,badgeFits:true,xFits:true});
+      if (isMobile) expect(measured.wrapped).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await topMenu(page).click();
+  await page.getByRole('button', {name:'Switch to English',exact:true}).click();
+  for (const width of widths) {
+    await page.setViewportSize({width,height:840});
+    await page.locator('.active-list').screenshot({ path: testInfo.outputPath(`multiline-ltr-${width}.png`) });
+    const geometry = await inspect();
+    expect(geometry).toHaveLength(2);
+    for (const measured of geometry) {
+      expect(measured).toMatchObject({collision:false,badgeFits:true,xFits:true});
+      if (isMobile) expect(measured.wrapped).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
