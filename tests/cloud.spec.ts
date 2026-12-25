@@ -1515,3 +1515,74 @@ test('add suggestions handle touch without pointer events or a compatibility cli
     await page.screenshot({ path: testInfo.outputPath('mobile-long-press.png') });
   } finally { await touch.detach(); }
 });
+
+test('touch check is opt-in, contains only event categories, and stops after download', async ({ context, page, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page, buyer);
+  if (isMobile) await page.setViewportSize({ width: 320, height: 760 });
+  const dialog = page.getByRole('dialog', { name: 'הגדרות חשבון', exact: true });
+  const details = dialog.locator('.diagnostics');
+  const start = details.getByRole('button', { name: 'התחלת בדיקת לחיצה', exact: true });
+  const download = details.getByRole('button', { name: 'הורדת בדיקת לחיצה', exact: true });
+  const closeSettings = () => dialog.getByRole('button', { name: 'סגירה', exact: true }).click();
+  const showCheck = async () => {
+    await openSettings(page);
+    if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+  };
+  const ignored = 'תפוחים פריט פרטי';
+  const chosen = 'שיבולת שועל לבדיקה';
+  await add(page, ignored);
+  await showCheck();
+  await expect(download).toHaveCount(0);
+  await start.click();
+  await expect(download).toBeVisible();
+  await dialog.screenshot({ path: testInfo.outputPath('touch-check-settings.png') });
+  await closeSettings();
+  await expect(topMenu(page)).toBeFocused();
+  await entry(page).focus();
+  await entry(page).fill(chosen);
+  const option = page.getByRole('option', { name: new RegExp(chosen) });
+  await expect(option).toBeVisible();
+  const box = (await option.boundingBox())!;
+  const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  const cdp = isMobile ? await context.newCDPSession(page) : null;
+  if (cdp) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(page.locator('.editor')).toHaveCount(0);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  } else { await page.mouse.move(point.x, point.y); await page.mouse.down(); }
+  await new Promise(resolve => setTimeout(resolve, 700));
+  if (cdp) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach(); }
+  else await page.mouse.up();
+  const editor = page.getByRole('form', { name: `עריכת ${chosen}`, exact: true });
+  await expect(editor).toBeVisible();
+  await page.getByRole('button', { name: 'חזור', exact: true }).click();
+  await showCheck();
+  const received = page.waitForEvent('download');
+  await download.click();
+  const file = await received;
+  expect(file.suggestedFilename()).toBe('supreme-touch-check.json');
+  const json = readFileSync((await file.path())!, 'utf8');
+  expect(json).not.toContain(chosen);
+  expect(json).not.toContain(ignored);
+  expect(json).not.toContain(buyer);
+  expect(json).not.toContain('list-id');
+  const result = JSON.parse(json);
+  expect(Object.keys(result)).toEqual(['build', 'trace']);
+  expect(result.trace).toEqual(expect.arrayContaining([
+    { event: isMobile ? 'touchstart' : 'pointerdown', target: 'option', cancelable: true },
+    { event: isMobile ? 'touchend' : 'pointerup', target: 'option', cancelable: true },
+    { step: 'hold' },
+  ]));
+  if (isMobile) expect(result.trace).toContainEqual({ step: 'touch-canceled' });
+  for (const item of result.trace) expect(Object.keys(item)).toEqual(item.step ? ['step'] : ['event', 'target', 'cancelable']);
+  const storage = await page.evaluate(() => Object.keys(localStorage));
+  expect(storage.some(key => key.includes('gesture') || key.includes('touch-check'))).toBe(false);
+  await expect(download).toHaveCount(0);
+  await expect(start).toBeVisible();
+  await start.click();
+  await details.getByRole('button', { name: 'מחיקת הבדיקה', exact: true }).click();
+  await expect(download).toHaveCount(0);
+});

@@ -9,6 +9,7 @@ import { clearCategoryCache } from './categories';
 import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
+import { discardGestureTrace, hasGestureTrace, startGestureTrace, takeGestureTrace } from './gestureTrace';
 import { apiEnabled, client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
 import { canCreateList, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import { consumeAutoJoin, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
@@ -16,23 +17,34 @@ import type { Invitation, ListSummary } from './lists';
 
 function Local() { return <App {...useLocalList()}/>; }
 
+function downloadJson(name: string, json: string) {
+  const objectUrl = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = objectUrl; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 function Diagnostics({ userId }: { userId?: string }) {
   const { messages: t } = useLocale();
   const [cleared, setCleared] = useState(false);
-  function download() {
-    const objectUrl = URL.createObjectURL(new Blob([exportDiagnostics(userId)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = objectUrl; link.download = 'supreme-diagnostics.json'; link.click();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  }
+  const [gestureTrace, setGestureTrace] = useState(hasGestureTrace);
   return <details className="diagnostics">
     <summary>{t.diagnostics}</summary>
     <p>{t.diagnosticsHint}</p>
     <div className="signin-options">
-      <button className="quiet" type="button" onClick={download}>{t.downloadLog}</button>
+      <button className="quiet" type="button" onClick={() => downloadJson('supreme-diagnostics.json', exportDiagnostics(userId))}>{t.downloadLog}</button>
       <button className="quiet" type="button" onClick={() => { clearDiagnostics(userId); setCleared(true); }}>{t.clearLog}</button>
     </div>
     {cleared && <p role="status">{t.logCleared}</p>}
+    {userId && <>
+      <p>{gestureTrace ? t.gestureTraceActive : t.gestureTraceHint}</p>
+      <div className="signin-options">
+        {gestureTrace ? <>
+          <button className="quiet" type="button" onClick={() => { downloadJson('supreme-touch-check.json', takeGestureTrace()); setGestureTrace(false); }}>{t.gestureTraceDownload}</button>
+          <button className="quiet" type="button" onClick={() => { discardGestureTrace(); setGestureTrace(false); }}>{t.gestureTraceDiscard}</button>
+        </> : <button className="quiet" type="button" onClick={() => { startGestureTrace(); setGestureTrace(true); }}>{t.gestureTraceStart}</button>}
+      </div>
+    </>}
   </details>;
 }
 
@@ -146,6 +158,7 @@ async function signOutDevice(userId: string) {
   if (error && (await client!.auth.getSession()).data.session) throw error;
   clearCategoryCache(userId);
   clearDiagnostics(userId);
+  discardGestureTrace();
   clearCloudCache(userId);
   clearListDirectory(userId);
 }

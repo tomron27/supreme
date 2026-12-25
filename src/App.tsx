@@ -6,6 +6,7 @@ import { categorize, categoryKey, categoryLabel, departmentOrder, isDepartment }
 import type { Department } from './categoryDictionary';
 import { useCategories } from './data/categories';
 import { itemPatch } from './data/itemEdit';
+import { traceGesture } from './data/gestureTrace';
 import type { ItemPatch } from './data/itemEdit';
 import { ListExport } from './ListExport';
 import { Icon } from './art';
@@ -285,7 +286,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   }, [pendingEdit, list.active, filter]);
 
   function choose(choice: Choice, fromHistory = false, allowSeparate = false, andEdit = false) {
-    if (andEdit && categoryCommit.current) return;
+    if (andEdit && categoryCommit.current) { traceGesture('editor-busy'); return; }
     setPendingEdit(null);
     const name = choice.name;
     if (choice.type === 'new' && !allowSeparate && !names.has(name)) {
