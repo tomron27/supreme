@@ -1,55 +1,66 @@
 <p align="center">
-  <img src="docs/images/supreme-banner.svg" width="100%" alt="Supreme shared shopping lists">
+  <img src="docs/images/supreme-banner.svg" width="100%" alt="Supreme">
 </p>
 
-Supreme is a shared shopping list that remembers what you buy and works when the supermarket has a weak signal.
+<h1 dir="rtl">Supreme | רשימת קניות משותפת</h1>
 
-## Features
+<p dir="rtl">רשימה אחת לבית, מההוספה במטבח ועד הסימון בסופר. Supreme מסדר את המוצרים לפי קטגוריות, זוכר מה כבר נקנה, ומאפשר להמשיך לעבוד גם כשהקליטה נעלמת באמצע הקנייה.</p>
 
-- **Private shared lists.** Create separate lists, switch between them, and share one with an invited email address. Google sign-in is the primary option when configured; existing users can also use an email link.
-- **Shop in store order, or sort A to Z.** Drag an item to move it in the shared manual order. Use the A–Z toggle to find something faster, then switch back to the same manual order. Alphabetical sorting changes only your view. New and restored items go to the end.
-- **Buy, edit and restore.** Check items off, keep notes and quantities in units or kilograms, and expand the Bought section with its chevron. Bought items stay in purchase order and can be restored with their latest details. Supreme suggests likely duplicate names without merging them.
-- **Export from the To buy header.** Preview the list, copy it, download a plain-text file, or print it. The export starts with active items only; opt in to include bought items. Nothing is sent automatically.
-- **Offline and bilingual.** Changes queue when offline and sync after reconnecting. Switch between Hebrew (right to left) and English without changing your items.
-- **Scoped agent access.** Use the Agent API for a list you choose, with separate read and write permissions. Preview a bulk import before writing and resume it in batches if needed.
+<p dir="rtl"><a href="https://supreme-list-staging.vercel.app/">פתיחת Supreme</a> · הגישה לרשימות בהזמנה בלבד. אפשר לנסות את הדמו המקומי בלי חשבון.</p>
 
-## Screenshots
-
-All screenshots show synthetic grocery items in the local demo.
-
-**Desktop (English): manual order with the Bought section expanded**
-
-<img src="docs/images/list-desktop-en.webp" width="820" alt="Supreme desktop in English with manual reorder handles, quantities, notes, the sort and export controls, and expanded bought items">
-
-**Mobile (Hebrew): alphabetical view and export preview**
-
-<p>
-  <img src="docs/images/list-mobile-he.webp" width="320" alt="Supreme mobile in Hebrew, in alphabetical order, with the sort toggle and Export at the top left of the shopping list">
-  <img src="docs/images/list-export-he.webp" width="320" alt="Supreme export preview in Hebrew with options to copy, download text, or print and an unchecked option to include bought items">
+<p align="center">
+  <img src="docs/images/list-desktop-en.webp" width="860" alt="Supreme desktop in English: shopping list by category, quantity labels, notes, and Bought history">
 </p>
 
-## Run and test
+<h2 dir="rtl">מה אפשר לעשות</h2>
 
-Use Node.js 22.12+ (22.x) or 24+.
+<ul dir="rtl">
+  <li><strong>לקנות לפי מחלקות.</strong> הרשימה נפתחת בתצוגת קטגוריות. ליד כל פריט מופיע האייקון שלו, ואפשר לסנן למחלקה אחת, למיין לפי א״ב או לחזור לסדר הידני. לחיצה ארוכה גוררת פריט; בתצוגת קטגוריות הגרירה נשארת בתוך הקטגוריה.</li>
+  <li><strong>לעדכן פריט במקום.</strong> לחיצה על השורה פותחת עריכה של השם, הכמות, היחידה וההערה. אפשר להזין כמות ביחידות או משקל בקילוגרמים, גם במשקל חלקי. שיוך אוטומטי לפי שם הפריט חוסך עבודה, ואפשר להחליף אותו בשיוך אישי שלא משנה את התצוגה של שאר חברי הרשימה.</li>
+  <li><strong>לסמן מה נקנה ולהחזיר לקנייה.</strong> סימון הפריט מעביר אותו ל״נקנה״. ההיסטוריה מוצגת מהחדש לישן. לחיצה על הפלוס מחזירה את הפריט עם הכמות וההערה האחרונות, למיקום הקודם שלו בסדר הידני כשאפשר. כששם דומה כבר קיים, Supreme מתריע ולא מאחד פריטים על דעת עצמו.</li>
+  <li><strong>לשתף רשימה, לא את כל החשבון.</strong> אפשר לנהל כמה רשימות, למשל לבית ולסוף השבוע, ולהזמין אנשים לרשימה מסוימת. משתמשים מורשים רואים שינויים כשיש חיבור. בלי קליטה אפשר להמשיך לעבוד ברשימה שכבר נפתחה במכשיר, והעדכונים ממתינים לסנכרון.</li>
+  <li><strong>להוציא עותק כשצריך.</strong> ייצוא מציג תצוגה מקדימה שאפשר להעתיק, להוריד כטקסט או להדפיס. הפריטים שכבר נקנו לא נכללים כברירת מחדל, ושום דבר לא נשלח אוטומטית.</li>
+</ul>
+
+<h2 dir="rtl">אותו ממשק, במכולת ועל המחשב</h2>
+
+<p dir="rtl">המסך הראשי שם את הרשימה במרכז: שורות קומפקטיות, כפתורי סימון נפרדים מעריכה ואייקונים שאפשר לסרוק במבט. עריכת פריט נשארת בתוך הרשימה. בעברית הממשק מימין לשמאל; באנגלית הוא משמאל לימין. המעבר בין השפות לא משנה את שמות הפריטים.</p>
+
+<p align="center">
+  <img src="docs/images/list-mobile-he.webp" width="255" alt="רשימת קניות בנייד: קטגוריות, יחידות, משקל והיסטוריית קנייה">
+  <img src="docs/images/list-editor-he.webp" width="255" alt="עריכת פריט בנייד: כמות, יחידות או קילוגרמים, הערה וקטגוריה אישית">
+  <img src="docs/images/list-export-he.webp" width="255" alt="תצוגה מקדימה של ייצוא בנייד, עם אפשרות להעתקה, הורדה או הדפסה">
+</p>
+
+<p dir="rtl"><sub>צילומים מהגרסה המותקנת של Supreme, עם נתוני הדגמה בלבד.</sub></p>
+
+<h2 dir="rtl">הרצה מקומית</h2>
+
+<p dir="rtl">נדרש Node.js בגרסה 22.12 ומעלה מסדרת 22, או 24 ומעלה. הדמו רץ בדפדפן בלי חשבון ובלי Supabase. שינויים בדמו נשמרים בדפדפן המקומי.</p>
 
 ```sh
 npm ci
 npm run dev
+```
+
+<h3 dir="rtl">בדיקות ובנייה</h3>
+
+```sh
 npx playwright install chromium
 npm test
 npm run test:db
+npm run build
 ```
 
-`npm run dev` opens the local demo. Browser tests cover desktop and Android emulation, using a test backend. Database tests run the migrations against local Postgres (PGlite).
+<p dir="rtl">בדיקות Playwright רצות ב-Chromium בדסקטופ ובדימוי של Android, כולל תרחישי שיתוף וסנכרון עם שירות בדיקה. בדיקות מסד הנתונים מריצות את המיגרציות ב-Postgres מקומי דרך PGlite. לבניית גרסה מחוברת, השתמשו ב-<code>npm run build:staging</code> לפי מדריך הפריסה.</p>
 
-## Deploy
+<h2 dir="rtl">מבנה הפרויקט ותיעוד</h2>
 
-1. Apply the numbered migrations to an owner-managed Supabase project. Follow the [staging runbook](docs/staging.md) to set up the initial owner, the invite-only signup hook, and the exact Auth redirect.
-2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the Vercel project. Set `VITE_SUPREME_GOOGLE_AUTH=enabled` only after the Google provider and the signup gate have been verified. Keep the staging CSP aligned with the Supabase project's API hostname.
-3. Deploy the linked project to Vercel. `vercel.json` runs `npm run build:staging` and serves `dist-staging`. Verify sign-in, invitation acceptance, list isolation, and two-device sync before inviting anyone.
+<ul dir="rtl">
+  <li><a href="src/">הממשק</a>: React, TypeScript ו-Vite. כאן נמצאים מסך הקניות, הסידור לפי קטגוריות, התמיכה בעברית ובאנגלית והתור המקומי לסנכרון.</li>
+  <li><a href="supabase/migrations/">מסד הנתונים</a>: מיגרציות PostgreSQL לרשימות, הרשאות, הזמנות ופעולות סנכרון. <a href="scripts/pwa.mjs">ה-service worker</a> שומר את קובצי הממשק לשימוש חוזר בלי קליטה.</li>
+  <li><a href="docs/staging.md">מדריך פריסה</a>: הגדרת Supabase ו-Vercel, כניסה באמצעות Google, הרשאות הזמנה ובדיקות לפני פתיחת הגישה.</li>
+  <li><a href="docs/agent-api.md">Supreme Agent API</a>: שילוב אופציונלי עם הרשאות קריאה וכתיבה נפרדות לרשימה שנבחרה, פעולות על פריטים ותצוגה מקדימה של ייבוא לפני שמירה.</li>
+</ul>
 
-This repository is public. Never commit credentials, personal data, private links, or diagnostic exports.
-
-## Agent API
-
-See the [Supreme Agent API v1 guide](docs/agent-api.md) for creating a scoped credential, request examples, and response limits.
+<p dir="rtl">המאגר פתוח לקריאה. אל תעלו אליו נתוני קנייה אמיתיים, קישורי הזמנה, פרטי חשבון, מפתחות או קובצי אבחון.</p>
