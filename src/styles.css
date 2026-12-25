@@ -62,9 +62,7 @@ ul{list-style:none;padding:0}
 @media(max-width:420px){
   .item-line{column-gap:1px;padding-inline:2px}
   .purchase-button{grid-template-columns:26px minmax(0,1fr) auto;gap:2px}
-  .purchase-button:has(.quantity-single){grid-template-columns:26px minmax(0,1fr)}
   .purchase-button .quantity{padding-inline:4px}
-  .purchase-button .quantity-single{display:none}
 }
 .checkbox{width:23px;height:23px;display:grid;place-items:center;border:1.5px solid #73917d;border-radius:7px;background:#fffefa;color:transparent;transition:color .15s,background-color .15s}
 @media(hover:hover){.purchase-button:hover .checkbox{background:#e4efe0;color:#346b4d}.quiet:hover:not(:disabled){background:#eff3e9}}
@@ -352,7 +350,6 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .compact-shell .checkbox{width:21px;height:21px;border-radius:6px;border-color:#789786;background:#fff}
 .compact-shell .item-name{font-size:16px;font-weight:660}.compact-shell .item-text{gap:1px;padding-block:4px}.compact-shell .item-note{font-size:12px}
 .compact-shell .row-edit-target .quantity{font-size:11px;padding:3px 6px;min-width:28px;background:#edf2eb;border-radius:6px;line-height:1.25}
-.compact-shell .row-edit-target .quantity-single{display:none}
 .compact-shell .history-icon{background:transparent;inline-size:17px;block-size:22px;color:#698475}.compact-shell .history-icon svg{width:17px;height:17px}
 .compact-shell .history-toggle.quiet{background:transparent}.compact-shell .history-toggle svg{width:17px;height:17px}
 .compact-shell .history-list li{display:block;min-height:46px;padding:0;border-top:none;font-size:14px}

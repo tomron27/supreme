@@ -417,7 +417,8 @@ test('shopping rows are compact with full-size controls and wrap long names', as
     for (const width of [320, 360, 390]) {
       await page.setViewportSize({ width, height: 840 });
       const typical = row(page, 'עגבניות שרי, כמות 1');
-      await expect(typical.locator('.quantity')).not.toBeVisible();
+      await expect(typical.locator('.quantity')).toBeVisible();
+      await expect(typical.locator('.quantity')).toHaveText('×1');
       await expect(row(page, 'חלב, כמות 2').locator('.quantity')).toBeVisible();
       const nameBox = (await typical.locator('.item-name').boundingBox())!;
       expect(nameBox.height).toBeLessThan(28);
@@ -430,7 +431,7 @@ test('shopping rows are compact with full-size controls and wrap long names', as
       await list.screenshot({ path: testInfo.outputPath(`supreme-compact-mobile-${width}.png`) });
     }
   } else {
-    await expect(simple.locator('.quantity')).toBeHidden();
+    await expect(simple.locator('.quantity')).toHaveText('×1');
     await list.screenshot({ path: testInfo.outputPath('supreme-compact-desktop.png') });
   }
 });
@@ -781,4 +782,36 @@ test('categories are the default on opening a list and never rewrite its manual 
   await sortMenu(page).click();await page.getByRole('button',{name:'מיון לפי א-ב',exact:true}).click();
   await expect(active).toHaveText(['אפונה קפואה','גבינה ארוזה','גזר ארוז','טונה בשימורים','עגבניות שרי']);
   await page.reload();await checkDefault();
+});
+
+test('active item quantity badges always show single units and a single kilogram', async ({page,isMobile},testInfo) => {
+  if (isMobile) await page.setViewportSize({width:390,height:850});
+  const samples = [
+    {name:'גזר ארוז',quantity:1,unit:'each',note:'הערת דוגמה'},
+    {name:'תפוחי אדמה',quantity:1,unit:'kg',note:''},
+    {name:'גבינה',quantity:2,unit:'each',note:''},
+    {name:'אורז',quantity:2,unit:'kg',note:''},
+    {name:'בננות',quantity:1.25,unit:'kg',note:''},
+  ];
+  const key='sofrim:list:v1';
+  const original=JSON.stringify({active:samples,history:[{name:'לחם',purchases:[{quantity:1,note:''}]}]});
+  await page.addInitScript(({key,original})=>{if(!localStorage.getItem(key))localStorage.setItem(key,original);},{key,original});
+  await page.goto('/');
+  const check = async () => {
+    for(const {name,quantity,unit} of samples) {
+      const badge = editTarget(page,name).locator('.quantity');
+      await expect(badge).toBeVisible();
+      if(unit==='kg') {
+        await expect(badge.locator('bdi')).toHaveText(String(quantity));
+        await expect(badge).toContainText('ק״ג');
+      } else await expect(badge).toHaveText(`×${quantity}`);
+    }
+    await expect(page.locator('.history-list .quantity')).toHaveCount(0);
+    expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(original);
+  };
+  await check();
+  await page.reload();await check();
+  if(isMobile) {await page.setViewportSize({width:320,height:850});await check();await hasNoOverflow(page);}
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:testInfo.outputPath('all-quantity-badges.png'),animations:'disabled'});
 });

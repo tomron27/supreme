@@ -395,7 +395,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, me
         {scope === 'active' && item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}
       </span></span>
       {scope === 'active' && (unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
-        <bdi className={item.quantity === 1 ? 'quantity quantity-single' : 'quantity'} aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>)}
+        <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>)}
     </button>;
   }
 
