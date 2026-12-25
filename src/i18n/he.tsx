@@ -137,7 +137,6 @@ export const he: Messages = {
   removeItem: (name: string) => `הסר ${name}`,
   itemRemovedFromHistory: (name: string) => `${name}: הוסר מהפריטים שנקנו`,
   undo: "ביטול",
-  localDevice: "דמו מקומי",
   ourList: "הרשימה שלנו",
   myList: "הרשימה שלי",
   shoppingList: "רשימת הקניות",

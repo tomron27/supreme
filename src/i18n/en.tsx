@@ -136,7 +136,6 @@ export const en = {
   removeItem: (name: string) => `Remove ${name}`,
   itemRemovedFromHistory: (name: string) => `${name} was removed from bought items`,
   undo: "Undo",
-  localDevice: "Local demo",
   ourList: "Our list",
   myList: "My list",
   shoppingList: "Shopping list",
