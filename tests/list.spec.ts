@@ -35,7 +35,7 @@ test('same exact name routes to current row, variants remain distinct', async ({
     await expect(row(page, `${name}, כמות 1`)).toBeVisible();
   }
   await entry(page).fill('חלב');
-  await expect(page.getByRole('option')).toHaveCount(3);
+  await expect(page.getByRole('option', { name: /כבר ברשימה/ })).toHaveCount(3);
   await page.getByRole('button', { name: 'מעבר לפריט הקיים' }).click();
   await expect(row(page, 'חלב, כמות 2')).toBeFocused();
   await expect(page.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(6);
@@ -44,7 +44,6 @@ test('same exact name routes to current row, variants remain distinct', async ({
 test('restoring with keyboard copies the last saved quantity and note', async ({ page }) => {
   await page.goto('/');
   await entry(page).fill('בננ');
-  await entry(page).press('ArrowDown');
   await entry(page).press('ArrowDown');
   await expect(page.getByRole('option', { name: /בננות נקנה בעבר/ })).toHaveAttribute('aria-selected', 'true');
   await entry(page).press('Enter');

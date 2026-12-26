@@ -1645,6 +1645,10 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     const labels = rtl ? ['העתקת קישור לשיתוף', 'ייצוא רשימה', 'רשימה חדשה', 'מחיקת רשימה'] :
       ['Copy share link', 'Export list', 'New list', 'Delete list'];
     const pickerBox = (await picker.boundingBox())!;
+    const controlsBox = (await page.locator('.list-control-row').boundingBox())!;
+    const toolbarBox = (await toolbar.boundingBox())!;
+    expect(Math.abs(rtl ? toolbarBox.x - controlsBox.x :
+      (toolbarBox.x + toolbarBox.width) - (controlsBox.x + controlsBox.width))).toBeLessThan(2);
     expect(pickerBox.width).toBeGreaterThan(80);
     for (const label of labels) {
       const button = toolbar.getByRole('button', { name: label, exact: true });
@@ -1672,4 +1676,47 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
       await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
     }
   }
+});
+
+test('autocomplete ranks Bought above catalog and keeps typed text as an explicit choice', async ({ page, context, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  if (isMobile) await page.setViewportSize({ width: 320, height: 790 });
+  await login(page, buyer);
+  await add(page, 'שמן זית');
+  await edit(page, 'שמן זית', '3', 'לבדיקה');
+  await buy(page, 'שמן זית').click();
+  await add(page, 'שמן שומשום');
+  await entry(page).fill('שמן');
+  const options = page.locator('.choices [role="option"]');
+  await expect(options.first()).toHaveAccessibleName(/שמן זית נקנה בעבר/);
+  await expect(options.nth(1)).toHaveAccessibleName(/שמן שומשום כבר ברשימה/);
+  await expect(options.getByText('הצעה מהקטלוג').first()).toBeVisible();
+  await expect(options.last().locator('bdi').first()).toHaveText('שמן');
+  await expect(options.last()).toContainText('הוספת פריט חדש');
+  expect(await options.count()).toBeLessThanOrEqual(6);
+  await expect(options.locator('bdi').getByText('שמן זית', { exact: true })).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('catalog-autocomplete-he.png') });
+  await entry(page).press('ArrowDown');
+  await entry(page).press('Enter');
+  await expect(row(page, 'שמן זית, כמות 3')).toContainText('לבדיקה');
+  await entry(page).fill('עגבנ');
+  const tomato = page.getByRole('option', { name: /עגבניות שרי הצעה מהקטלוג/ });
+  await expect(tomato).toBeVisible();
+  if (isMobile) await tomato.tap(); else await tomato.click();
+  await expect(row(page, 'עגבניות שרי, כמות 1')).toBeVisible();
+  await entry(page).fill('קינ');
+  await expect(options.first()).toContainText('קינואה');
+  await entry(page).press('Enter');
+  await expect(row(page, 'קינ, כמות 1')).toBeVisible();
+  await expect(row(page, 'קינואה, כמות 1')).toHaveCount(0);
+  await topMenu(page).click();
+  await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
+  const english = page.getByRole('combobox', { name: 'Item name', exact: true });
+  await english.fill('blue');
+  await expect(options.first()).toHaveAccessibleName(/Blueberries Catalog suggestion/);
+  await page.screenshot({ path: testInfo.outputPath('catalog-autocomplete-en.png') });
+  await english.press('ArrowDown');
+  await english.press('Shift+Enter');
+  await expect(page.getByRole('form', { name: 'Edit Blueberries', exact: true })).toBeVisible();
 });

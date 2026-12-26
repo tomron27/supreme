@@ -151,6 +151,7 @@ export const en = {
   add: "Add",
   suggestions: "Item suggestions",
   pastSuggestion: "Previously bought · Restore to list",
+  catalogSuggestion: "Catalog suggestion",
   newSuggestion: "Add a new item",
   toBuy: "To buy",
   empty: "Your list is empty",

@@ -18,6 +18,7 @@ import { MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, restoreItem, un
 import type { Unit } from './model';
 import type { Action, Scope, VisibleItem, VisibleList } from './data/list';
 import { likelyDuplicate } from './nearName';
+import { catalogCompletions } from './productCatalog';
 import { useLongPress } from './useLongPress';
 import type { HoldDrag } from './useLongPress';
 import { useListReorder } from './useListReorder';
@@ -25,7 +26,7 @@ import { useSuggestionHold } from './useSuggestionHold';
 
 const alphabet = { he: new Intl.Collator('he', { numeric: true, sensitivity: 'base' }), en: new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) };
 
-type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number };
+type Choice = { type: 'active' | 'history' | 'new'; name: string; quantity?: number; catalog?: boolean };
 type Undo = Extract<Action, { kind: 'undo' }>;
 
 type CategorySelection = Department | 'automatic';
@@ -50,7 +51,7 @@ function Suggestion({ choice, index, selected, onChoose, onTouchState }: {
   const gesture = useSuggestionHold(() => onChoose(false), () => onChoose(true), onTouchState);
   return <li id={`choice-${index}`} role="option" aria-selected={selected} {...gesture}>
     <span className="choice-icon"><Icon name={choice.type === 'active' ? 'arrow' : choice.type === 'history' ? 'history' : 'plus'} size={18}/></span>
-    <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? t.activeSuggestion(<bdi dir="ltr">{choice.quantity}</bdi>) : choice.type === 'history' ? t.pastSuggestion : t.newSuggestion}</small></span>
+    <span><bdi>{choice.name}</bdi><small>{choice.type === 'active' ? t.activeSuggestion(<bdi dir="ltr">{choice.quantity}</bdi>) : choice.type === 'history' ? t.pastSuggestion : choice.catalog ? t.catalogSuggestion : t.newSuggestion}</small></span>
   </li>;
 }
 
@@ -217,14 +218,26 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
     setAnnouncement(() => (messages: Messages) => messages.itemMoved(item.name));
   }, activeList, scopedReorder ? item => activeCategories.get(item.name)! : undefined);
   const names = new Set([...activeNames, ...reusable.map(entry => entry.name)]);
-  const choices: Choice[] = queryName ? [
-    activeMatch ? { type: 'active', name: activeMatch.name, quantity: activeMatch.quantity } :
-      { type: historyMatch ? 'history' : 'new', name: queryName },
-    ...list.active.filter(item => item.name !== queryName && nameMatches(item.name, queryName)).slice(0, 4)
-      .map(item => ({ type: 'active' as const, name: item.name, quantity: item.quantity })),
-    ...reusable.filter(item => item.name !== queryName && nameMatches(item.name, queryName)).slice(0, 4)
-      .map(item => ({ type: 'history' as const, name: item.name })),
-  ].slice(0, 6) as Choice[] : [];
+  const exactChoice: Choice | undefined = !queryName ? undefined : activeMatch ?
+    { type: 'active', name: activeMatch.name, quantity: activeMatch.quantity } :
+    { type: historyMatch ? 'history' : 'new', name: queryName };
+  const choices: Choice[] = [];
+  if (exactChoice) {
+    if (exactChoice.type !== 'new') choices.push(exactChoice);
+    const limit = exactChoice.type === 'new' ? 5 : 6;
+    for (const entry of reusable) {
+      if (choices.length >= limit) break;
+      if (entry.name !== queryName && nameMatches(entry.name, queryName)) choices.push({ type: 'history', name: entry.name });
+    }
+    for (const item of list.active) {
+      if (choices.length >= limit) break;
+      if (item.name !== queryName && nameMatches(item.name, queryName)) choices.push({ type: 'active', name: item.name, quantity: item.quantity });
+    }
+    for (const name of catalogCompletions(queryName, new Set([...names].map(categoryKey)), limit - choices.length)) {
+      choices.push({ type: 'new', name, catalog: true });
+    }
+    if (exactChoice.type === 'new') choices.push(exactChoice);
+  }
   const dropdown = showChoices && choices.length > 0;
   function dismissSuggestions() { setShowChoices(false); setChoiceIndex(-1); }
   function suggestionTouchState(active: boolean) {
@@ -335,15 +348,14 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const choice = choices[0];
-    if (choice) choose(choice);
+    if (exactChoice) choose(exactChoice);
   }
 
   function inputKeys(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter' && dropdown && (choiceIndex >= 0 || event.shiftKey)) {
       event.preventDefault();
-      const choice = choices[Math.max(0, choiceIndex)];
+      const choice = choiceIndex >= 0 ? choices[choiceIndex] : exactChoice;
       if (choice) choose(choice, false, false, event.shiftKey);
     } else if (event.key === 'Escape') {
       setShowChoices(false); setChoiceIndex(-1);

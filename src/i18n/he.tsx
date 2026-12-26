@@ -152,6 +152,7 @@ export const he: Messages = {
   add: "הוספה",
   suggestions: "הצעות לפריטים",
   pastSuggestion: "נקנה בעבר · החזרה לרשימה",
+  catalogSuggestion: "הצעה מהקטלוג",
   newSuggestion: "הוספת פריט חדש",
   toBuy: "לקנייה",
   empty: "הרשימה ריקה",

@@ -297,6 +297,7 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .compact-shell .compact-list-controls{padding:0;margin:0 0 13px;background:transparent;border:0;box-shadow:none}
 .compact-list-controls .list-control-row{min-height:44px;flex-wrap:nowrap;column-gap:6px}
 .list-quick-actions{display:flex;gap:3px;flex:none}
+.compact-list-controls .list-quick-actions{margin-inline-start:auto}
 .list-control-row .list-icon-action{display:grid;place-items:center;inline-size:44px;min-block-size:44px;padding:0;border:1px solid #dce5da;background:#fff;color:#28513f;border-radius:10px}
 .list-control-row .list-icon-action:hover:not(:disabled){background:#edf2e9}
 .list-control-row .list-icon-delete{color:#842d22}
