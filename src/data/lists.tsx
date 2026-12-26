@@ -207,6 +207,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const canManage = canManageList(current.role);
   const canShare = canShareList(current.role);
   const renameDialog = useRef<HTMLDialogElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
   const [renameValue,setRenameValue] = useState('');
   const [renameError,setRenameError] = useState(false);
   const deletion = useRef<HTMLDialogElement>(null);
@@ -286,20 +287,24 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
     finally { deletePending.current = false; setBusy(false); }
   }
   const shareTitle = share ? {choose:t.manageInvite,copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
-  const listActions = <div className="list-quick-actions">
+  const listActions = <div className="list-quick-actions" role="group" aria-label={t.listActions}>
+    {canManage && <button type="button" className="quiet list-icon-action" ref={renameButton} disabled={blocked || busy}
+      aria-label={t.renameList} title={t.renameList} aria-haspopup="dialog" onClick={() => {
+        setRenameValue(displayListName(current,t.shoppingList)); setRenameError(false); renameDialog.current?.showModal();
+      }}><Icon name="edit" size={17}/></button>}
     {canShare && <button type="button" className="quiet list-icon-action" ref={shareButton} disabled={blocked || busy}
-      aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={19}/></button>}
+      aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={17}/></button>}
     {exportAction}
     <button type="button" className="quiet list-icon-action" aria-label={t.createList} title={t.createList}
-      disabled={blocked || busy} onClick={onOpenCreate}><Icon name="newList" size={19}/></button>
+      disabled={blocked || busy} onClick={onOpenCreate}><Icon name="newList" size={17}/></button>
     {canManage && <button type="button" className="quiet list-icon-action list-icon-delete" disabled={blocked || busy}
       aria-label={t.deleteList} title={t.deleteList} aria-haspopup="dialog" onClick={() => {
         setDeleteError(false); deletion.current?.showModal();
-      }}><Icon name="trash" size={19}/></button>}
+      }}><Icon name="trash" size={17}/></button>}
   </div>;
   return <section className={`list-controls${actions ? ' compact-list-controls' : ''}`} aria-label={t.listPicker}>
     {actions && <h1 className="sr-only">{displayListName(current,t.shoppingList)}</h1>}
-    <div className="list-control-row">
+    <div className={`list-control-row${canManage ? ' has-owner-actions' : ''}`}>
       <label>
         <span className="sr-only">{t.selectList}</span>
         <select aria-label={t.selectList} value={current.id} disabled={blocked || busy} onChange={event => onSelect(event.target.value)}>
@@ -308,12 +313,11 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         {actions && <span className="compact-picker-chevron"><Icon name="chevron" size={16}/></span>}
       </label>
       {listActions}
-      {actions && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{canManage && <button type="button" className="quiet" aria-haspopup="dialog" disabled={blocked || busy} onClick={() => {
-        setRenameValue(displayListName(current,t.shoppingList)); setRenameError(false); renameDialog.current?.showModal();
-      }}>{t.renameList}</button>}{actions}</ListMenu>}
+      {actions && <ListMenu className="compact-top-menu" label={t.moreOptions} icon={<Icon name="more" size={20}/>}>{actions}</ListMenu>}
     </div>
     {canManage && <>
-        <dialog className="decision-dialog" ref={renameDialog} aria-labelledby="rename-list-title" onCancel={event=>{if(busy)event.preventDefault();}}>
+        <dialog className="decision-dialog" ref={renameDialog} aria-labelledby="rename-list-title"
+          onClose={() => renameButton.current?.focus({preventScroll:true})} onCancel={event=>{if(busy)event.preventDefault();}}>
           <form className="share-role-form" onSubmit={renameSelected}>
             <h2 id="rename-list-title">{t.renameList}</h2>
             <label>{t.listName}<input type="text" autoFocus dir="auto" required maxLength={60} value={renameValue} disabled={busy} onChange={event=>setRenameValue(event.target.value)}/></label>

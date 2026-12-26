@@ -515,7 +515,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
   }
   const exportAction = canExport ? <button ref={exportTrigger} type="button" className={`quiet ${controls ? 'list-icon-action' : 'list-export-button'}`}
     aria-label={exportLabel} title={controls ? exportLabel : undefined} aria-haspopup="dialog"
-    disabled={exportPending} onClick={() => void openExport()}>{controls ? <Icon name="export" size={19}/> : exportLabel}</button> : null;
+    disabled={exportPending} onClick={() => void openExport()}>{controls ? <Icon name="export" size={17}/> : exportLabel}</button> : null;
   const actions = <>
     {canEdit && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)}>{categoriesTitle(language)}</button>}
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
@@ -524,7 +524,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     <AppVersion/>
   </>;
   return <main className="shell compact-shell" ref={shell}>
-    <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{exportAction}{actions}</ListMenu>}/>
+    <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.moreOptions} icon={<Icon name="more" size={20}/>}>{exportAction}{actions}</ListMenu>}/>
     {controls ? controls(actions, exportAction) : <h1 className="compact-title" id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>}
 
     {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}

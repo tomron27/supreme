@@ -14,7 +14,7 @@ test('expanded Hebrew dictionary separates diaper, baby food and pet supplies', 
     const row = page.getByRole('button', { name: `עריכת ${name}`, exact: true });
     await expect(row.locator('.item-category-icon svg')).toHaveAttribute('data-category',category);
   }
-  await page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ }).click();
+  await page.getByRole('button', { name: /^(אפשרויות נוספות|More options)$/ }).click();
   await page.getByRole('button', { name: 'קטגוריות',exact:true }).click();
   const dialog=page.getByRole('dialog',{ name:'קטגוריות',exact:true });
   const name=dialog.getByLabel('שם הפריט',{ exact:true });
@@ -39,7 +39,7 @@ test('flexible Hebrew categories show their source and respect personal override
     const row = page.getByRole('button',{name:`עריכת ${name}`,exact:true});
     await expect(row.locator('.item-category-icon svg')).toHaveAttribute('data-category',category);
   }
-  await page.getByRole('button',{name:'פעולות רשימה',exact:true}).click();
+  await page.getByRole('button',{name:'אפשרויות נוספות',exact:true}).click();
   await page.getByRole('button',{name:'קטגוריות',exact:true}).click();
   const dialog = page.getByRole('dialog',{name:'קטגוריות',exact:true});
   const name = dialog.getByLabel('שם הפריט',{exact:true});

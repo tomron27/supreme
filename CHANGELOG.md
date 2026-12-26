@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-26
+
+### Changed
+
+- Moved list rename into the list toolbar as a pencil button for owners. Tightened spacing and icons without shrinking touch targets.
+
 ## [0.3.2] - 2026-12-26
 
 ### Added

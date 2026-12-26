@@ -84,6 +84,7 @@ export const en = {
   googleFailed: "Couldn’t sign in with Google.",
   emailAlternative: "Or sign in by email",
   listActions: "List actions",
+  moreOptions: "More options",
   rowActions: (name: string) => `Actions for ${name}`,
   accountSettings: "Account settings",
   compactAdd: "Add item",

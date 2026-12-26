@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const entry = (page: Page) => page.getByRole('combobox', { name: 'שם פריט' });
 const row = (page: Page, label: string) => page.getByRole('listitem', { name: label, exact: true });
 const editTarget = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
-const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
+const topMenu = (page: Page) => page.getByRole('button', { name: /^(אפשרויות נוספות|More options)$/ });
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
 async function useManualOrder(page: Page) {
   await sortMenu(page).click();

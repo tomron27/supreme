@@ -24,7 +24,7 @@ const row = (page: Page, label: string) => page.getByRole('listitem', { name: la
 const buy = (page: Page, item: string) => page.getByRole('button', { name: `סימון ${item} כנקנה`, exact: true });
 async function add(page: Page, name: string) { await entry(page).fill(name); await entry(page).press('Enter'); }
 const editTarget = (page: Page, item: string) => page.getByRole('button', { name: `עריכת ${item}`, exact: true });
-const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות רשימה|List actions)$/ });
+const topMenu = (page: Page) => page.getByRole('button', { name: /^(אפשרויות נוספות|More options)$/ });
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
 async function useManualOrder(page: Page) {
   await sortMenu(page).click();
@@ -1760,14 +1760,16 @@ test('Android keyboard blur does not dismiss a suggestion before the held finger
 test('list quick actions are next to the picker in Hebrew and English', async ({ page, context, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);
-  if (isMobile) await page.setViewportSize({ width: 320, height: 790 });
+  if (isMobile) await page.setViewportSize({ width: 393, height: 790 });
   await login(page, buyer);
   await add(page, 'תפוחים לבדיקה');
   for (const rtl of [true, false]) {
     const picker = page.getByRole('combobox', { name: rtl ? 'רשימה נוכחית' : 'Current list', exact: true });
     const toolbar = page.locator('.list-quick-actions');
-    const labels = rtl ? ['העתקת קישור לשיתוף', 'ייצוא רשימה', 'רשימה חדשה', 'מחיקת רשימה'] :
-      ['Copy share link', 'Export list', 'New list', 'Delete list'];
+    const labels = rtl ? ['שינוי שם הרשימה', 'העתקת קישור לשיתוף', 'ייצוא רשימה', 'רשימה חדשה', 'מחיקת רשימה'] :
+      ['Rename list', 'Copy share link', 'Export list', 'New list', 'Delete list'];
+    await expect(toolbar.getByRole('button')).toHaveCount(5);
+    await expect(toolbar.getByRole('button').first()).toHaveAttribute('aria-label',labels[0]);
     const pickerBox = (await picker.boundingBox())!;
     const controlsBox = (await page.locator('.list-control-row').boundingBox())!;
     const toolbarBox = (await toolbar.boundingBox())!;
@@ -1784,14 +1786,30 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
       if (rtl) expect(bounds.x + bounds.width).toBeLessThanOrEqual(pickerBox.x);
       else expect(bounds.x).toBeGreaterThanOrEqual(pickerBox.x + pickerBox.width);
     }
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(isMobile ? 320 : 1440);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(isMobile ? 393 : 1440);
     await page.screenshot({ path: testInfo.outputPath(`list-icons-${rtl ? 'he' : 'en'}.png`) });
-    await toolbar.getByRole('button', {name:labels[0],exact:true}).click();
-    const sharePopup = page.getByRole('dialog',{name:labels[0],exact:true});
+    const rename = toolbar.getByRole('button',{name:labels[0],exact:true});
+    await rename.click();
+    const renameModal = page.getByRole('dialog',{name:labels[0],exact:true});
+    await expect(renameModal.getByRole('textbox')).toBeFocused();
+    await page.screenshot({path:testInfo.outputPath(`rename-toolbar-${rtl?'he':'en'}.png`)});
+    await page.keyboard.press('Escape');
+    await expect(rename).toBeFocused();
+    if (isMobile) {
+      await page.setViewportSize({width:320,height:790});
+      const narrowToolbar = (await toolbar.boundingBox())!;
+      const narrowPicker = (await picker.boundingBox())!;
+      expect(narrowToolbar.y).toBeGreaterThanOrEqual(narrowPicker.y + narrowPicker.height);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.screenshot({path:testInfo.outputPath(`list-icons-narrow-${rtl?'he':'en'}.png`)});
+      await page.setViewportSize({width:393,height:790});
+    }
+    await toolbar.getByRole('button', {name:labels[1],exact:true}).click();
+    const sharePopup = page.getByRole('dialog',{name:labels[1],exact:true});
     await expect(sharePopup.locator('.share-link-audience')).toHaveText(rtl ? 'אותו קישור, לשותף או לסוכן AI.' : 'One link for a person or an AI agent.');
     await page.screenshot({path:testInfo.outputPath(`copy-pass-share-${rtl?'he':'en'}.png`)});
     await sharePopup.getByRole('button',{name:rtl?'סגירה':'Close',exact:true}).click();
-    const exportButton = toolbar.getByRole('button', { name: labels[1], exact: true });
+    const exportButton = toolbar.getByRole('button', { name: labels[2], exact: true });
     await exportButton.click();
     const dialog = page.getByRole('dialog', { name: rtl ? 'ייצוא הרשימה' : 'Export list', exact: true });
     await expect(dialog).toBeVisible();
@@ -1799,12 +1817,10 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     await page.screenshot({path:testInfo.outputPath(`copy-pass-export-${rtl?'he':'en'}.png`)});
     await page.keyboard.press('Escape');
     await expect(exportButton).toBeFocused();
-    if (rtl) {
-      await topMenu(page).click();
-      await expect(page.locator('.compact-top-menu .list-menu-panel button')).toHaveCount(4);
-      for (const label of labels) await expect(page.locator('.compact-top-menu').getByRole('button', { name: label, exact: true })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
-    }
+    await topMenu(page).click();
+    await expect(page.locator('.compact-top-menu .list-menu-panel button')).toHaveCount(3);
+    for (const label of labels) await expect(page.locator('.compact-top-menu').getByRole('button', { name: label, exact: true })).toHaveCount(0);
+    if (rtl) await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
   }
 });
 
@@ -2006,7 +2022,7 @@ test('editor shares a reader link and exports, reader only views, and owner can 
     await page.keyboard.press('Escape');
     backend.refuseExport(true);
     await download.click();
-    await expect(page.getByRole('alert')).toContainText('לא ניתן לאשר ייצוא');
+    await expect(page.getByRole('alert')).toContainText('הייצוא לא זמין כרגע.');
     await expect(page.getByRole('dialog',{name:'ייצוא הרשימה'})).toHaveCount(0);
     backend.refuseExport(false);
     await download.click();
@@ -2039,8 +2055,7 @@ test('editor shares a reader link and exports, reader only views, and owner can 
     try {
       await backend.connect(ownerContext);
       const ownerPage=await ownerContext.newPage(); await login(ownerPage,buyer);
-      await topMenu(ownerPage).click();
-      await ownerPage.getByRole('button',{name:'שינוי שם הרשימה',exact:true}).click();
+      await ownerPage.locator('.list-quick-actions').getByRole('button',{name:'שינוי שם הרשימה',exact:true}).click();
       const rename=ownerPage.getByRole('dialog',{name:'שינוי שם הרשימה',exact:true});
       await expect(rename).toBeVisible();
       await rename.getByRole('textbox',{name:'שם הרשימה',exact:true}).fill('רשימת בדיקה חדשה');

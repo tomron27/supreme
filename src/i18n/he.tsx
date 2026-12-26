@@ -85,6 +85,7 @@ export const he: Messages = {
   googleFailed: "לא הצלחנו להיכנס עם Google.",
   emailAlternative: "או כניסה במייל",
   listActions: "פעולות רשימה",
+  moreOptions: "אפשרויות נוספות",
   rowActions: (name: string) => `פעולות עבור ${name}`,
   accountSettings: "הגדרות חשבון",
   compactAdd: "הוספת פריט",
