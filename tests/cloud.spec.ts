@@ -2006,7 +2006,7 @@ test('Android keyboard blur does not dismiss a suggestion before the held finger
   } finally { await touch.detach(); }
 });
 
-test('Hebrew list header puts the logo and its icon on the left and keeps the menu inside the screen', async ({page,context,isMobile},testInfo)=>{
+test('list header mirrors the logo, icon and menu placement by language', async ({page,context,isMobile},testInfo)=>{
   await server().connect(context);
   if(isMobile) await page.setViewportSize({width:320,height:790});
   await page.goto(site);
@@ -2021,10 +2021,15 @@ test('Hebrew list header puts the logo and its icon on the left and keeps the me
     const [bar,logo,icon,word,trigger]=await Promise.all([
       page.locator('.compact-shell .topbar').boundingBox(),brand.boundingBox(),brand.locator('.brand-icon').boundingBox(),brand.locator('.brand-wordmark').boundingBox(),menu.boundingBox(),
     ]);
-    expect(Math.abs(bar!.x-logo!.x)).toBeLessThan(2);
-    expect(Math.abs(bar!.x+bar!.width-trigger!.x-trigger!.width)).toBeLessThan(2);
-    expect(icon!.x+icon!.width).toBeLessThan(word!.x);
+    const rtl=locale==='he';
+    const left=(rect:{x:number})=>rect.x;
+    const right=(rect:{x:number;width:number})=>rect.x+rect.width;
+    expect(Math.abs(rtl ? right(bar!)-right(logo!) : left(bar!)-left(logo!))).toBeLessThan(2);
+    expect(Math.abs(rtl ? left(bar!)-left(trigger!) : right(bar!)-right(trigger!))).toBeLessThan(2);
+    if(rtl) expect(right(word!)).toBeLessThan(left(icon!));
+    else expect(right(icon!)).toBeLessThan(left(word!));
     await expect(brand.locator('.brand-icon')).toHaveCSS('transform','none');
+    await expect(brand.locator('.brand-wordmark svg')).toHaveCSS('transform','none');
     if(locale==='he'){for(const name of ['עגבניות','לחם','חלב'])await add(page,name);}
     await page.screenshot({path:testInfo.outputPath(`list-header-${locale}.png`),animations:'disabled'});
     if(isMobile) await menu.tap(); else await menu.click();
@@ -2032,7 +2037,7 @@ test('Hebrew list header puts the logo and its icon on the left and keeps the me
     await expect(panel).toBeVisible();
     const box=(await panel.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(Math.abs(trigger!.x+trigger!.width-box.x-box.width)).toBeLessThan(2);
+    expect(Math.abs(rtl ? left(trigger!)-left(box) : right(trigger!)-right(box))).toBeLessThan(2);
     await page.screenshot({path:testInfo.outputPath(`list-header-menu-${locale}.png`),animations:'disabled'});
     if(locale==='he') await panel.getByRole('button',{name:'Switch to English',exact:true}).click();
     else await menu.press('Escape');
