@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-26
+
+### Changed
+
+- Use the approved vocalized Hebrew brand spelling in the Hebrew browser title and documentation. The English name and wordmark are unchanged.
+
 ## [0.3.7] - 2026-12-26
 
 ### Fixed

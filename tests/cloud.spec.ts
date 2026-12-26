@@ -2145,6 +2145,7 @@ test('shows the approved tagline below the sign-in title in each language', asyn
   ]) {
     if (language==='en') await page.getByRole('button',{name:'Switch to English',exact:true}).click();
     await expect(page.locator('html')).toHaveAttribute('dir',direction);
+    await expect(page).toHaveTitle(language==='he'?'סוּפְּרִים · רשימת הקניות שלי':'Supreme · My shopping list');
     await expect(tagline).toHaveText(copy);
     await expect(tagline).toHaveCSS('font-size','14px');
     await expect(tagline).toBeInViewport();

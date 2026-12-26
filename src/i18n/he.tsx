@@ -228,7 +228,7 @@ export const he: Messages = {
   renamePrompt: (existing: ReactNode, name: ReactNode) => <>{existing} כבר ברשימה. לשמור בשם {name}?</>,
   removedToast: (name: ReactNode) => <>{name} הוסר מהרשימה</>,
   linkSent: (email: ReactNode) => <>אם {email} מורשה, יגיע אליו קישור. פתחו אותו באותו מכשיר ובאותו דפדפן.</>,
-  pageTitle: "Supreme · רשימת הקניות שלי",
+  pageTitle: "סוּפְּרִים · רשימת הקניות שלי",
   description: "רשימת קניות פשוטה בעברית ובאנגלית.",
   languageName: "עברית",
   switchTo: "מעבר לעברית",
