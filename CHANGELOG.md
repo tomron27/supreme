@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-26
+
+### Changed
+
+- Give Cancel and Delete equal visual weight in the list deletion confirmation while retaining distinct colors and safe keyboard focus.
+
 ## [0.4.4] - 2026-12-26
 
 ### Removed

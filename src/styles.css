@@ -473,3 +473,9 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
   .friend-invite-dialog .decision-actions:has(> .primary){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
   .friend-invite-dialog .decision-actions:has(> .primary) > :first-child{grid-column:1/-1}
 }
+
+/* A deletion confirmation should not make either choice look like the default. */
+.list-delete-dialog .decision-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.list-delete-dialog .decision-actions > button:is(.quiet.delete-cancel,.primary.danger){border-color:transparent}
+.list-delete-dialog .decision-actions > button.quiet.delete-cancel{background:#245348;color:var(--paper)}
+@media(hover:hover){.list-delete-dialog .decision-actions > button.quiet.delete-cancel:hover:not(:disabled){background:#193d34}}

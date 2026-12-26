@@ -386,13 +386,13 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
               <button type="submit" className="primary" disabled={busy || !renameValue.trim()}>{t.save}</button></div>
           </form>
         </dialog>
-        <dialog className="decision-dialog" ref={deletion} aria-labelledby="delete-list-title" aria-describedby="delete-list-copy"
+        <dialog className="decision-dialog list-delete-dialog" ref={deletion} aria-labelledby="delete-list-title" aria-describedby="delete-list-copy"
           onCancel={event => { if (deletePending.current) event.preventDefault(); }}>
           <h2 id="delete-list-title">{t.deleteListQuestion}</h2>
           <p id="delete-list-copy">{t.deleteListWarning(<bdi dir="auto">{displayListName(current,t.shoppingList)}</bdi>)}</p>
           {deleteError && <p className="signin-error" role="alert">{t.deleteListFailed}</p>}
           <div className="decision-actions">
-            <button type="button" autoFocus className="quiet" disabled={busy} onClick={() => deletion.current?.close()}>{t.cancel}</button>
+            <button type="button" autoFocus className="quiet delete-cancel" disabled={busy} onClick={() => deletion.current?.close()}>{t.cancel}</button>
             <button type="button" className="primary danger" disabled={busy || blocked} onClick={() => void deleteSelected()}>{t.deleteList}</button>
           </div>
         </dialog>
