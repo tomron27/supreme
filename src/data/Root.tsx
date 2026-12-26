@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
 import { Brand } from '../Brand';
+import { About } from '../About';
 import { Icon } from '../art';
 import { AppVersion, TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
@@ -9,11 +10,11 @@ import { clearCategoryCache } from './categories';
 import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
-import { discardGestureTrace, hasGestureTrace, startGestureTrace, takeGestureTrace } from './gestureTrace';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
-import { consumeAutoJoin, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
+import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, FriendInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { consumeAutoJoin, consumeInviteWelcome, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
+import { canShareList } from './roles';
 
 function Local() { return <App {...useLocalList()}/>; }
 
@@ -27,7 +28,6 @@ function downloadJson(name: string, json: string) {
 function Diagnostics({ userId }: { userId?: string }) {
   const { messages: t } = useLocale();
   const [cleared, setCleared] = useState(false);
-  const [gestureTrace, setGestureTrace] = useState(hasGestureTrace);
   return <details className="diagnostics">
     <summary>{t.diagnostics}</summary>
     <p>{t.diagnosticsHint}</p>
@@ -36,15 +36,7 @@ function Diagnostics({ userId }: { userId?: string }) {
       <button className="quiet" type="button" onClick={() => { clearDiagnostics(userId); setCleared(true); }}>{t.clearLog}</button>
     </div>
     {cleared && <p role="status">{t.logCleared}</p>}
-    {userId && <>
-      <p>{gestureTrace ? t.gestureTraceActive : t.gestureTraceHint}</p>
-      <div className="signin-options">
-        {gestureTrace ? <>
-          <button className="quiet" type="button" onClick={() => { downloadJson('supreme-touch-check.json', takeGestureTrace()); setGestureTrace(false); }}>{t.gestureTraceDownload}</button>
-          <button className="quiet" type="button" onClick={() => { discardGestureTrace(); setGestureTrace(false); }}>{t.gestureTraceDiscard}</button>
-        </> : <button className="quiet" type="button" onClick={() => { startGestureTrace(); setGestureTrace(true); }}>{t.gestureTraceStart}</button>}
-      </div>
-    </>}
+
   </details>;
 }
 
@@ -66,7 +58,7 @@ function Gate({ title, children, login = false, greeting, empty = false, userId 
     {greeting}
     <section className={login ? 'signin signin-login' : empty ? 'signin empty-directory' : 'signin'} aria-labelledby="signin-title">
       {empty && <div className="empty-directory-icon"><Icon name="basket" size={29}/></div>}
-      <h1 id="signin-title">{title}</h1>{children}<Diagnostics userId={userId}/>
+      <h1 id="signin-title">{title}</h1>{children}<Diagnostics userId={userId}/><About/>
     </section>
     <AppVersion/>
   </main>;
@@ -78,6 +70,7 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'invalidLink' | 'rateLimited' | 'linkSendFailed' | null>(callback === 'email_error' ? 'invalidLink' : null);
   const [sent, setSent] = useState(false);
+  const [existingOnly, setExistingOnly] = useState(false);
   const [googleFailure, setGoogleFailure] = useState(callback === 'google_error');
   const [needsInvitation, setNeedsInvitation] = useState(callback === 'invitation_needed');
   async function loginWithGoogle() {
@@ -110,17 +103,16 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
     finally { setBusy(false); }
   }
 
-  if (invitation && googleEnabled && googleInviteEnabled) {
+  if (invitation && !existingOnly && googleEnabled && googleInviteEnabled) {
     if (!invitation.appOnly) return <main className="shell">
       <TopBar/>
       <section className="signin signin-login signin-list-invite" aria-labelledby="signin-title">
-        <h1 className="sr-only" id="signin-title">{t.inviteTitle}</h1>
-        <GoogleInvite invitation={invitation}/>
+        <h1 id="signin-title">{t.inviteTitle}</h1>
+        <GoogleInvite invitation={invitation} onExisting={()=>setExistingOnly(true)}/>
       </section>
     </main>;
     return <Gate title={t.appInviteTitle} login>
-      <p className="invite-note">{t.appInviteReceived}</p>
-      <GoogleInvite invitation={invitation}/>
+      <GoogleInvite invitation={invitation} onExisting={()=>setExistingOnly(true)}/>
     </Gate>;
   }
 
@@ -168,7 +160,6 @@ async function signOutDevice(userId: string) {
   if (error && (await client!.auth.getSession()).data.session) throw error;
   clearCategoryCache(userId);
   clearDiagnostics(userId);
-  discardGestureTrace();
   clearCloudCache(userId);
   clearListDirectory(userId);
 }
@@ -193,6 +184,7 @@ function SharedList({ userId, current, controls, greeting, directory }: { userId
     finally { setSigningOut(false); }
   }
   const account = <footer className="account">
+    <FriendInviteAction shareList={canShareList(current.role)}/>
     <AppInviteAction/>
     <button type="button" className="quiet" disabled={!canSignOut} onClick={signOut}>{t.signOut}</button>
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
@@ -221,6 +213,8 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   const [lists, setLists] = useState<ListSummary[] | null>(() => navigator.onLine ? null : readRememberedLists(userId));
   const directoryRef = useRef(lists ?? readRememberedLists(userId));
   const [canStart, setCanStart] = useState(false);
+  const [welcome, setWelcome] = useState(() => consumeInviteWelcome(invitation));
+  const [joinedList, setJoinedList] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
   const [selected, setSelected] = useState(() => readSelectedList(userId));
   const [directoryFailed, setDirectoryFailed] = useState(false);
@@ -286,6 +280,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       const id = await joinList(invitation.code);
       // Do not discard an edit made in the current list while acceptance was in flight.
       select(id);
+      setJoinedList(id);
       clearInvitation();
       await refresh();
     } catch (error) {
@@ -307,6 +302,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   </aside>;
   if (creating && lists) return <Gate title={t.createList} greeting={greeting} userId={userId}>
     <CreateListScreen onBack={() => setCreating(false)} onCreated={list => {
+      setWelcome(false);
       request.current++;
       const next = [...(directoryRef.current ?? []), list];
       updateDirectory(next); select(list.id); setCreating(false); setDeleted(false); void refresh();
@@ -315,7 +311,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting}
     directory={{ known: () => directoryRef.current?.map(list => list.id).sort() ?? null, changed: () => void refresh() }} controls={(isBlocked, actions, exportAction) => {
     blocked.current = isBlocked;
-    return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
+    return <>{pendingInvite(isBlocked)}{joinedList===current.id&&<aside className="invite-card invite-joined"><Icon name="check" size={17}/><div role="status"><strong>{t.inviteOpenedList}</strong><p><bdi>{displayListName(current,t.shoppingList)}</bdi></p></div><button type="button" className="quiet" onClick={()=>{setJoinedList(null);document.getElementById('active-title')?.focus();}}>{t.inviteOpenList}</button></aside>}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
       onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onRenamed={name => {
         request.current++;
         updateDirectory((directoryRef.current ?? []).map(list => list.id === current.id ? {...list, name} : list));
@@ -331,8 +327,11 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       }}/>{deleted && <p role="status" className="list-control-note">{t.listDeleted}</p>}</>;
   }}/>;
   blocked.current = false;
-  if (!invitation && !directoryFailed && lists && canStart) return <Gate title={t.emptyDirectoryTitle} greeting={greeting} userId={userId} empty>
+  if (!invitation && !directoryFailed && lists && canStart) return <Gate title={welcome?t.inviteWelcome:t.emptyDirectoryTitle} greeting={greeting} userId={userId} empty>
+    {welcome&&<p role="status" className="empty-directory-status"><Icon name="check" size={17}/>{t.inviteWelcomeHint}</p>}
     <button type="button" className="primary empty-directory-create" onClick={() => setCreating(true)}><Icon name="plus" size={19}/>{t.createList}</button>
+    <FriendInviteAction/>
+    <AppInviteAction/>
     {deleted && <p className="empty-directory-status" role="status"><Icon name="check" size={17}/>{t.listDeleted}</p>}
     <div className="empty-directory-account">
       <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
@@ -341,6 +340,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   </Gate>;
   const title = invitation && !invitation.appOnly ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
   return <Gate title={title} greeting={greeting} userId={userId}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
+    <FriendInviteAction/>
     {appInvite}
     {canStart && lists && <button type="button" className="primary" onClick={() => setCreating(true)}>{t.createList}</button>}
     {deleted && <p role="status">{t.listDeleted}</p>}

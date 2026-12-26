@@ -123,7 +123,10 @@ export function makeHandler(dispatch=run) {
       const result=await dispatch(createHash('sha256').update(match[1]).digest(),route,value);
       if (result?.status===200) return send(200,result.data);
       if (!errors.has(result?.error) || ![400,401,403,404,409,429].includes(result?.status)) return fail(503,'unavailable');
-      if (result.status===429)res.setHeader('Retry-After','60');
+      if (result.status===429){
+        res.setHeader('Retry-After','60');
+        return send(429,{error:result.error,message:'A quick pause: the assistant made several requests in a short time. You can keep using the list yourself, or the assistant can try again later.'});
+      }
       if (result.status===401)res.setHeader('WWW-Authenticate','Bearer');
       return fail(result.status,result.error);
     } catch { return fail(503,'unavailable'); }

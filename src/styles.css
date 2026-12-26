@@ -251,7 +251,17 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .app-invite-action > .quiet{font-size:13px;border:1px solid var(--line);border-radius:8px;padding-inline:10px}
 
 .google-invite-panel{margin-block:16px 8px;text-align:center}
-.signin-list-invite .google-invite-panel{margin:0}
+.signin-list-invite .google-invite-panel{margin-block:14px 0}
+.invite-existing{margin-block-start:8px}
+.invite-outcome{padding-block:4px 8px;display:grid;justify-items:center;gap:7px}
+.invite-outcome p,.friend-invite-dialog p{color:var(--muted);line-height:1.45}
+.invite-joined{display:flex;align-items:center;gap:9px}
+.invite-joined p{margin:0}
+.invite-joined button{margin-inline-start:auto}
+.friend-invite-dialog .empty-directory-icon{margin-inline:auto;margin-block-end:10px}
+.friend-invite-dialog label{display:grid;gap:6px}
+.friend-invite-dialog input{min-inline-size:0;inline-size:100%}
+
 .google-invite-panel>div{inline-size:100%;display:flex;justify-content:center}
 /* Google’s iframe adds 10px of margin on each side for the button outline. */
 .google-invite-panel iframe{max-inline-size:calc(100% + 20px)}
@@ -428,3 +438,10 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .share-access a{display:inline-flex;align-items:center;min-block-size:32px;color:var(--green)}
 
 .share-close-actions{position:sticky;inset-block-end:0;background:var(--paper);padding-block-start:3px}
+
+.about-section{margin-block:8px 5px;text-align:start;color:var(--muted);font-size:13px;flex-basis:100%}
+.about-section summary{cursor:pointer;padding:7px 3px;font-weight:700;color:var(--green)}
+.about-content{display:grid;justify-items:start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.about-content .brand-icon{inline-size:44px}.about-content .brand-wordmark{inline-size:150px}
+.about-content p{margin:0;color:var(--ink)}.about-content a{font-weight:670;color:var(--green)}
+.about-content .about-tagline{line-height:1.45;color:var(--muted)}

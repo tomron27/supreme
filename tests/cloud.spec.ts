@@ -74,6 +74,8 @@ function server() {
   const signInRequests = new Set<string>();
   const attempts = new Map<string, number>();
   let googleAccount = relative;
+  let googleFull=false,googlePause=false;
+  const friendByIssuer=new Map<string,string>();
   const uploadedDiagnostics: { user: string | undefined; eventIds: string[] }[] = [];
   const traffic: { user: string | undefined; rpc: string; requestBytes: number; responseBytes: number }[] = [];
   const roleOf = (list: string, id: string | undefined) => !id ? null : lists.get(list)?.owner === id ? 'owner' :
@@ -112,8 +114,14 @@ function server() {
       expect(nonce).toMatch(/^[0-9a-f]{64}$/);
       expect(other).toEqual({});
       const invite=kind==='app'?appInvites.get(code):invites.get(code);
-      if (invite && (invite.email===null||invite.email===googleAccount)) invite.email=googleAccount;
-      return route.fulfill({json:{ok:true}});
+      const existing=[buyer,partner].includes(googleAccount)||previousMembers.has(googleAccount);
+      if (googlePause) return route.fulfill({status:429,json:{error:'rate_limited'}});
+      if (existing) return route.fulfill({json:{ok:true,newAccount:false}});
+      if (googleFull) return route.fulfill({status:409,json:{error:'signup_full'}});
+      if (!invite || ('used' in invite && invite.used) || ('accepted' in invite && invite.accepted) || (invite.email!==null&&invite.email!==googleAccount))
+        return route.fulfill({status:403,json:{error:'invite_unavailable'}});
+      invite.email=googleAccount;
+      return route.fulfill({json:{ok:true,newAccount:true}});
     });
     await context.route(`${site}/api/v1/agent-setup`, async route => {
       if (route.request().method()!=='POST') return route.fulfill({status:405,json:{error:'method_not_allowed'}});
@@ -178,7 +186,7 @@ function server() {
             const app=[...appInvites.values()].find(i=>!i.used&&i.email===googleAccount);
             const list=[...invites.values()].find(i=>!i.accepted&&i.email===googleAccount);
             if (app) { app.used=true; previousMembers.add(googleAccount); }
-            if (!app && !list && !signInRequests.has(googleAccount)) return reply({code:'access_denied'},403);
+            if (!app && !list && !signInRequests.has(googleAccount) && ![buyer,partner].includes(googleAccount) && !previousMembers.has(googleAccount)) return reply({code:'access_denied'},403);
             return reply(fakeSession(googleAccount));
           }
           if (new URL(req.url()).searchParams.get('grant_type') === 'pkce') {
@@ -274,6 +282,20 @@ function server() {
           const code=crypto.randomUUID();
           appInvites.set(code,{email:null,used:false});
           return reply({code,expiresAt:new Date(Date.now()+7*86400_000).toISOString()});
+        }
+        case 'supreme_copy_friend_invite': {
+          if (!user) return reply({code:'42501'},403);
+          if (googleFull) return reply({state:'full'});
+          let code=friendByIssuer.get(user);
+          if(code&&appInvites.get(code)?.used)return reply({state:'spent'});
+          if(!code){code=crypto.randomUUID();friendByIssuer.set(user,code);appInvites.set(code,{email:null,used:false});}
+          return reply({state:'ready',code,expiresAt:new Date(Date.now()+7*86400_000).toISOString()});
+        }
+        case 'supreme_invitation_open': {
+          const {p_code,p_app_only}=req.postDataJSON();
+          if (p_code==='11111111-2222-4333-8444-555555555555') return reply(true);
+          const app=appInvites.get(p_code),list=invites.get(p_code);
+          return reply(p_app_only?Boolean(app&&!app.used):Boolean(list&&!list.accepted));
         }
         case 'supreme_invite_signup_available': {
           const {p_code,p_app_only}=req.postDataJSON();
@@ -389,7 +411,7 @@ function server() {
       });
     });
   }
-  return { connect, seedLegacyAgent() {
+  return { connect, setGoogleFull(value:boolean){googleFull=value;},setGooglePause(value:boolean){googlePause=value;}, seedLegacyAgent() {
     const id=crypto.randomUUID(),token=legacyToken();
     apiTokens.set(id,{owner:buyer,id,listId:legacy,label:'Earlier helper',role:'editor',createdAt:new Date().toISOString(),fromShare:false,limited:true,token});
     return token;
@@ -1093,7 +1115,7 @@ for (const kind of ['appInvite', 'invite']) test(`invite still opens with restri
   });
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  const heading = page.getByRole('heading', {name:kind==='appInvite'?'הזמנה ל-Supreme':'הזמנה לרשימת קניות',exact:true});
+  const heading = page.getByRole('heading', {name:kind==='appInvite'?'הזמנה לסוּפְּרִים':'הזמנה לרשימת קניות',exact:true});
   const continueGoogle = page.getByRole('button', {name:'המשך עם Google',exact:true});
   const fixture = '11111111-2222-4333-8444-555555555555';
   await page.goto(`${site}/#${kind}=${fixture}`);
@@ -1114,7 +1136,7 @@ for (const kind of ['appInvite', 'invite']) test(`invite still opens with restri
   expect(errors).toEqual([]);
 });
 
-test('list invite has only the localized Google action, with recovery guidance when needed', async ({page, context, isMobile}, testInfo) => {
+test('list invite keeps Google-only signup, with a separate existing-account option and recovery', async ({page, context, isMobile}, testInfo) => {
   await server().connect(context);
   await installGoogleInviteFixture(context);
   if (isMobile) await page.setViewportSize({width:320,height:790});
@@ -1126,8 +1148,9 @@ test('list invite has only the localized Google action, with recovery guidance w
   ]) {
     if (lang==='en') await page.getByRole('button',{name:'Switch to English',exact:true}).click();
     await expect(page.locator('html')).toHaveAttribute('dir',dir);
-    await expect(form.getByRole('heading',{name:title,exact:true})).toHaveClass('sr-only');
-    await expect(form.getByRole('button')).toHaveCount(1);
+    await expect(form.getByRole('heading',{name:title,exact:true})).toBeVisible();
+    await expect(form.getByRole('button',{name:lang==='he'?'כניסה לחשבון קיים':'Sign in to an existing account',exact:true})).toBeVisible();
+    await expect(form.getByRole('button')).toHaveCount(2);
     await expect(form.getByText('Diagnostics',{exact:true})).toHaveCount(0);
     await expect(page.locator('.stage-label,.app-version')).toHaveCount(0);
     await expect(form.getByRole('button',{name:button,exact:true})).toBeVisible();
@@ -1178,7 +1201,7 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
     await expect(friend.getByRole('button',{name:'הזמנה לאפליקציה',exact:true})).toHaveCount(0);
     expect(otp).toBe(0);
     const other=await second.newPage(); await other.goto(link);
-    await expect(other.getByRole('button', {name:'המשך עם Google',exact:true})).toBeVisible();
+    await expect(other.getByRole('heading',{name:'ההזמנה כבר לא זמינה',exact:true})).toBeVisible();
     await expect(other.getByRole('textbox')).toHaveCount(0);
   } finally {
     await second.unrouteAll({ behavior: 'wait' });
@@ -1187,6 +1210,53 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
   }
 });
 
+
+test('friend referral screens: copy, capacity, friendly pause, welcome, used link and no OTP', async ({page,context,browser,isMobile},testInfo)=>{
+  const backend=server();await backend.connect(context);await login(page,partner);
+  await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
+  await openSettings(page);
+  await page.getByRole('button',{name:'להזמין חבר',exact:true}).click();
+  const sender=page.getByRole('dialog',{name:'להזמין חבר',exact:true});
+  await expect(sender).toContainText('היא לא משתפת את הרשימות שלך');
+  await expect(sender.getByRole('button',{name:'שיתוף רשימה בנפרד',exact:true})).toBeVisible();
+  await sender.screenshot({path:testInfo.outputPath('friend-invite-compose.png')});
+  await sender.getByRole('button',{name:'העתקת קישור',exact:true}).click();
+  const copied=page.getByRole('dialog',{name:'הקישור הועתק',exact:true});
+  await expect(copied).toBeVisible();
+  await expect(copied.locator('.brand-check')).toBeVisible();
+  await copied.screenshot({path:testInfo.outputPath('friend-invite-copied.png')});
+  const link=await page.evaluate(()=>navigator.clipboard.readText());
+  expect(new URL(link).hash).toMatch(/^#appInvite=[0-9a-f-]+$/);
+  const recipient=await browser.newContext({viewport:{width:isMobile?320:1024,height:790}});
+  try{
+    await backend.connect(recipient);await installGoogleInviteFixture(recipient);
+    const friend=await recipient.newPage();let otp=0;friend.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/otp')) otp++;});
+    const google=friend.getByRole('button',{name:'המשך עם Google',exact:true});
+    await friend.goto(link);
+    await expect(friend.getByRole('heading',{name:'הזמנה לסוּפְּרִים',exact:true})).toBeVisible();
+    await expect(google).toBeVisible();
+    await friend.locator('.signin-login').screenshot({path:testInfo.outputPath('friend-invite-recipient.png')});
+    backend.setGoogleFull(true);
+    await google.click();
+    await expect(friend.getByRole('heading',{name:'העגלה שלנו מלאה',exact:true})).toBeVisible();
+    await expect(google).toHaveCount(0);
+    await friend.locator('.signin-login').screenshot({path:testInfo.outputPath('friend-invite-full.png')});
+    await friend.getByRole('button',{name:'כניסה לחשבון קיים',exact:true}).click();
+    await expect(friend.getByRole('heading',{name:'כניסה',exact:true})).toBeVisible();
+    await expect(friend.locator('#auth-email')).toBeVisible();
+    backend.setGoogleFull(false);
+    await friend.reload();
+    backend.setGooglePause(true);await google.click();
+    await expect(friend.getByRole('heading',{name:'רגע לפני שממשיכים',exact:true})).toBeVisible();
+    await friend.locator('.signin-login').screenshot({path:testInfo.outputPath('friend-invite-pause.png')});
+    backend.setGooglePause(false);
+    await friend.getByRole('button',{name:'לנסות שוב',exact:true}).click();await google.click();
+    await expect(friend.getByRole('heading',{name:'ברוכים הבאים לסוּפְּרִים',exact:true})).toBeVisible();
+    await expect(friend.getByRole('heading',{name:'רשימת הקניות',exact:true})).toHaveCount(0);
+    await friend.locator('.empty-directory').screenshot({path:testInfo.outputPath('friend-invite-welcome.png')});
+    expect(otp).toBe(0);
+  } finally {await recipient.close();}
+});
 
 for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) test(`single Google button uses verified identity for ${registered?'existing account list':appOnly?'app-only':'new account list'} invite`, async ({page,context,browser,isMobile},testInfo)=>{
   const backend=server();
@@ -1699,75 +1769,22 @@ test('add suggestions handle touch without pointer events or a compatibility cli
   } finally { await touch.detach(); }
 });
 
-test('touch check is opt-in, contains only event categories, and stops after download', async ({ context, page, isMobile }, testInfo) => {
-  const backend = server();
-  await backend.connect(context);
-  await login(page, buyer);
-  if (isMobile) await page.setViewportSize({ width: 320, height: 760 });
-  const dialog = page.getByRole('dialog', { name: 'הגדרות חשבון', exact: true });
-  const details = dialog.locator('.diagnostics');
-  const start = details.getByRole('button', { name: 'בדיקת לחיצה', exact: true });
-  const download = details.getByRole('button', { name: 'הורדת הבדיקה', exact: true });
-  const closeSettings = () => dialog.getByRole('button', { name: 'סגירה', exact: true }).click();
-  const showCheck = async () => {
-    await openSettings(page);
-    if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
-  };
-  const ignored = 'תפוחים פריט פרטי';
-  const chosen = 'שיבולת שועל לבדיקה';
-  await add(page, ignored);
-  await showCheck();
-  await expect(download).toHaveCount(0);
-  await start.click();
-  await expect(download).toBeVisible();
-  await dialog.screenshot({ path: testInfo.outputPath('touch-check-settings.png') });
-  await closeSettings();
-  await expect(topMenu(page)).toBeFocused();
-  await entry(page).focus();
-  await entry(page).fill(chosen);
-  const option = page.getByRole('option', { name: new RegExp(chosen) });
-  await expect(option).toBeVisible();
-  const box = (await option.boundingBox())!;
-  const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
-  const cdp = isMobile ? await context.newCDPSession(page) : null;
-  if (cdp) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-    await expect(page.locator('.editor')).toHaveCount(0);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  } else { await page.mouse.move(point.x, point.y); await page.mouse.down(); }
-  await new Promise(resolve => setTimeout(resolve, 700));
-  if (cdp) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach(); }
-  else await page.mouse.up();
-  const editor = page.getByRole('form', { name: `עריכת ${chosen}`, exact: true });
-  await expect(editor).toBeVisible();
-  await page.getByRole('button', { name: 'חזרה', exact: true }).click();
-  await showCheck();
-  const received = page.waitForEvent('download');
-  await download.click();
-  const file = await received;
-  expect(file.suggestedFilename()).toBe('supreme-touch-check.json');
-  const json = readFileSync((await file.path())!, 'utf8');
-  expect(json).not.toContain(chosen);
-  expect(json).not.toContain(ignored);
-  expect(json).not.toContain(buyer);
-  expect(json).not.toContain('list-id');
-  const result = JSON.parse(json);
-  expect(Object.keys(result)).toEqual(['build', 'trace']);
-  expect(result.trace).toEqual(expect.arrayContaining([
-    { event: isMobile ? 'touchstart' : 'pointerdown', target: 'option', cancelable: true },
-    { event: isMobile ? 'touchend' : 'pointerup', target: 'option', cancelable: true },
-    { step: 'hold' },
-  ]));
-  if (isMobile) expect(result.trace).toContainEqual({ step: 'touch-canceled' });
-  for (const item of result.trace) expect(Object.keys(item)).toEqual(item.step ? ['step'] : ['event', 'target', 'cancelable']);
-  const storage = await page.evaluate(() => Object.keys(localStorage));
-  expect(storage.some(key => key.includes('gesture') || key.includes('touch-check'))).toBe(false);
-  await expect(download).toHaveCount(0);
-  await expect(start).toBeVisible();
-  await start.click();
-  await details.getByRole('button', { name: 'מחיקת הבדיקה', exact: true }).click();
-  await expect(download).toHaveCount(0);
+test('About uses the complete logo and credits, and tap-test diagnostics are gone', async ({context,page,isMobile},testInfo)=>{
+  await server().connect(context); await login(page,buyer);
+  if(isMobile)await page.setViewportSize({width:320,height:760});
+  await openSettings(page);
+  const settings=page.getByRole('dialog',{name:'הגדרות חשבון',exact:true});
+  await settings.getByText('יומן תקלות',{exact:true}).click();
+  await expect(settings.getByRole('button',{name:'בדיקת לחיצה',exact:true})).toHaveCount(0);
+  await expect(settings.getByRole('button',{name:'הורדת יומן',exact:true})).toBeVisible();
+  await settings.getByText('אודות',{exact:true}).click();
+  const about=settings.locator('.about-section');
+  await expect(about.locator('.brand-icon')).toBeVisible();
+  await expect(about.locator('.brand-wordmark')).toHaveText('SUPREME');
+  await expect(about.locator('.about-tagline')).toHaveText('רשימת קניות שאנשים ועוזרים יכולים לערוך יחד, מהתכנון ועד הסימון בסופר.');
+  await expect(about.getByText('פיתוח ע״י אינסטינקט ו־tomron27')).toBeVisible();
+  await expect(about.getByRole('link',{name:'הפרויקט ב־GitHub'})).toHaveAttribute('href','https://github.com/tomron27/supreme');
+  await about.screenshot({path:testInfo.outputPath('about-he.png')});
 });
 
 test('Android keyboard blur does not dismiss a suggestion before the held finger is released', async ({ context, page, isMobile }, testInfo) => {

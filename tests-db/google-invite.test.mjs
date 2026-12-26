@@ -18,10 +18,10 @@ test('Google invite binds only the email from a recent Google-verified ID token 
   const calls=[];
   const handler=googleInviteHandler({config,clock:()=>now,decodeIdentity:async(token,audience)=>{
     assert.equal(token,valid.credential);assert.equal(audience,'Google audience');return identity;
-  },prepareInvite:async(kind,code,email)=>{calls.push([kind,code,email]);return false;}});
-  assert.deepEqual(await send(handler),[200,{ok:true}]);
+  },prepareInvite:async(kind,code,email)=>{calls.push([kind,code,email]);return kind==='app'?'new':'existing';}});
+  assert.deepEqual(await send(handler),[200,{ok:true,newAccount:false}]);
   assert.deepEqual(calls,[['list',reference,'sample@example.invalid']]);
-  assert.deepEqual(await send(handler,{...valid,kind:'app'}),[200,{ok:true}]);
+  assert.deepEqual(await send(handler,{...valid,kind:'app'}),[200,{ok:true,newAccount:true}]);
   assert.equal(calls[1][0],'app');
 });
 test('Google invite rejects other origins, bad content, unverified emails, stale tokens and bad nonce',async()=>{
@@ -37,4 +37,11 @@ test('Google invite rejects other origins, bad content, unverified emails, stale
   assert.equal((await send(create(async()=>({...identity,nonce:'mismatch'}))))[0],401);
   assert.equal((await send(create(async()=>{throw Error('Wrong issuer or audience');})))[0],401);
   assert.equal(touched,false);
+});
+
+test('Google invite status only follows server results for a verified signer',async()=>{
+  const create=outcome=>googleInviteHandler({config,clock:()=>now,decodeIdentity:async()=>identity,prepareInvite:async()=>outcome});
+  assert.deepEqual(await send(create('full')),[409,{error:'signup_full'}]);
+  assert.deepEqual(await send(create('unavailable')),[403,{error:'invite_unavailable'}]);
+  assert.deepEqual(await send(create(null)),[503,{error:'unavailable'}]);
 });

@@ -49,6 +49,8 @@ test('HTTP exposes stable retry information and never forwards internal exceptio
   const headers={authorization};
   const slow=await request(()=>({status:429,error:'rate_limited'}),{headers});
   assert.equal(slow.status,429);assert.equal(slow.headers['Retry-After'],'60');
+  assert.equal(slow.body.error,'rate_limited');
+  assert.match(slow.body.message,/keep using the list yourself/);
   const down=await request(()=>{throw Error('private database diagnosis');},{headers});
   assert.equal(down.status,503);assert.deepEqual(down.body,{error:'unavailable'});
 });

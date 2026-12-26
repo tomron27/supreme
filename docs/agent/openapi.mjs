@@ -3,7 +3,7 @@ const uuid=string({format:'uuid'});
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
 const array=(items,extra={})=>({type:'array',items,...extra});
 const schemaByStatus={400:'Invalid request',401:'Invalid or missing key',403:'Permission denied',404:'List unavailable',409:'Item capacity reached',429:'Rate limit reached; honor Retry-After',503:'Service unavailable'};
-const error=object({error:string()});
+const error=object({error:string(),message:string()},['error']);
 const ok=(schema)=>({description:'Success',content:{'application/json':{schema}}});
 const responses=schema=>({'200':ok(schema),...Object.fromEntries(Object.entries(schemaByStatus).map(([code,description])=>[code,{description,content:{'application/json':{schema:error}}}]))});
 const requestBody=schema=>({required:true,content:{'application/json':{schema}}});

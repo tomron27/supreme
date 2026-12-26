@@ -4,6 +4,18 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
+### Added
+
+- Pilot: one single-use, app-only friend invitation per member. Sharing a list remains separate.
+- Google invitation screens explain full registration capacity, unavailable links and temporary sign-in limits. Existing accounts can still sign in.
+- Added About with the full logo, GitHub link and credits to Instinct and tomron27.
+
+### Removed
+
+- Removed the tap-test diagnostic. Normal tap and hold behavior and regular diagnostics remain.
+
 ## [0.3.8] - 2026-12-26
 
 ### Changed

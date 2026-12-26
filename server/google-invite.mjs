@@ -33,10 +33,10 @@ async function prepare(kind, code, email) {
   try {
     await client.query('begin');
     await client.query("set local statement_timeout='4s'");
-    const result = await client.query('select supreme_gateway.bind_verified_google_invite($1,$2,$3) as bound', [kind, code, email]);
+    const result = await client.query('select supreme_gateway.prepare_google_invite($1,$2,$3) as outcome', [kind, code, email]);
     await client.query('commit');
     committed = true;
-    return result.rows[0]?.bound === true;
+    return result.rows[0]?.outcome;
   } finally {
     if (!committed) try { await client.query('rollback'); } catch { /* Connection is discarded. */ }
     client.release(committed ? undefined : true);
@@ -52,7 +52,7 @@ export function googleInviteHandler({config=()=>({
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Type','application/json; charset=utf-8');
     res.setHeader('X-Content-Type-Options','nosniff');
-    const finish=(code,error)=>{res.statusCode=code;res.end(JSON.stringify(error?{error}:{ok:true}));};
+    const finish=(code,error,joined=false)=>{res.statusCode=code;res.end(JSON.stringify(error?{error}:{ok:true,newAccount:joined}));};
     const c=config();
     if (!c.audience || !c.origin || !c.bindingAvailable) return finish(503,'unavailable');
     if (req.method !== 'POST' || req.url?.includes('?')) return finish(404,'unknown_endpoint');
@@ -74,10 +74,12 @@ export function googleInviteHandler({config=()=>({
       return finish(401,'google_sign_in_invalid');
     }
     try {
-      // Do not expose whether an address is attached to an account or invite.
-      // Existing accounts can sign in regardless of the optional binding.
-      await prepareInvite(value.kind,value.code,identity.email.trim().toLowerCase());
-      return finish(200);
+      // The verified identity belongs to this signer. Never accept a caller-supplied address.
+      const outcome=await prepareInvite(value.kind,value.code,identity.email.trim().toLowerCase());
+      if (outcome==='new'||outcome==='existing') return finish(200,undefined,outcome==='new');
+      if (outcome==='full') return finish(409,'signup_full');
+      if (outcome==='unavailable') return finish(403,'invite_unavailable');
+      return finish(503,'unavailable');
     } catch { return finish(503,'unavailable'); }
   };
 }

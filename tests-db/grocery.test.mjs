@@ -1146,3 +1146,42 @@ test('unified invitations keep reserved, canceled, expired, permission and quota
   assert.equal((await controls()).pending.some(inv=>inv.role==='editor'),false);
   assert.equal((await redeem(randomUUID())).status,401);
 });
+
+test('friend referrals are single-use and app-only; existing accounts and seat overflow stay distinct', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261226000600_friend_invitation_pilot.sql',import.meta.url),'utf8'));
+  const issue=actor=>as(actor,()=>scalar('select public.supreme_copy_friend_invite() data'));
+  const open=code=>as(null,()=>scalar('select public.supreme_invitation_open($1,true) data',[code]));
+  const prepare=async(code,email)=>{try{await db.exec('set role supreme_api_gateway');return await scalar("select supreme_gateway.prepare_google_invite('app',$1,$2) data",[code,email]);}finally{await db.exec('reset role');}};
+  await db.exec('update supreme_private.account_capacity set account_limit=registered+1 where singleton');
+  await assert.rejects(()=>issue(null),{code:'42501'});
+  await assert.rejects(()=>issue(unconfirmed),{code:'42501'});
+  assert.equal(await scalar("select has_function_privilege('anon','supreme_gateway.prepare_google_invite(text,uuid,text)','EXECUTE') data"),false);
+  const one=await issue(otherMember), two=await issue(owner);
+  assert.equal(one.state,'ready'); assert.equal((await issue(otherMember)).code,one.code); assert.notEqual(two.code,one.code);
+  assert.equal(await open(one.code),true);
+  assert.equal(await open(randomUUID()),false);
+  const first='friend-first@example.invalid', second='friend-second@example.invalid';
+  assert.equal(await prepare(one.code,emails.get(otherMember)),'existing');
+  assert.equal(await prepare(one.code,first),'new');
+  assert.equal(await prepare(one.code,second),'unavailable');
+  assert.equal(await prepare(two.code,first),'unavailable');
+  assert.equal(await prepare(two.code,second),'new');
+  assert.deepEqual(await hook(first,'google'),{});
+  assert.deepEqual(await hook(second,'google'),{});
+  assert.equal((await hook(first,'email')).error.http_code,403);
+  assert.equal((await hook('somebody@example.invalid','google')).error.http_code,403);
+  const id=randomUUID();
+  const insert=(user,email)=>db.query('insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),$3)',[user,email,{provider:'google'}]);
+  await insert(id,first);
+  await assert.rejects(()=>insert(randomUUID(),second),{code:'23514'});
+  assert.equal(await prepare(two.code,second),'full');
+  assert.equal(await prepare(two.code,first),'existing');
+  assert.equal(await open(one.code),false);
+  assert.equal(await open(two.code),true);
+  assert.deepEqual(await issue(otherMember),{state:'spent'});
+  await as(id,async()=>{
+    assert.deepEqual(await scalar('select public.grocery_list_directory() data'),[]);
+    assert.equal(await scalar('select public.grocery_can_create_list() data'),true);
+    assert.deepEqual(await scalar('select public.supreme_copy_friend_invite() data'),{state:'full'});
+  });
+});

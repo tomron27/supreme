@@ -133,6 +133,66 @@ export function CreateListScreen({ onCreated, onBack }: { onCreated: (list: List
   </>;
 }
 
+export function FriendInviteAction({shareList=false}:{shareList?:boolean}) {
+  const {messages:t}=useLocale();
+  const launcher=useRef<HTMLButtonElement>(null), dialog=useRef<HTMLDialogElement>(null), manual=useRef<HTMLInputElement>(null);
+  const pending=useRef(false), closingForShare=useRef(false);
+  const [busy,setBusy]=useState(false);
+  const [view,setView]=useState<'start'|'copied'|'manual'|'full'|'spent'|'error'|'offline'>('start');
+  const [link,setLink]=useState('');
+  useEffect(()=>{if(view==='manual'){manual.current?.focus();manual.current?.select();}},[view]);
+  async function copy() {
+    if(pending.current)return;
+    if(!navigator.onLine){setView('offline');return;}
+    pending.current=true;setBusy(true);
+    try{
+      // Start copying within the user gesture when the browser supports it.
+      const lookup=Promise.resolve(client!.rpc('supreme_copy_friend_invite').abortSignal(AbortSignal.timeout(8000))).then(({data,error})=>{
+        if(error)throw error;
+        if(data?.state==='full'||data?.state==='spent')return {state:data.state as 'full'|'spent'};
+        if(data?.state!=='ready'||!uuid.test(data?.code??''))throw Error('No referral');
+        return {state:'ready' as const,url:linkFor(data.code,true)};
+      });
+      let clipboard:Promise<boolean>|undefined;
+      if(typeof ClipboardItem!=='undefined'&&navigator.clipboard?.write){
+        const text=lookup.then(value=>{if(!value.url)throw Error('No link');return new Blob([value.url],{type:'text/plain'});});
+        void text.catch(()=>{});
+        try {clipboard=navigator.clipboard.write([new ClipboardItem({'text/plain':text})]).then(()=>true,()=>false);} catch { /* Manual fallback. */ }
+      }
+      const value=await lookup;
+      if(value.state==='full'||value.state==='spent'){setView(value.state);return;}
+      if(!value.url)throw Error('No referral');
+      try { if(!(clipboard&&await clipboard)) await navigator.clipboard.writeText(value.url); setView('copied'); }
+      catch {setLink(value.url);setView('manual');}
+    } catch {setView('error');}
+    finally{setBusy(false);pending.current=false;}
+  }
+  function openListSharing(){
+    const share=document.querySelector<HTMLButtonElement>('[data-share-current-list]:not(:disabled)');
+    if(share){closingForShare.current=true;dialog.current?.close();launcher.current?.closest<HTMLDialogElement>('dialog.compact-settings')?.close();share.click();}
+  }
+  const title={start:t.friendInvite,copied:t.friendInviteCopied,manual:t.inviteCopyManually,full:t.inviteFullTitle,spent:t.friendInviteSpent,error:t.inviteCopyFailed,offline:t.listsOffline}[view];
+  return <div className="app-invite-action friend-invite">
+    <button ref={launcher} className="quiet" type="button" aria-haspopup="dialog" onClick={()=>{setView('start');setLink('');dialog.current?.showModal();}}>{t.friendInvite}</button>
+    <dialog className="decision-dialog friend-invite-dialog" ref={dialog} aria-labelledby="friend-invite-title"
+      onCancel={event=>{if(pending.current)event.preventDefault();}}
+      onClose={()=>{if(!closingForShare.current)launcher.current?.focus();closingForShare.current=false;}}>
+      {(view==='copied'||view==='full')&&<span className="empty-directory-icon"><Icon name={view==='copied'?'check':'basket'} size={27}/></span>}
+      <h2 id="friend-invite-title">{title}</h2>
+      {(view==='start'||view==='error'||view==='offline')&&<><p>{t.friendInviteExplain}</p><p>{t.friendInviteLimit}</p></>}
+      {view==='copied'&&<p role="status">{t.friendInviteSentHint}</p>}
+      {view==='full'&&<p>{t.inviteFullHint}</p>}
+      {view==='spent'&&<p>{t.friendInviteSpentHint}</p>}
+      {view==='manual'&&<label>{t.inviteLink}<input ref={manual} dir="ltr" readOnly value={link} onFocus={event=>event.currentTarget.select()}/></label>}
+      <div className="decision-actions">
+        {(view==='start'||view==='error'||view==='offline')&&<button className="primary" type="button" disabled={busy} onClick={()=>void copy()}>{t.copyRoleLink}</button>}
+        {view==='start'&&shareList&&<button className="quiet" type="button" disabled={busy} onClick={openListSharing}>{t.friendInviteShare}</button>}
+        <button type="button" className="quiet" disabled={busy} onClick={()=>dialog.current?.close()}>{t.close}</button>
+      </div>
+    </dialog>
+  </div>;
+}
+
 export function AppInviteAction() {
   const { messages: t } = useLocale();
   const [allowed, setAllowed] = useState(false);
@@ -293,7 +353,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         setRenameValue(displayListName(current,t.shoppingList)); setRenameError(false); renameDialog.current?.showModal();
       }}><Icon name="edit" size={17}/></button>}
     {canShare && <button type="button" className="quiet list-icon-action" ref={shareButton} disabled={blocked || busy}
-      aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={17}/></button>}
+      data-share-current-list aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={17}/></button>}
     {exportAction}
     <button type="button" className="quiet list-icon-action" aria-label={t.createList} title={t.createList}
       disabled={blocked || busy} onClick={onOpenCreate}><Icon name="newList" size={17}/></button>
