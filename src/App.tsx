@@ -161,7 +161,7 @@ function ItemRow({ scope, drag, onEdit, children }: {
 
 export default function App({ list, dispatch, storageProblem, shared = false, userId, message, account, preserveDemo, title, controls }: {
   list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; userId?: string; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
-  title?: string; controls?: (actions: ReactNode) => ReactNode;
+  title?: string; controls?: (actions: ReactNode, exportAction: ReactNode) => ReactNode;
 }) {
   const { messages: t, direction, language, other, toggle } = useLocale();
   const [query, setQuery] = useState('');
@@ -471,17 +471,20 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   }
 
   function focusListMenu() { shell.current?.querySelector<HTMLButtonElement>('.compact-top-menu .list-menu-trigger')?.focus({ preventScroll: true }); }
+  const exportTrigger = useRef<HTMLButtonElement>(null);
+  const exportLabel = language === 'he' ? t.exportShort : t.exportTitle;
+  const exportAction = <button ref={exportTrigger} type="button" className={`quiet ${controls ? 'list-icon-action' : 'list-export-button'}`}
+    aria-label={exportLabel} title={controls ? exportLabel : undefined} aria-haspopup="dialog"
+    onClick={() => setExportOpen(true)}>{controls ? <Icon name="export" size={19}/> : exportLabel}</button>;
   const actions = <>
-    <button type="button" className="quiet list-export-button" aria-label={language === 'he' ? t.exportShort : t.exportTitle}
-      aria-haspopup="dialog" onClick={() => setExportOpen(true)}>{language === 'he' ? t.exportShort : t.exportTitle}</button>
     <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)}>{categoriesTitle(language)}</button>
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
     <button type="button" className="quiet" lang={other.language} aria-label={other.messages.switchTo}
       onClick={toggle}><bdi dir={other.direction}>{other.messages.languageName}</bdi></button>
   </>;
   return <main className="shell compact-shell" ref={shell}>
-    <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{actions}</ListMenu>}/>
-    {controls ? controls(actions) : <h1 className="compact-title" id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>}
+    <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{exportAction}{actions}</ListMenu>}/>
+    {controls ? controls(actions, exportAction) : <h1 className="compact-title" id="title">{title ? <bdi dir="auto">{title}</bdi> : t.shoppingList}</h1>}
 
     {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}
     {message}
@@ -615,7 +618,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
         </div>
       </>}
     </dialog>
-    {exportOpen && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); focusListMenu(); }}/>}
+    {exportOpen && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); if (controls) exportTrigger.current?.focus({ preventScroll: true }); else focusListMenu(); }}/>}
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
       <h2 id="compact-settings-title">{t.accountSettings}</h2>
       {account}

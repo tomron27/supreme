@@ -683,13 +683,11 @@ test('owner creates and switches lists, shares with one verified Google account,
   await expect.poll(() => backend.snapshot.items.some(item => item.name === 'Legacy carrots')).toBe(true);
   await expect(page.locator('.topbar .stage-label')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'רשימה נוכחית', exact: true })).toBeVisible();
-  await topMenu(page).click();
   await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'רשימה חדשה', exact: true })).toBeVisible();
   await expect(entry(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'חזרה לרשימות', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'רשימת הקניות', exact: true })).toBeVisible();
-  await topMenu(page).click();
   await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
   await page.locator('.signin').screenshot({ path: testInfo.outputPath(isMobile?'ui-create-android.png':'ui-create-desktop.png') });
   await page.getByLabel('שם הרשימה', { exact: true }).fill('Saturday Market');
@@ -700,7 +698,6 @@ test('owner creates and switches lists, shares with one verified Google account,
   await expect(page.locator('[data-sort-item="Pears"]')).toBeVisible();
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:site});
   const share = page.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true });
-  await topMenu(page).click();
   await share.click();
   const copied=page.getByRole('dialog',{name:'הקישור הועתק'});
   await expect(copied.getByText(/בתוקף ל-7 ימים/)).toBeVisible();
@@ -720,7 +717,7 @@ test('owner creates and switches lists, shares with one verified Google account,
   await expect(page.getByRole('button',{name:'ביטול ההזמנה'})).toHaveCount(0);
   await copied.getByRole('button',{name:'סגירה'}).click();
   await expect(copied).toHaveCount(0);
-  await expect(topMenu(page)).toBeFocused();
+  await expect(share).toBeFocused();
   expect(new URL(link).search).toBe('');
   expect(new URL(link).hash).toMatch(/^#invite=[a-f0-9-]+$/);
   expect(link).not.toContain(relative);
@@ -758,12 +755,11 @@ test('owner creates and switches lists, shares with one verified Google account,
     await expect(page.locator('[data-sort-item="Yogurt"]')).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
-    await topMenu(page).click();
-  await share.click();
+    await share.click();
     await expect(copied).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(copied).toHaveCount(0);
-    await expect(topMenu(page)).toBeFocused();
+    await expect(share).toBeFocused();
   } finally { await unwanted.close(); await invited.close(); }
 });
 
@@ -773,7 +769,6 @@ test('agent setup copies one short link from new and existing connections', asyn
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
   await login(page,buyer);
   await expect(entry(page)).toBeVisible();
-  await topMenu(page).click();
   await page.getByRole('button',{name:'רשימה חדשה',exact:true}).click();
   await page.getByLabel('שם הרשימה',{exact:true}).fill('Agent test list');
   await page.getByRole('button',{name:'יצירת רשימה',exact:true}).click();
@@ -876,7 +871,6 @@ test('only the owner can confirm list deletion, and members can create after the
     await expect.poll(()=>backend.snapshot.items.length).toBe(2);
     await expect.poll(()=> page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({path:testInfo.outputPath(isMobile?'compact-mobile.png':'compact-desktop.png'),fullPage:true});
-    await topMenu(page).click();
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'למחוק את הרשימה?'});
     await expect(dialog).toContainText('רשימת הקניות');
@@ -886,7 +880,6 @@ test('only the owner can confirm list deletion, and members can create after the
     await dialog.getByRole('button',{name:'ביטול',exact:true}).click();
     await expect(dialog).toHaveCount(0);
     expect(backend.deleteCalls).toBe(0);
-    await topMenu(page).click();
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await dialog.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
@@ -1010,14 +1003,13 @@ for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) te
   if (registered) backend.setGoogleUser(partner);
   await backend.connect(context); await login(page,buyer);
   await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
-  await topMenu(page).click();
   await page.getByRole('button',{name:'רשימה חדשה',exact:true}).click();
   await page.getByLabel('שם הרשימה',{exact:true}).fill('Google Invite Fixture');
   await page.getByRole('button',{name:'יצירת רשימה',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Google Invite Fixture',exact:true})).toBeVisible();
   await add(page,'Only with a list invite');
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
-  if(appOnly) await openSettings(page); else await topMenu(page).click();
+  if(appOnly) await openSettings(page);
   await page.getByRole('button',{name:appOnly?'הזמנת משתמש':'העתקת קישור לשיתוף',exact:true}).click();
   await expect(page.getByRole('dialog', { name:appOnly?'קישור ההזמנה הועתק':'הקישור הועתק',exact:true })).toBeVisible();
   const url=await page.evaluate(()=>navigator.clipboard.readText());
@@ -1639,4 +1631,45 @@ test('Android keyboard blur does not dismiss a suggestion before the held finger
     expect(backend.snapshot.items.filter(item => item.name === existing)).toHaveLength(1);
     await page.screenshot({ path: testInfo.outputPath('long-press-after-keyboard-blur.png') });
   } finally { await touch.detach(); }
+});
+
+test('list quick actions are next to the picker in Hebrew and English', async ({ page, context, isMobile }, testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  if (isMobile) await page.setViewportSize({ width: 320, height: 790 });
+  await login(page, buyer);
+  await add(page, 'תפוחים לבדיקה');
+  for (const rtl of [true, false]) {
+    const picker = page.getByRole('combobox', { name: rtl ? 'רשימה נוכחית' : 'Current list', exact: true });
+    const toolbar = page.locator('.list-quick-actions');
+    const labels = rtl ? ['העתקת קישור לשיתוף', 'ייצוא רשימה', 'רשימה חדשה', 'מחיקת רשימה'] :
+      ['Copy share link', 'Export list', 'New list', 'Delete list'];
+    const pickerBox = (await picker.boundingBox())!;
+    expect(pickerBox.width).toBeGreaterThan(80);
+    for (const label of labels) {
+      const button = toolbar.getByRole('button', { name: label, exact: true });
+      await expect(button).toBeVisible();
+      const bounds = (await button.boundingBox())!;
+      expect(bounds.width).toBeGreaterThanOrEqual(44);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(bounds.y - pickerBox.y)).toBeLessThan(5);
+      if (rtl) expect(bounds.x + bounds.width).toBeLessThanOrEqual(pickerBox.x);
+      else expect(bounds.x).toBeGreaterThanOrEqual(pickerBox.x + pickerBox.width);
+    }
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(isMobile ? 320 : 1440);
+    await page.screenshot({ path: testInfo.outputPath(`list-icons-${rtl ? 'he' : 'en'}.png`) });
+    const exportButton = toolbar.getByRole('button', { name: labels[1], exact: true });
+    await exportButton.click();
+    const dialog = page.getByRole('dialog', { name: rtl ? 'ייצוא הרשימה' : 'Export list', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('textarea')).toHaveValue(/תפוחים לבדיקה/);
+    await page.keyboard.press('Escape');
+    await expect(exportButton).toBeFocused();
+    if (rtl) {
+      await topMenu(page).click();
+      await expect(page.locator('.compact-top-menu .list-menu-panel button')).toHaveCount(3);
+      for (const label of labels) await expect(page.locator('.compact-top-menu').getByRole('button', { name: label, exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
+    }
+  }
 });

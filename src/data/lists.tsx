@@ -183,8 +183,8 @@ export function AppInviteAction() {
   </div>;
 }
 
-export function ListsPanel({ lists, current, actions, blocked, onSelect, onOpenCreate, onDeleted, onDeleteUncertain }: {
-  lists: ListSummary[]; current: ListSummary; actions?: ReactNode; blocked: boolean; onSelect: (id: string) => void;
+export function ListsPanel({ lists, current, actions, exportAction, blocked, onSelect, onOpenCreate, onDeleted, onDeleteUncertain }: {
+  lists: ListSummary[]; current: ListSummary; actions?: ReactNode; exportAction?: ReactNode; blocked: boolean; onSelect: (id: string) => void;
   onOpenCreate: () => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
 }) {
   const { messages: t } = useLocale();
@@ -205,8 +205,7 @@ export function ListsPanel({ lists, current, actions, blocked, onSelect, onOpenC
   }, [share]);
   function endShare() {
     setShare(null);
-    const button = shareButton.current;
-    (button?.closest('.list-menu')?.querySelector<HTMLButtonElement>('.list-menu-trigger') ?? button)?.focus();
+    shareButton.current?.focus();
   }
   async function copyLink() {
     if (busy || blocked || inShareAction.current || current.role !== 'owner') return;
@@ -251,16 +250,17 @@ export function ListsPanel({ lists, current, actions, blocked, onSelect, onOpenC
     finally { deletePending.current = false; setBusy(false); }
   }
   const shareTitle = share ? {copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
-  const listActions = <>
-    {actions}
-    <button type="button" className="quiet new-list-link" disabled={blocked || busy} onClick={onOpenCreate}>{t.createList}</button>
-      {current.role === 'owner' && <>
-        <button type="button" className="quiet share-link-action" ref={shareButton} disabled={blocked || busy} onClick={() => void copyLink()}>{t.manageInvite}</button>
-        <button type="button" className="quiet list-delete" disabled={blocked || busy} onClick={() => {
-          setDeleteError(false); deletion.current?.showModal();
-        }}>{t.deleteList}</button>
-      </>}
-  </>;
+  const listActions = <div className="list-quick-actions">
+    {current.role === 'owner' && <button type="button" className="quiet list-icon-action" ref={shareButton} disabled={blocked || busy}
+      aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => void copyLink()}><Icon name="link" size={19}/></button>}
+    {exportAction}
+    <button type="button" className="quiet list-icon-action" aria-label={t.createList} title={t.createList}
+      disabled={blocked || busy} onClick={onOpenCreate}><Icon name="newList" size={19}/></button>
+    {current.role === 'owner' && <button type="button" className="quiet list-icon-action list-icon-delete" disabled={blocked || busy}
+      aria-label={t.deleteList} title={t.deleteList} aria-haspopup="dialog" onClick={() => {
+        setDeleteError(false); deletion.current?.showModal();
+      }}><Icon name="trash" size={19}/></button>}
+  </div>;
   return <section className={`list-controls${actions ? ' compact-list-controls' : ''}`} aria-label={t.listPicker}>
     {actions && <h1 className="sr-only">{current.legacy ? t.shoppingList : current.name}</h1>}
     <div className="list-control-row">
@@ -271,7 +271,8 @@ export function ListsPanel({ lists, current, actions, blocked, onSelect, onOpenC
         </select>
         {actions && <span className="compact-picker-chevron"><Icon name="chevron" size={16}/></span>}
       </label>
-      {actions ? <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{listActions}</ListMenu> : listActions}
+      {listActions}
+      {actions && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{actions}</ListMenu>}
     </div>
     {current.role === 'owner' && <>
         <dialog className="decision-dialog" ref={deletion} aria-labelledby="delete-list-title" aria-describedby="delete-list-copy"

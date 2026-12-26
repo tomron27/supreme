@@ -295,9 +295,13 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .compact-shell .brand{gap:8px}.compact-shell .brand-icon{inline-size:31px}.compact-shell .brand-wordmark{inline-size:109px}
 .compact-shell .compact-title{font-size:24px;font-weight:760;letter-spacing:-.045em;line-height:44px;margin-block-end:13px}
 .compact-shell .compact-list-controls{padding:0;margin:0 0 13px;background:transparent;border:0;box-shadow:none}
-.compact-list-controls .list-control-row{min-height:44px;display:block}
-.compact-list-controls .list-control-row>label{display:inline-flex;position:relative;align-items:center;max-inline-size:100%}
-.compact-list-controls .list-control-row select{appearance:none;background:transparent;inline-size:auto;max-inline-size:100%;border:0;border-radius:4px;padding:0;padding-inline-end:29px;font-size:24px;font-weight:760;letter-spacing:-.045em;color:var(--ink);text-overflow:ellipsis}
+.compact-list-controls .list-control-row{min-height:44px;flex-wrap:nowrap;column-gap:6px}
+.list-quick-actions{display:flex;gap:3px;flex:none}
+.list-control-row .list-icon-action{display:grid;place-items:center;inline-size:44px;min-block-size:44px;padding:0;border:1px solid #dce5da;background:#fff;color:#28513f;border-radius:10px}
+.list-control-row .list-icon-action:hover:not(:disabled){background:#edf2e9}
+.list-control-row .list-icon-delete{color:#842d22}
+.compact-list-controls .list-control-row>label{display:inline-flex;position:relative;align-items:center;max-inline-size:100%;flex:0 1 auto}
+.compact-list-controls .list-control-row select{appearance:none;background:transparent;inline-size:auto;max-inline-size:100%;border:0;border-radius:4px;padding:0;padding-inline-end:19px;font-size:clamp(14px,4.45vw,24px);font-weight:760;letter-spacing:-.045em;color:var(--ink);text-overflow:ellipsis}
 .compact-picker-chevron{position:absolute;inset-inline-end:5px;pointer-events:none;color:#486456;display:grid;place-items:center}
 .compact-shell .sync-message{padding:7px 9px;margin-block-end:11px;border-radius:9px;font-size:12px;background:#eaf1e7}
 .compact-shell .workspace{gap:18px}.compact-shell :is(.shopping,.history){background:transparent;border:0;padding:0;box-shadow:none}

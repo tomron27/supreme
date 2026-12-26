@@ -163,7 +163,7 @@ async function signOutDevice(userId: string) {
   clearListDirectory(userId);
 }
 
-function SharedList({ userId, current, controls, greeting, credentials }: { userId: string; current: ListSummary; controls: (blocked: boolean, actions?: ReactNode) => ReactNode; greeting: ReactNode; credentials?: ReactNode }) {
+function SharedList({ userId, current, controls, greeting, credentials }: { userId: string; current: ListSummary; controls: (blocked: boolean, actions?: ReactNode, exportAction?: ReactNode) => ReactNode; greeting: ReactNode; credentials?: ReactNode }) {
   const { messages: t } = useLocale();
   const labels = { loading: t.connecting, synced: t.shoppingList, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
   const data = useCloudList(userId, current.id, current.legacy);
@@ -196,7 +196,7 @@ function SharedList({ userId, current, controls, greeting, credentials }: { user
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} userId={userId} title={current.legacy ? undefined : current.name} controls={actions => controls(Boolean(data.pending), actions)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} userId={userId} title={current.legacy ? undefined : current.name} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -295,9 +295,9 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       updateDirectory(next); select(list.id); setCreating(false); setDeleted(false); void refresh();
     }}/>
   </Gate>;
-  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} credentials={apiEnabled && <ApiCredentials lists={lists} defaultList={current.id}/>} controls={(isBlocked, actions) => {
+  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} credentials={apiEnabled && <ApiCredentials lists={lists} defaultList={current.id}/>} controls={(isBlocked, actions, exportAction) => {
     blocked.current = isBlocked;
-    return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} actions={actions} blocked={isBlocked || joining} onSelect={select}
+    return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
       onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onDeleteUncertain={() => { void refresh(); }}
       onDeleted={id => {
         request.current++;
