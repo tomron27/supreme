@@ -1802,10 +1802,10 @@ test('About is a main-menu action with GitHub artwork; settings keeps one invite
   await expect(settings.getByRole('button',{name:'הורדת יומן',exact:true})).toBeVisible();
 });
 
-for(const locale of ['he','en'] as const) test(`button surfaces are aligned and usable in ${locale}`, async ({page,context,isMobile},testInfo)=>{
+for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup actions align in ${locale}`, async ({page,context,isMobile},testInfo)=>{
   const en=locale==='en';
-  const labels=en?{close:'Close',name:'Item name',delete:'Delete list',invite:'Invite a friend',out:'Sign out',share:'Copy share link',copy:'Copy link'}:
-    {close:'סגירה',name:'שם פריט',delete:'מחיקת רשימה',invite:'להזמין חבר',out:'יציאה',share:'העתקת קישור לשיתוף',copy:'העתקת קישור'};
+  const labels=en?{close:'Close',name:'Item name',delete:'Delete list',invite:'Invite a friend',out:'Sign out',share:'Copy share link',copy:'Copy link',sort:'Sort',byCategory:'By category'}:
+    {close:'סגירה',name:'שם פריט',delete:'מחיקת רשימה',invite:'להזמין חבר',out:'יציאה',share:'העתקת קישור לשיתוף',copy:'העתקת קישור',sort:'מיון',byCategory:'לפי קטגוריות'};
   const gone='Button sample';
   await server().connect(context);
   if(isMobile)await page.setViewportSize({width:320,height:790});
@@ -1821,8 +1821,6 @@ for(const locale of ['he','en'] as const) test(`button surfaces are aligned and 
     if(selector)await page.locator(selector).screenshot({path,animations:'disabled'});else await page.screenshot({path,animations:'disabled'});
   };
   await color('.google-login','rgb(255, 255, 255)');
-  await color('.signin-email-button','rgb(237, 244, 233)');
-  await save('button-signin','.signin-login');
   if(en)await page.getByRole('button',{name:'מעבר לעברית',exact:true}).click();
   await login(page,buyer);
   if(en){await topMenu(page).click();await page.getByRole('button',{name:'Switch to English',exact:true}).click();}
@@ -1831,32 +1829,49 @@ for(const locale of ['he','en'] as const) test(`button surfaces are aligned and 
   await expect(page.locator('.active-list .item-name').getByText(gone,{exact:true})).toBeVisible();
   await input.click();await input.press('Escape');
   await color('.add-button','rgb(21, 67, 55)');
-  await color('.compact-top-menu .list-menu-trigger','rgb(237, 244, 233)');
-  await color('.list-icon-delete','rgb(255, 241, 236)');
+  await color('.compact-top-menu .list-menu-trigger','rgb(255, 255, 255)');
+  await color('.list-icon-delete','rgb(255, 255, 255)');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.locator('.row-edit-target').filter({hasText:gone}).click();
-  await color('.edit-actions .primary','rgb(21, 67, 55)');
-  await color('.edit-actions .edit-delete','rgb(255, 241, 236)');
-  const sizes=await page.locator('.edit-actions button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().height));
-  expect(Math.max(...sizes)-Math.min(...sizes)).toBeLessThanOrEqual(1);
-  await save('button-list');
-  await page.locator('.edit-actions .primary').click();
-  await page.getByRole('button',{name:labels.delete,exact:true}).click();
-  await color('dialog[open] .danger','rgb(132, 45, 34)');
-  await save('button-delete','dialog[open]');
-  await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:labels.share,exact:true}).click();
-  await color('dialog[open] button.primary','rgb(21, 67, 55)');
-  await save('button-share','dialog[open]');
-  await page.getByRole('dialog').getByRole('button',{name:labels.close,exact:true}).click();
+  const sort=page.getByRole('button',{name:labels.sort,exact:true});
+  await color('.compact-sort .list-menu-trigger','rgb(255, 255, 255)');
+  await sort.click();
+  const categorySort=page.getByRole('button',{name:labels.byCategory,exact:true});
+  await expect(categorySort).toBeVisible();
+  if(await categorySort.getAttribute('aria-pressed')!=='true'){await categorySort.click();await sort.click();}
+  await expect(categorySort).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>categorySort.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(237, 242, 233)');
+  await expect.poll(()=>categorySort.evaluate(el=>getComputedStyle(el).borderTopWidth)).toBe('0px');
+  await save('popup-sort');
+  await sort.press('Escape');
   const menuTrigger=topMenu(page);
-  await expect(page.locator('.compact-shell dialog[open]')).toHaveCount(0);
   await menuTrigger.click();
   await expect(menuTrigger).toHaveAttribute('aria-expanded','true');
-  await save('button-menu');
+  const menuRow=page.locator('.compact-top-menu .list-menu-panel button').first();
+  await expect.poll(()=>menuRow.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(()=>menuRow.evaluate(el=>getComputedStyle(el).borderTopWidth)).toBe('0px');
+  await save('popup-menu');
   await menuTrigger.press('Escape');
   await expect(menuTrigger).toHaveAttribute('aria-expanded','false');
   await expect(menuTrigger).toBeFocused();
+  await page.locator('.row-edit-target').filter({hasText:gone}).click();
+  await color('.edit-actions .primary','rgb(21, 67, 55)');
+  const sizes=await page.locator('.edit-actions button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().height));
+  expect(Math.max(...sizes)-Math.min(...sizes)).toBeLessThanOrEqual(1);
+  await page.locator('.edit-actions .primary').click();
+  await page.getByRole('button',{name:labels.delete,exact:true}).click();
+  await color('dialog[open] .danger','rgb(132, 45, 34)');
+  await color('dialog[open] .decision-actions .quiet','rgb(255, 255, 255)');
+  await save('popup-delete','dialog[open]');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:labels.share,exact:true}).click();
+  await color('dialog[open] button.primary','rgb(21, 67, 55)');
+  const [shareCopy,shareClose]=await Promise.all([page.locator('dialog[open] button.primary').boundingBox(),page.locator('dialog[open] .share-close-actions button').boundingBox()]);
+  expect(shareCopy).not.toBeNull();expect(shareClose).not.toBeNull();
+  const inlineStartDifference=en ? Math.abs(shareCopy!.x-shareClose!.x) : Math.abs(shareCopy!.x+shareCopy!.width-shareClose!.x-shareClose!.width);
+  expect(inlineStartDifference).toBeLessThanOrEqual(1);
+  await save('popup-share','dialog[open]');
+  await page.getByRole('dialog').getByRole('button',{name:labels.close,exact:true}).click();
+  await expect(page.locator('.compact-shell dialog[open]')).toHaveCount(0);
   await openSettings(page);
   const settings=page.locator('dialog.compact-settings');
   const invite=settings.getByRole('button',{name:labels.invite,exact:true});
@@ -1864,10 +1879,10 @@ for(const locale of ['he','en'] as const) test(`button surfaces are aligned and 
   await expect(invite).toBeVisible();await expect(signOut).toBeVisible();
   const [inv,out]=await Promise.all([invite.boundingBox(),signOut.boundingBox()]);
   expect(Math.abs((inv?.y??0)-(out?.y??0))).toBeLessThanOrEqual(1);
-  await save('button-settings','dialog.compact-settings');
+  await save('popup-settings','dialog.compact-settings');
   await invite.click();
   await expect(page.locator('dialog.friend-invite-dialog').getByRole('button',{name:labels.copy,exact:true})).toBeVisible();
-  await save('button-referral','dialog.friend-invite-dialog');
+  await save('popup-referral','dialog.friend-invite-dialog');
 });
 
 test('Android keyboard blur does not dismiss a suggestion before the held finger is released', async ({ context, page, isMobile }, testInfo) => {

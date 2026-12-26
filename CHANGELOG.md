@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-26
+
+### Changed
+
+- Restore flat dropdown rows and the previous category sort control. Keep button alignment and hierarchy changes inside popup dialogs.
+
 ## [0.4.2] - 2026-12-26
 
 ### Changed
