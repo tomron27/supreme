@@ -59,7 +59,6 @@ export const he: Messages = {
   appInviteValidity: "הזמנה לאפליקציה, בלי לשתף רשימות. לשימוש אחד בתוך 7 ימים.",
   appInviteTitle: "הזמנה ל-Supreme",
   appInviteReceived: "ממשיכים עם Google כדי להצטרף.",
-  inviteGoogleListHint: "מצטרפים עם Google. חשבון נפתח אם צריך.",
   inviteBrowserUnavailable: "Google לא נטען. נסו לפתוח את הקישור ב-Chrome או ב-Safari.",
   retryGoogle: "לנסות שוב",
   inviteGoogleUnavailable: "הכניסה לא הושלמה. בדקו את חשבון Google ואת תוקף ההזמנה.",

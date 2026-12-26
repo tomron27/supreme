@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
+### Changed
+
+- The list invite screen shows the Google sign-in button without repeated instructions. Error and retry messages still appear when needed.
+
 ## [0.3.3] - 2026-12-26
 
 ### Changed

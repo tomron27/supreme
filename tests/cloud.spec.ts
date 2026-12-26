@@ -46,7 +46,7 @@ async function installGoogleInviteFixture(context: BrowserContext) {
       let complete:(r:{credential:string})=>void;
       Reflect.set(window,'google',{accounts:{id:{
         initialize(options:{nonce:string;callback:typeof complete}) { if(!/^[0-9a-f]{64}$/.test(options.nonce))throw Error('Nonce missing'); complete=options.callback; },
-        renderButton(el:HTMLElement) { const b=document.createElement('button'); b.setAttribute('type','button');b.textContent='המשך עם Google';b.addEventListener('click',()=>complete({credential:'header.identity.signature'}));el.append(b); },
+        renderButton(el:HTMLElement, options:{locale:string}) { const b=document.createElement('button'); b.setAttribute('type','button');b.textContent=options.locale==='en'?'Continue with Google':'המשך עם Google';b.addEventListener('click',()=>complete({credential:'header.identity.signature'}));el.append(b); },
       }}});
     });
 }
@@ -852,6 +852,8 @@ test('owner creates and switches lists, shares with one verified Google account,
     await share.click();
     await page.getByRole('button',{name:'העתקת קישור',exact:true}).click();
     await expect(copied).toBeVisible();
+    await page.bringToFront();
+    await expect(copied.getByRole('button',{name:'סגירה',exact:true})).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(copied).toHaveCount(0);
     await expect(share).toBeFocused();
@@ -1075,6 +1077,36 @@ for (const kind of ['appInvite', 'invite']) test(`invite still opens with restri
   await expect(page.getByRole('status')).toContainText('Google לא נטען.');
   await expect(page.getByRole('button',{name:'לנסות שוב',exact:true})).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('list invite has only the localized Google action, with recovery guidance when needed', async ({page, context, isMobile}, testInfo) => {
+  await server().connect(context);
+  await installGoogleInviteFixture(context);
+  if (isMobile) await page.setViewportSize({width:320,height:790});
+  await page.goto(`${site}/#invite=11111111-2222-4333-8444-555555555555`);
+  const form = page.locator('.signin-login');
+  for(const [lang, dir, title, button] of [
+    ['he','rtl','הזמנה לרשימת קניות','המשך עם Google'],
+    ['en','ltr','Shopping-list invitation','Continue with Google'],
+  ]) {
+    if (lang==='en') await page.getByRole('button',{name:'Switch to English',exact:true}).click();
+    await expect(page.locator('html')).toHaveAttribute('dir',dir);
+    await expect(form.getByRole('heading',{name:title,exact:true})).toHaveClass('sr-only');
+    await expect(form.getByRole('button')).toHaveCount(1);
+    await expect(form.getByText('Diagnostics',{exact:true})).toHaveCount(0);
+    await expect(page.locator('.stage-label,.app-version')).toHaveCount(0);
+    await expect(form.getByRole('button',{name:button,exact:true})).toBeVisible();
+    await expect(form.locator('.invite-note')).toHaveCount(0);
+    await expect(form.getByRole('textbox')).toHaveCount(0);
+    await expect(form.getByRole('status')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({path:testInfo.outputPath(`simple-list-invite-${lang}.png`)});
+  }
+  await page.addInitScript(() => Object.defineProperty(crypto, 'subtle', {value:undefined}));
+  await page.reload();
+  await expect(form.getByRole('heading',{name:'Shopping-list invitation',exact:true})).toBeVisible();
+  await expect(form.getByRole('status')).toHaveText('Google didn’t load. Try the link in Chrome or Safari.');
+  await expect(form.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
 });
 
 test('onboarder copies an app-only Google invite, admits one account, and shares no list', async ({page, context, browser, isMobile}, testInfo) => {

@@ -110,10 +110,19 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
     finally { setBusy(false); }
   }
 
-  if (invitation && googleEnabled && googleInviteEnabled) return <Gate title={invitation.appOnly ? t.appInviteTitle : t.inviteTitle} login>
-    <p className="invite-note">{invitation.appOnly ? t.appInviteReceived : t.inviteGoogleListHint}</p>
-    <GoogleInvite invitation={invitation}/>
-  </Gate>;
+  if (invitation && googleEnabled && googleInviteEnabled) {
+    if (!invitation.appOnly) return <main className="shell">
+      <TopBar/>
+      <section className="signin signin-login signin-list-invite" aria-labelledby="signin-title">
+        <h1 className="sr-only" id="signin-title">{t.inviteTitle}</h1>
+        <GoogleInvite invitation={invitation}/>
+      </section>
+    </main>;
+    return <Gate title={t.appInviteTitle} login>
+      <p className="invite-note">{t.appInviteReceived}</p>
+      <GoogleInvite invitation={invitation}/>
+    </Gate>;
+  }
 
   const googleButton = googleEnabled && <button type="button" className="google-login" disabled={busy} onClick={() => void loginWithGoogle()}>
     <img src="/brand/google-g.png" width="20" height="20" alt=""/>

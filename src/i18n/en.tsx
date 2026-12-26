@@ -58,7 +58,6 @@ export const en = {
   appInviteValidity: "Invites someone to Supreme, not to a list. One use within 7 days.",
   appInviteTitle: "Supreme invitation",
   appInviteReceived: "Join with Google.",
-  inviteGoogleListHint: "Join with Google. We’ll create an account if needed.",
   inviteBrowserUnavailable: "Google didn’t load. Try the link in Chrome or Safari.",
   retryGoogle: "Try again",
   inviteGoogleUnavailable: "Couldn’t sign in. Check your Google account and invite.",
