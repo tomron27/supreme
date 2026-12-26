@@ -2,7 +2,10 @@
   <img src="docs/images/supreme-banner.svg" width="100%" alt="Supreme">
 </p>
 
-<h1 dir="rtl">Supreme | רשימת קניות משותפת</h1>
+<h1 align="center">Supreme</h1>
+
+<p align="center" lang="he" dir="rtl"><strong>רשימת קניות לאנשים וסוכנים</strong></p>
+<p align="center" lang="en" dir="ltr"><strong>The shopping list your agent can actually use.</strong></p>
 
 <p dir="rtl">רשימה אחת לבית, מההוספה במטבח ועד הסימון בסופר. Supreme מסדר את המוצרים לפי קטגוריות, זוכר מה כבר נקנה, ומאפשר להמשיך לעבוד גם כשהקליטה נעלמת באמצע הקנייה.</p>
 

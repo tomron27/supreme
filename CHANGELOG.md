@@ -4,6 +4,13 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-26
+
+### Added
+
+- The Hebrew and English Supreme taglines now appear on sign-in and at the top of the README.
+- The logo and tagline can appear while the app starts, with no added delay once the app is ready.
+
 ## [0.3.1] - 2026-12-26
 
 ### Fixed

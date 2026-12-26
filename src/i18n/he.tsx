@@ -185,6 +185,7 @@ export const he: Messages = {
   invalidLink: "הקישור פג או נפתח בדפדפן אחר. בקשו קישור חדש.",
   rateLimited: "יותר מדי בקשות. אפשר לנסות שוב מאוחר יותר.",
   linkSendFailed: "הקישור לא נשלח. בדקו את החיבור.",
+  signInTagline: "רשימת קניות לאנשים וסוכנים",
   signInTitle: "כניסה לרשימת הקניות",
   signInHint: "נשלח קישור חד-פעמי, בלי סיסמה.",
   email: "כתובת מייל",

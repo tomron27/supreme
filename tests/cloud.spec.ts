@@ -2050,6 +2050,85 @@ test('editor shares a reader link and exports, reader only views, and owner can 
   } finally { await peerContext.close(); }
 });
 
+test('shows the approved tagline below the sign-in title in each language', async ({page, context, isMobile}, testInfo) => {
+  await server().connect(context);
+  if (isMobile) await page.setViewportSize({width:320,height:790});
+  await page.goto(site);
+  const tagline = page.locator('.signin-login h1 + .signin-tagline');
+  const version = (JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')) as {version:string}).version;
+  const readme = readFileSync(new URL('../README.md',import.meta.url),'utf8');
+  for (const [language, direction, copy] of [
+    ['he','rtl','רשימת קניות לאנשים וסוכנים'],
+    ['en','ltr','The shopping list your agent can actually use.'],
+  ]) {
+    if (language==='en') await page.getByRole('button',{name:'Switch to English',exact:true}).click();
+    await expect(page.locator('html')).toHaveAttribute('dir',direction);
+    await expect(tagline).toHaveText(copy);
+    await expect(tagline).toHaveCSS('font-size','14px');
+    await expect(tagline).toBeInViewport();
+    await expect(page.locator('.shell > .app-version')).toHaveText(language==='he'?`גרסה ${version}`:`Version ${version}`);
+    expect(readme.slice(0,500)).toContain(copy);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({path:testInfo.outputPath(`signin-tagline-${language}.png`)});
+  }
+});
+
+test('cold start splash ends when ready or at the time limit and is skipped on reload', async ({page, context}, testInfo) => {
+  await server().connect(context);
+  await context.addInitScript(({storageKey}) => {
+    localStorage.setItem(storageKey, JSON.stringify('fixture-code-verifier'));
+    const sample = {shownAt:0, hiddenAt:0, navigationType:'', headingAt:0};
+    Object.defineProperty(window,'splashSample',{value:sample});
+    new MutationObserver(() => {
+      const splash = document.querySelector('.splash');
+      if (splash && !sample.shownAt) sample.shownAt = performance.now();
+      if (!splash && sample.shownAt && !sample.hiddenAt) sample.hiddenAt = performance.now();
+      if (!sample.headingAt && document.querySelector('.signin-login h1')) sample.headingAt = performance.now();
+    }).observe(document,{childList:true,subtree:true});
+    sample.navigationType = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type;
+  }, {storageKey:`sb-${new URL(api).hostname.split('.')[0]}-auth-token-code-verifier`});
+  let waiters: (()=>void)[] = [];
+  let waitForRelease = false;
+  await context.route(`${api}/auth/v1/token?grant_type=pkce`, async route => {
+    if (route.request().method()==='OPTIONS') return route.fallback();
+    if (waitForRelease) await new Promise<void>(release => waiters.push(release));
+    const cors = {'access-control-allow-origin':site};
+    return route.fulfill({status:400,json:{error:'invalid_grant'},headers:cors});
+  });
+  const waitForToken = () => expect.poll(() => waiters.length,{intervals:[15,30,60,100]}).toBe(1);
+  const releaseToken = () => { const pending = waiters; waiters = []; pending.forEach(release => release()); };
+  const signIn = page.getByRole('heading',{name:'כניסה לרשימת הקניות',exact:true});
+  const splash = page.locator('.splash');
+  const sample = () => page.evaluate(() => Reflect.get(window,'splashSample') as {shownAt:number; hiddenAt:number; navigationType:string; headingAt:number});
+  await page.goto(`${site}/?code=fixture-fast`,{waitUntil:'domcontentloaded'});
+  await expect(signIn).toBeVisible();
+  const fast = await sample();
+  expect(fast.headingAt).toBeLessThan(1400);
+  expect(!fast.shownAt || fast.hiddenAt===fast.headingAt).toBeTruthy();
+
+  waitForRelease = true;
+  try {
+    await page.goto(`${site}/?code=fixture-slow`,{waitUntil:'domcontentloaded'});
+    await waitForToken();
+    await expect(splash).toContainText('רשימת קניות לאנשים וסוכנים');
+    await splash.screenshot({path:testInfo.outputPath('cold-splash-he.png'),timeout:900});
+    await expect(splash).toHaveCount(0);
+    const slow = await sample();
+    expect(slow.hiddenAt).toBeLessThan(1250);
+    expect(slow.headingAt).toBe(0);
+    releaseToken();
+    await expect(signIn).toBeVisible();
+
+    // The previous callback was cleaned out of the URL, so the relaunch is a normal refresh.
+    await page.reload({waitUntil:'domcontentloaded'});
+    await expect(signIn).toBeVisible();
+    const reload = await sample();
+    expect(reload.navigationType).toBe('reload');
+    expect(reload.shownAt).toBe(0);
+  } finally { releaseToken(); }
+});
+
 test('shows the release version on sign-in and in the actions menu in Hebrew and English', async ({page, context, isMobile}, testInfo) => {
   const version=(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')) as {version:string}).version;
   const backend=server();

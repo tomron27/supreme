@@ -184,6 +184,7 @@ export const en = {
   invalidLink: "This link expired or opened in another browser. Request a new one.",
   rateLimited: "Too many requests. Try again later.",
   linkSendFailed: "Link not sent. Check your connection.",
+  signInTagline: "The shopping list your agent can actually use.",
   signInTitle: "Sign in to your shopping list",
   signInHint: "A one-time link, no password.",
   email: "Email address",

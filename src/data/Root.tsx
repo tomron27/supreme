@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
+import { Brand } from '../Brand';
 import { Icon } from '../art';
 import { AppVersion, TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
@@ -137,6 +138,7 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
     {error && <p className="signin-error" role="alert">{t[error]}</p>}
   </>;
   return <Gate title={t.signInTitle} login>
+    <p className="signin-tagline">{t.signInTagline}</p>
     <p className="signin-audience">{t.signInInviteOnly}</p>
     {invitation && <p className="invite-note">{invitation.appOnly ? t.appInviteReceived : t.inviteSignIn}</p>}
     {invitation && <p className="signup-status">{t.inviteSupportedSite}</p>}
@@ -338,6 +340,20 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   </Gate>;
 }
 
+const splashDeadlineMs = 1050;
+function coldSplash() {
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  return navigation?.type === 'navigate' && performance.now() < splashDeadlineMs;
+}
+
+function Splash() {
+  const { messages: t } = useLocale();
+  return <main className="splash" aria-label={t.connecting}>
+    <Brand/>
+    <p>{t.signInTagline}</p>
+  </main>;
+}
+
 function CloudRoot() {
   const { messages: t } = useLocale();
   const initial = offlineOwner();
@@ -347,6 +363,13 @@ function CloudRoot() {
   const [ready, setReady] = useState(Boolean(initial));
   const [callback, setCallback] = useState<SignInCallback>('ok');
   const [linkReady, setLinkReady] = useState(false);
+  const [showSplash, setShowSplash] = useState(coldSplash);
+  useEffect(() => {
+    if (!showSplash || (ready && linkReady)) return;
+    // Start-up work is never gated by the splash. Slow starts return to the normal loading screen.
+    const timer = window.setTimeout(() => setShowSplash(false), Math.max(0, splashDeadlineMs - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [showSplash, ready, linkReady]);
   const [invitation, setInvitation] = useState(captureInvitation);
   function clearInvitation() { forgetInvitation(); setInvitation(null); }
   useEffect(() => {
@@ -389,7 +412,7 @@ function CloudRoot() {
       window.removeEventListener('unhandledrejection', noteError);
     };
   }, []);
-  if (!ready || !linkReady) return <Gate title={t.connecting}><p role="status">{t.wait}</p></Gate>;
+  if (!ready || !linkReady) return showSplash ? <Splash/> : <Gate title={t.connecting}><p role="status">{t.wait}</p></Gate>;
   return userId ? <Workspace key={userId} userId={userId} identity={identity} invitation={invitation} clearInvitation={clearInvitation}/> :
     <Login callback={callback} invitation={invitation}/>;
 }
