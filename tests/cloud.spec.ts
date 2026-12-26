@@ -2081,10 +2081,11 @@ test('cold start splash ends when ready or at the time limit and is skipped on r
     const sample = {shownAt:0, hiddenAt:0, navigationType:'', headingAt:0};
     Object.defineProperty(window,'splashSample',{value:sample});
     new MutationObserver(() => {
+      const now = performance.now();
       const splash = document.querySelector('.splash');
-      if (splash && !sample.shownAt) sample.shownAt = performance.now();
-      if (!splash && sample.shownAt && !sample.hiddenAt) sample.hiddenAt = performance.now();
-      if (!sample.headingAt && document.querySelector('.signin-login h1')) sample.headingAt = performance.now();
+      if (splash && !sample.shownAt) sample.shownAt = now;
+      if (!splash && sample.shownAt && !sample.hiddenAt) sample.hiddenAt = now;
+      if (!sample.headingAt && document.querySelector('.signin-login h1')) sample.headingAt = now;
     }).observe(document,{childList:true,subtree:true});
     sample.navigationType = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type;
   }, {storageKey:`sb-${new URL(api).hostname.split('.')[0]}-auth-token-code-verifier`});
