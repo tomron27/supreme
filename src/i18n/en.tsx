@@ -185,7 +185,7 @@ export const en = {
   rateLimited: "Too many requests. Try again later.",
   linkSendFailed: "Link not sent. Check your connection.",
   signInTagline: "The shopping list your agent can actually use.",
-  signInTitle: "Sign in to your shopping list",
+  signInTitle: "Sign in",
   signInHint: "A one-time link, no password.",
   email: "Email address",
   sendLink: "Send sign-in link",

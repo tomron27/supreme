@@ -186,7 +186,7 @@ export const he: Messages = {
   rateLimited: "יותר מדי בקשות. אפשר לנסות שוב מאוחר יותר.",
   linkSendFailed: "הקישור לא נשלח. בדקו את החיבור.",
   signInTagline: "רשימת קניות לאנשים וסוכנים",
-  signInTitle: "כניסה לרשימת הקניות",
+  signInTitle: "כניסה",
   signInHint: "נשלח קישור חד-פעמי, בלי סיסמה.",
   email: "כתובת מייל",
   sendLink: "שליחת קישור כניסה",

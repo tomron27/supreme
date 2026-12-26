@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-26
+
+### Changed
+
+- Shortened the regular sign-in heading in Hebrew and English. Invitations are unchanged.
+
 ## [0.3.5] - 2026-12-26
 
 ### Fixed

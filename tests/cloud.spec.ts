@@ -478,7 +478,7 @@ test('one-time email link gate, no shared data for nonmembers, sign-out hides an
   else await page.screenshot({ path: testInfo.outputPath('shared-desktop.png') });
   await openSettings(page);
   await page.getByRole('button', { name: 'יציאה' }).click();
-  await expect(page.getByRole('heading', { name: 'כניסה לרשימת הקניות' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'כניסה', exact: true })).toBeVisible();
   const logo = page.locator('img.brand-icon');
   await expect.poll(() => logo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.topbar .device')).toHaveCount(0);
@@ -740,7 +740,7 @@ test('English covers sign-in, diagnostics, list status and sign-out without losi
   await backend.connect(context);
   await page.goto(site);
   await page.getByRole('button', { name: 'Switch to English' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expect(page.getByRole('button', { name: 'Continue with Google' }).locator('img')).toBeVisible();
   await expect(page.locator('.signin-login h1')).toHaveCSS('text-align', 'center');
@@ -762,7 +762,7 @@ test('English covers sign-in, diagnostics, list status and sign-out without losi
   await expect(page.locator('.signed-in')).toHaveText('Hi, Tom');
   await expect(page.locator('.compact-stage-note')).toHaveText('Staging');
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to your shopping list' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
@@ -2146,7 +2146,7 @@ test('cold start splash ends when ready or at the time limit and is skipped on r
   });
   const waitForToken = () => expect.poll(() => waiters.length,{intervals:[15,30,60,100]}).toBe(1);
   const releaseToken = () => { const pending = waiters; waiters = []; pending.forEach(release => release()); };
-  const signIn = page.getByRole('heading',{name:'כניסה לרשימת הקניות',exact:true});
+  const signIn = page.getByRole('heading',{name:'כניסה',exact:true});
   const splash = page.locator('.splash');
   const sample = () => page.evaluate(() => Reflect.get(window,'splashSample') as {shownAt:number; hiddenAt:number; navigationType:string; headingAt:number});
   await page.goto(`${site}/?code=fixture-fast`,{waitUntil:'domcontentloaded'});
