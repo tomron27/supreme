@@ -20,12 +20,6 @@ ul{list-style:none;padding:0}
 .brand-wordmark{display:block;inline-size:clamp(92px,34vw,154px)}
 .brand-wordmark svg{display:block;inline-size:100%;block-size:auto}
 
-.splash{min-block-size:100vh;min-block-size:100dvh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center}
-.splash .brand{gap:12px}
-.splash .brand-icon{inline-size:52px}
-.splash .brand-wordmark{inline-size:clamp(122px,44vw,178px)}
-.splash p{font-size:15px;color:var(--muted);text-wrap:balance}
-
 .workspace{display:grid;gap:23px;align-items:start}
 .shopping,.history{min-width:0;inline-size:100%;border:1px solid var(--line);border-radius:18px;padding:13px}
 .shopping{background:var(--paper)}

@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-26
+
+### Removed
+
+- Remove the optional cold-start splash and its timer. The normal loading state leads directly into sign-in or the list.
+
 ## [0.4.3] - 2026-12-26
 
 ### Changed
