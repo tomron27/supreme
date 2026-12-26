@@ -411,7 +411,10 @@ function server() {
       });
     });
   }
-  return { connect, setGoogleFull(value:boolean){googleFull=value;},setGooglePause(value:boolean){googlePause=value;}, seedLegacyAgent() {
+  return { connect, existingAppInvitation(){
+    const code=crypto.randomUUID();appInvites.set(code,{email:null,used:false});
+    return `${site}/#appInvite=${code}`;
+  }, setGoogleFull(value:boolean){googleFull=value;},setGooglePause(value:boolean){googlePause=value;}, seedLegacyAgent() {
     const id=crypto.randomUUID(),token=legacyToken();
     apiTokens.set(id,{owner:buyer,id,listId:legacy,label:'Earlier helper',role:'editor',createdAt:new Date().toISOString(),fromShare:false,limited:true,token});
     return token;
@@ -1167,19 +1170,13 @@ test('list invite keeps Google-only signup, with a separate existing-account opt
   await expect(form.getByRole('button',{name:'Try again',exact:true})).toBeVisible();
 });
 
-test('onboarder copies an app-only Google invite, admits one account, and shares no list', async ({page, context, browser, isMobile}, testInfo) => {
+test('a previously issued app-only Google link still admits one account and shares no list', async ({page, context, browser, isMobile}, testInfo) => {
   const backend=server();
   await backend.connect(context);
   await login(page,buyer);
   await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
   await add(page,'Private sample');
-  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
-  await openSettings(page);
-  await page.getByRole('button',{name:'הזמנה לאפליקציה',exact:true}).click();
-  const copied=page.getByRole('dialog',{name:'קישור ההזמנה הועתק'});
-  await expect(copied.getByText(/בלי לשתף רשימות/)).toBeVisible();
-  await page.screenshot({path:testInfo.outputPath(`app-inviter-${isMobile?'android':'desktop'}.png`)});
-  const link=await page.evaluate(()=>navigator.clipboard.readText());
+  const link=backend.existingAppInvitation();
   expect(new URL(link).hash).toMatch(/^#appInvite=[0-9a-f-]+$/);
   const recipient=await browser.newContext({viewport:{width:isMobile?320:1024,height:790}});
   const second=await browser.newContext();
@@ -1269,11 +1266,14 @@ for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) te
   await expect(page.getByRole('heading',{name:'Google Invite Fixture',exact:true})).toBeVisible();
   await add(page,'Only with a list invite');
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
-  if(appOnly) await openSettings(page);
-  await page.getByRole('button',{name:appOnly?'הזמנה לאפליקציה':'העתקת קישור לשיתוף',exact:true}).click();
-  if(!appOnly) await page.getByRole('button',{name:'העתקת קישור',exact:true}).click();
-  await expect(page.getByRole('dialog', { name:appOnly?'קישור ההזמנה הועתק':'הקישור הועתק',exact:true })).toBeVisible();
-  const url=await page.evaluate(()=>navigator.clipboard.readText());
+  let url: string;
+  if(appOnly) url=backend.existingAppInvitation();
+  else {
+    await page.getByRole('button',{name:'העתקת קישור לשיתוף',exact:true}).click();
+    await page.getByRole('button',{name:'העתקת קישור',exact:true}).click();
+    await expect(page.getByRole('dialog', { name:'הקישור הועתק',exact:true })).toBeVisible();
+    url=await page.evaluate(()=>navigator.clipboard.readText());
+  }
   expect(new URL(url).hash).toMatch(appOnly ? /^#appInvite=/ : /^#invite=/);
   const friendContext=await browser.newContext({viewport:{width:isMobile?320:1024,height:790}});
   try {
@@ -1769,22 +1769,37 @@ test('add suggestions handle touch without pointer events or a compatibility cli
   } finally { await touch.detach(); }
 });
 
-test('About uses the complete logo and credits, and tap-test diagnostics are gone', async ({context,page,isMobile},testInfo)=>{
+test('About is a main-menu action with GitHub artwork; settings keeps one invite and no tap-test', async ({context,page,isMobile},testInfo)=>{
   await server().connect(context); await login(page,buyer);
   if(isMobile)await page.setViewportSize({width:320,height:760});
-  await openSettings(page);
-  const settings=page.getByRole('dialog',{name:'הגדרות חשבון',exact:true});
-  await settings.getByText('יומן תקלות',{exact:true}).click();
-  await expect(settings.getByRole('button',{name:'בדיקת לחיצה',exact:true})).toHaveCount(0);
-  await expect(settings.getByRole('button',{name:'הורדת יומן',exact:true})).toBeVisible();
-  await settings.getByText('אודות',{exact:true}).click();
-  const about=settings.locator('.about-section');
-  await expect(about.locator('.brand-icon')).toBeVisible();
-  await expect(about.locator('.brand-wordmark')).toHaveText('SUPREME');
+  await topMenu(page).click();
+  const menu=page.locator('.compact-top-menu .list-menu-panel');
+  const aboutAction=menu.getByRole('button',{name:'אודות',exact:true});
+  await expect(aboutAction).toBeVisible();
+  await expect(menu.getByRole('button',{name:'הגדרות חשבון',exact:true})).toBeVisible();
+  await menu.screenshot({path:testInfo.outputPath('main-menu-he.png')});
+  await aboutAction.click();
+  const about=page.getByRole('dialog',{name:'אודות',exact:true});
+  await expect(about).toBeVisible();
+  await expect(menu).toBeHidden();
+  const banner=about.getByRole('img',{name:'Supreme',exact:true});
+  await expect(banner).toHaveAttribute('src',/supreme-banner.*\.svg$/);
+  await expect.poll(()=>banner.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBeGreaterThan(0);
   await expect(about.locator('.about-tagline')).toHaveText('רשימת קניות שאנשים ועוזרים יכולים לערוך יחד, מהתכנון ועד הסימון בסופר.');
   await expect(about.getByText('פיתוח ע״י אינסטינקט ו־tomron27')).toBeVisible();
   await expect(about.getByRole('link',{name:'הפרויקט ב־GitHub'})).toHaveAttribute('href','https://github.com/tomron27/supreme');
   await about.screenshot({path:testInfo.outputPath('about-he.png')});
+  await about.getByRole('button',{name:'סגירה',exact:true}).click();
+  await expect(topMenu(page)).toBeFocused();
+  await openSettings(page);
+  const settings=page.getByRole('dialog',{name:'הגדרות חשבון',exact:true});
+  await expect(settings.getByText('אודות',{exact:true})).toHaveCount(0);
+  await expect(settings.getByRole('button',{name:'להזמין חבר',exact:true})).toHaveCount(1);
+  await expect(settings.getByRole('button',{name:'הזמנה לאפליקציה',exact:true})).toHaveCount(0);
+  await settings.screenshot({path:testInfo.outputPath('one-invitation-he.png')});
+  await settings.getByText('יומן תקלות',{exact:true}).click();
+  await expect(settings.getByRole('button',{name:'בדיקת לחיצה',exact:true})).toHaveCount(0);
+  await expect(settings.getByRole('button',{name:'הורדת יומן',exact:true})).toBeVisible();
 });
 
 test('Android keyboard blur does not dismiss a suggestion before the held finger is released', async ({ context, page, isMobile }, testInfo) => {

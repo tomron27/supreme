@@ -4,6 +4,13 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+### Changed
+
+- About is a separate main-menu action and uses the full green artwork from the GitHub README.
+- Account settings shows only Invite a friend. Previously issued links still work.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

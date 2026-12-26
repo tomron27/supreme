@@ -8,7 +8,7 @@ import { useCategories } from './data/categories';
 import { canDispatch, canEditItems, canExportListRole } from './data/roles';
 import type { ListRole } from './data/roles';
 import { itemPatch } from './data/itemEdit';
-import { About } from './About';
+import { AboutDialog } from './About';
 import type { ItemPatch } from './data/itemEdit';
 import { ListExport } from './ListExport';
 import { Icon } from './art';
@@ -191,6 +191,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
   const [categoryOpen,setCategoryOpen] = useState(false);
   const dictionary = useCategories(userId);
   const settings = useRef<HTMLDialogElement>(null);
+  const about = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportPending, setExportPending] = useState(false);
@@ -519,6 +520,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
   const actions = <>
     {canEdit && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)}>{categoriesTitle(language)}</button>}
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
+    <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => about.current?.showModal()}>{t.about}</button>
     <button type="button" className="quiet" lang={other.language} aria-label={other.messages.switchTo}
       onClick={toggle}><bdi dir={other.direction}>{other.messages.languageName}</bdi></button>
     <AppVersion/>
@@ -664,9 +666,9 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
       <h2 id="compact-settings-title">{t.accountSettings}</h2>
       {account}
-      <About/>
       <div className="decision-actions"><button type="button" className="quiet" onClick={() => settings.current?.close()}>{t.close}</button></div>
-    </dialog> : <footer><Icon name="local" size={17}/> {t.localFooter}<About/></footer>}
+    </dialog> : <footer><Icon name="local" size={17}/> {t.localFooter}</footer>}
+    <AboutDialog dialog={about} onClose={focusListMenu}/>
     <p className="sr-only" role="status">{announcement?.(t)}</p>
     {undo && <div className="toast"><span>{t.removedToast(<bdi>{undo.name}</bdi>)}</span><button type="button" onClick={() => {
       if (list.active.some(item => item.name === undo.name)) setAnnouncement(() => (messages: Messages) => messages.alreadyOnList);

@@ -185,7 +185,6 @@ function SharedList({ userId, current, controls, greeting, directory }: { userId
   }
   const account = <footer className="account">
     <FriendInviteAction shareList={canShareList(current.role)}/>
-    <AppInviteAction/>
     <button type="button" className="quiet" disabled={!canSignOut} onClick={signOut}>{t.signOut}</button>
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
     {exitError && <span role="alert">{t.signOutFailed}</span>}

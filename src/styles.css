@@ -442,6 +442,7 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .about-section{margin-block:8px 5px;text-align:start;color:var(--muted);font-size:13px;flex-basis:100%}
 .about-section summary{cursor:pointer;padding:7px 3px;font-weight:700;color:var(--green)}
 .about-content{display:grid;justify-items:start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
-.about-content .brand-icon{inline-size:44px}.about-content .brand-wordmark{inline-size:150px}
+.about-banner{display:block;inline-size:100%;block-size:auto;border-radius:8px}
+.about-dialog .about-content{margin-block-start:12px;padding:0;border:0;background:transparent;gap:13px}
 .about-content p{margin:0;color:var(--ink)}.about-content a{font-weight:670;color:var(--green)}
 .about-content .about-tagline{line-height:1.45;color:var(--muted)}
