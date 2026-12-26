@@ -14,7 +14,7 @@ Deploy to a separate staging project. Do not repoint, import, or replace any exi
     values ('<original-list-id>', '<confirmed-owner-auth-user-id>', 'owner');
   ```
 
-On a deployment with the registration-capacity migration, provision the two approved app-admin emails directly into `supreme_private.app_admins` using the owner-only SQL connection, never Git. Exactly one can have `may_onboard=true`. New Google accounts need a pending invitation from that person and an available account slot. The cap counts all ten Auth accounts, including admins. Other list owners can share only with confirmed, already-registered accounts. App-admin status does not grant list access or permission to edit roles. Set the roles immediately after applying the migration and verify them before allowing signups. The existing email-login flow cannot create an account.
+On a deployment with the registration-capacity migration, provision the two approved app-admin emails directly into `supreme_private.app_admins` using the owner-only SQL connection, never Git. Exactly one can have `may_onboard=true`. New Google accounts need a pending invitation from that person and an available account slot. The cap counts all Auth accounts, including admins. The original capacity migration seeds 10; `20261226000100_raise_invite_account_capacity.sql` raises that original limit to 1,000 without changing invitation requirements. Other list owners can share only with confirmed, already-registered accounts. App-admin status does not grant list access or permission to edit roles. Set the roles immediately after applying the migration and verify them before allowing signups. The existing email-login flow cannot create an account.
 
 ## 2. Google sign-in, without open signup
 

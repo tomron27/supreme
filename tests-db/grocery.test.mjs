@@ -363,6 +363,16 @@ test('registration capacity is enforced at actual Auth insertion; admin and onbo
   await as(owner, async () => assert.equal((await capacity()).registered,10));
   await db.query('delete from auth.users where id=any($1::uuid[])',[[...filler,newcomer]]);
   await as(owner, async () => assert.equal((await capacity()).registered,4));
+
+  const capMigration = await readFile(new URL('../supabase/migrations/20261226000100_raise_invite_account_capacity.sql', import.meta.url), 'utf8');
+  await db.exec(capMigration);
+  await db.exec(capMigration); // Safe if apply is retried.
+  await as(owner, async () => assert.deepEqual(await capacity(), {limit:1000,registered:4,mayOnboard:true}));
+  assert.deepEqual(await hook(newEmail,'google'), {});
+  assert.equal((await hook('uninvited@example.invalid','google')).error.http_code,403);
+  assert.equal((await hook(newEmail,'email')).error.http_code,403);
+  // Keep later tests' original-cap fixture independent of this migration test.
+  await db.exec('update supreme_private.account_capacity set account_limit=10 where singleton');
 });
 
 test('whole-list deletion is owner-only, cascades only through that list, and preserves existing members’ ability to start a list', async () => {
