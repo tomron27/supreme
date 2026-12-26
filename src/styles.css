@@ -235,8 +235,8 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .empty-directory-account{margin-block-start:21px;border-block-start:1px solid var(--line);padding-block-start:6px}
 .empty-directory .diagnostics{margin-block-start:2px}
 
-.signin-login h1{margin-block-end:7px}
-.signin-login .signin-tagline{text-align:center;color:var(--muted);font-size:14px;line-height:1.4;margin:0 0 9px}
+.signin-login h1{margin-block-end:7px;text-wrap:balance}
+.signin-login .signin-tagline{text-align:center;color:var(--muted);font-size:14px;line-height:1.4;margin:0 0 9px;text-wrap:balance}
 .signin-login .signin-audience{text-align:center;margin-block-end:19px;font-weight:650}
 .signin-login .signup-status{margin-block:10px 3px;border-radius:9px;background:#edf2e8;padding:8px 11px;line-height:1.45}
 
