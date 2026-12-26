@@ -6,6 +6,7 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ### Changed
 
+- Put the logo on the left and the three-dot menu on the right of the Hebrew list header, with the logo icon before the wordmark.
 - Center text and actions in popup dialogs and add a top-left back arrow without changing the confirmation choices.
 - Open New List in a modal without leaving the current list or empty-list view.
 - Update the Hebrew subtitle in the share popup and let users close it by tapping or clicking outside.

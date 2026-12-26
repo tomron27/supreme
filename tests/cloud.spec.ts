@@ -2006,6 +2006,40 @@ test('Android keyboard blur does not dismiss a suggestion before the held finger
   } finally { await touch.detach(); }
 });
 
+test('Hebrew list header puts the logo and its icon on the left and keeps the menu inside the screen', async ({page,context,isMobile},testInfo)=>{
+  await server().connect(context);
+  if(isMobile) await page.setViewportSize({width:320,height:790});
+  await page.goto(site);
+  const signIn=page.locator('.signin-login');
+  await expect(signIn).toBeVisible();
+  expect((await page.locator('.topbar .brand-icon').boundingBox())!.x).toBeGreaterThan((await page.locator('.topbar .brand-wordmark').boundingBox())!.x);
+  await login(page,buyer);
+  for(const locale of ['he','en']) {
+    const brand=page.locator('.compact-shell .topbar .brand');
+    const menu=topMenu(page);
+    await expect(brand).toBeVisible();
+    const [bar,logo,icon,word,trigger]=await Promise.all([
+      page.locator('.compact-shell .topbar').boundingBox(),brand.boundingBox(),brand.locator('.brand-icon').boundingBox(),brand.locator('.brand-wordmark').boundingBox(),menu.boundingBox(),
+    ]);
+    expect(Math.abs(bar!.x-logo!.x)).toBeLessThan(2);
+    expect(Math.abs(bar!.x+bar!.width-trigger!.x-trigger!.width)).toBeLessThan(2);
+    expect(icon!.x+icon!.width).toBeLessThan(word!.x);
+    await expect(brand.locator('.brand-icon')).toHaveCSS('transform','none');
+    if(locale==='he'){for(const name of ['עגבניות','לחם','חלב'])await add(page,name);}
+    await page.screenshot({path:testInfo.outputPath(`list-header-${locale}.png`),animations:'disabled'});
+    if(isMobile) await menu.tap(); else await menu.click();
+    const panel=page.locator('.compact-top-menu .list-menu-panel');
+    await expect(panel).toBeVisible();
+    const box=(await panel.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(trigger!.x+trigger!.width-box.x-box.width)).toBeLessThan(2);
+    await page.screenshot({path:testInfo.outputPath(`list-header-menu-${locale}.png`),animations:'disabled'});
+    if(locale==='he') await panel.getByRole('button',{name:'Switch to English',exact:true}).click();
+    else await menu.press('Escape');
+    await expect(panel).not.toBeVisible();
+  }
+});
+
 test('list quick actions are next to the picker in Hebrew and English', async ({ page, context, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);
