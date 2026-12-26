@@ -4,6 +4,13 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-26
+
+### Fixed
+
+- Reused the logo’s green check in the shopping list’s purchase control, the empty basket illustration and the list-deleted confirmation.
+- Matched the agent setup page and iOS Home Screen to the existing app, browser and Android icons.
+
 ## [0.3.6] - 2026-12-26
 
 ### Changed

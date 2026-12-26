@@ -19,10 +19,12 @@ for (const match of Array.from(css.matchAll(/url\(([^)]+\.woff2)\)/g))) {
 }
 const js = (await text(jsTag[1])).replace(/<\/script/gi, '<\\/script');
 const icon = await dataUri('image/svg+xml', fromBuild('icon.svg'));
+const touchIcon = await dataUri('image/png', fromBuild('apple-touch-icon.png'));
 const fontLicense = (await text('heebo-OFL.txt')).replace(/--/g, '- -');
 html = html.replace(jsTag[0], () => `<script type="module">${js}</script>`)
   .replace(cssTag[0], () => `<style>${css}</style>`)
   .replace('./icon.svg', () => icon)
+  .replace('./apple-touch-icon.png', () => touchIcon)
   .replace(/<link rel="manifest"[^>]*>/, () => `<!--\n${fontLicense}\n-->`);
 await mkdir(dirname(output), { recursive: true });
 await writeFile(output, html);

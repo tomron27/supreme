@@ -204,6 +204,11 @@ test('production cache reloads offline, retains locally saved data and has decla
   await page.goto('/');
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   const manifest = await (await request.get('/manifest.webmanifest')).json();
+  await expect(page.locator('link[rel=apple-touch-icon]')).toHaveAttribute('sizes','180x180');
+  const apple = await request.get('/apple-touch-icon.png');
+  expect(apple.ok()).toBeTruthy();
+  const applePng = await apple.body();
+  expect([applePng.readUInt32BE(16),applePng.readUInt32BE(20)]).toEqual([180,180]);
   expect(manifest.display).toBe('standalone');
   for (const icon of manifest.icons) {
     const response = await request.get(`/${icon.src}`);
@@ -302,6 +307,11 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await expect(html).toHaveAttribute('dir', 'rtl');
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   const manifest = await (await request.get('/manifest.webmanifest')).json();
+  await expect(page.locator('link[rel=apple-touch-icon]')).toHaveAttribute('sizes','180x180');
+  const apple = await request.get('/apple-touch-icon.png');
+  expect(apple.ok()).toBeTruthy();
+  const applePng = await apple.body();
+  expect([applePng.readUInt32BE(16),applePng.readUInt32BE(20)]).toEqual([180,180]);
   expect(manifest).toMatchObject({ lang: 'he', dir: 'rtl', name: 'Supreme' });
 
   await topMenu(page).click();

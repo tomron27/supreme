@@ -940,6 +940,38 @@ test('one share popup links a person or an AI agent once and manages past access
   expect(await inspectKey(existingKey)).toBe(200);
 });
 
+test('purchase uses the app logo check without changing the unchecked or bought states', async ({context,page,isMobile},testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page,buyer);
+  await add(page,'אפרסק לבדיקה');
+  const button = buy(page,'אפרסק לבדיקה');
+  const check = button.locator('.brand-check');
+  const source = readFileSync(new URL('../src/supreme-mark.svg',import.meta.url),'utf8');
+  const geometry = source.match(/<path d="([^"]+)" fill="none"/u)?.[1];
+  expect(geometry).toBeTruthy();
+  await expect(check.locator('path')).toHaveAttribute('d',geometry!);
+  await expect(check).toHaveCSS('opacity','0');
+  const item = row(page,'אפרסק לבדיקה, כמות 1');
+  await item.screenshot({path:testInfo.outputPath('purchase-unchecked.png')});
+  if (!isMobile) {
+    await button.hover();
+    await expect(check).toHaveCSS('opacity','1');
+    await expect(check).toHaveCSS('color','rgb(21, 67, 55)');
+    await item.screenshot({path:testInfo.outputPath('purchase-branded-check.png')});
+    await page.mouse.move(0,0);
+    await page.keyboard.press('Tab');
+    await button.focus();
+    await expect(button).toBeFocused();
+    await expect(check).toHaveCSS('opacity','1');
+    await page.keyboard.press('Enter');
+  } else {
+    await button.tap();
+  }
+  await expect(button).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'החזרת אפרסק לבדיקה לרשימה',exact:true})).toBeVisible();
+});
+
 test('only the owner can confirm list deletion, and members can create after the last list goes', async ({ browser, context, page, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);
@@ -974,6 +1006,9 @@ test('only the owner can confirm list deletion, and members can create after the
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await dialog.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await expect(page.getByRole('heading',{name:'עוד אין רשימות'})).toBeVisible();
+    await expect(page.locator('.empty-directory-status .brand-check')).toBeVisible();
+    const checkPath = await page.locator('.empty-directory-status .brand-check path').getAttribute('d');
+    await expect(page.locator('.empty-directory-icon svg path').last()).toHaveAttribute('d',checkPath!);
     await page.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-after-delete-android.png':'empty-after-delete-desktop.png')});
     expect(backend.deleteCalls).toBe(1);
     await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('supreme:shared:')))).toEqual([]);
