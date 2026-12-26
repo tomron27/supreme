@@ -10,10 +10,11 @@ const errors = new Set(['invalid_token','rate_limited','permission_denied','list
 
 function parseRoute(method, path) {
   if (path === '/api/v1/lists' && method === 'GET') return {action:'lists'};
-  const match = /^\/api\/v1\/lists\/([0-9a-f-]+)(?:\/(items|items\/bought|invitations|operations|import))?$/i.exec(path);
+  const match = /^\/api\/v1\/lists\/([0-9a-f-]+)(?:\/(items|items\/bought|invitations|operations|import|export))?$/i.exec(path);
   if (!match || !uuid.test(match[1])) return null;
   const [, id, tail] = match;
   if (method === 'GET' && !tail) return {action:'read',id};
+  if (method === 'GET' && tail === 'export') return {action:'export',id};
   if (method !== 'POST') return null;
   const action = {items:'add','items/bought':'buy',invitations:'invite',operations:'operations',import:'import'}[tail];
   return action ? {action,id} : null;
@@ -74,7 +75,7 @@ function validate(action,value) {
   if (action==='import') return keys.length===3 && id(value.batchId) && typeof value.dryRun==='boolean' && Array.isArray(value.items)
     && value.items.length>=1 && value.items.length<=80 && value.items.every(item=>item && typeof item==='object' && !Array.isArray(item)
       && Object.keys(item).length===2 && name(item.name) && ['to_buy','bought','both'].includes(item.status));
-  if (action==='invite') return keys.length===1 && typeof value.email==='string' && value.email.length<=254 && email.test(value.email) && !/\p{Cc}/u.test(value.email);
+  if (action==='invite') return keys.every(key=>key==='email'||key==='role') && (!Object.hasOwn(value,'role') || ['editor','reader'].includes(value.role)) && typeof value.email==='string' && value.email.length<=254 && email.test(value.email) && !/\p{Cc}/u.test(value.email);
   return keys.every(k=>['name','operationId','generation'].includes(k)) &&
     typeof value.name==='string' && value.name===value.name.trim() && value.name===value.name.normalize('NFC') &&
     !/\p{Cc}/u.test(value.name) && [...value.name].length>=1 && [...value.name].length<=80 &&
@@ -90,7 +91,7 @@ async function run(hash,route,value) {
     const r=route.action==='setup' ? await c.query('select supreme_gateway.redeem_agent_setup($1) as result',[hash]) : route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
       [hash,route.id,JSON.stringify(value.operations)]) : route.action==='import' ? await c.query('select supreme_gateway.import_items($1,$2,$3,$4,$5::jsonb) as result',
       [hash,route.id,value.batchId,value.dryRun,JSON.stringify(value.items)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
-      [hash,route.action,route.id??null,value.operationId??null,value.name??null,value.generation??null,value.email??null]);
+      [hash,route.action,route.id??null,value.operationId??null,(route.action==='invite'?value.role:value.name)??null,value.generation??null,value.email??null]);
     await c.query('commit'); ok=true; return r.rows[0]?.result;
   } finally { if(!ok)try{await c.query('rollback');}catch{} c.release(ok?undefined:true); }
 }
@@ -144,7 +145,7 @@ export function makeSetupHandler(dispatch=run) {
       const result=await dispatch(createHash('sha256').update(value.code).digest(),{action:'setup'},{});
       if (result?.status===401 && result.error==='invalid_setup') return send(401,{error:'invalid_setup'});
       if (result?.status===200 && typeof result.data?.accessToken==='string' && /^sup_v1_[0-9a-f]{64}$/.test(result.data.accessToken)
-        && result.data.tokenType==='Bearer' && id(result.data.listId)) return send(200,{accessToken:result.data.accessToken,tokenType:'Bearer',listId:result.data.listId});
+        && result.data.tokenType==='Bearer' && id(result.data.listId)) return send(200,{accessToken:result.data.accessToken,tokenType:'Bearer',listId:result.data.listId,...(['editor','reader'].includes(result.data.role)?{role:result.data.role}:{})});
     } catch { /* No secret or service error enters logs or a response. */ }
     return send(503,{error:'unavailable'});
   };

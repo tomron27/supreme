@@ -2,6 +2,16 @@ import type { ReactNode } from 'react';
 import type { Messages } from './en';
 
 export const he: Messages = {
+  renameList: "שינוי שם הרשימה",
+  renameListFailed: "לא הצלחנו לשנות את שם הרשימה. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.",
+  roleOwner: "בעלים",
+  roleEditor: "עורך",
+  roleReader: "קורא",
+  roleLabel: "רמת הרשאה",
+  roleEditorHelp: "אפשר לערוך פריטים, לשתף ולייצא את הרשימה. אי אפשר לשנות את שמה או למחוק אותה.",
+  roleReaderHelp: "אפשר לצפות ברשימה בלי לשנות אותה.",
+  copyRoleLink: "העתקת קישור הזמנה",
+  exportUnavailable: "לא ניתן לאשר ייצוא. כדאי לבדוק את החיבור לאינטרנט ואת ההרשאה לרשימה.",
   apiTitle: "חיבור לסוכן",
   apiList: "רשימה",
   apiChooseList: "בחירת רשימה",

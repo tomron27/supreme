@@ -56,11 +56,13 @@ function server() {
   const legacy = 'list-id';
   const lists = new Map([[legacy, { name: 'Shopping list', legacy: true, owner: buyer, editors: new Set([partner]) }]]);
   const snapshots = new Map<string, Snapshot>([[legacy, { id: legacy, revision: 0, items: [] }]]);
+  const readers = new Map<string,Set<string>>();
   const previousMembers = new Set<string>();
+  let refuseExport = false;
   let deleteCalls = 0;
-  const invites = new Map<string, { list: string; email: string | null; direct?: boolean; mayOnboard?: boolean; accepted?: string; expiresAt?: string }>();
+  const invites = new Map<string, { list: string; email: string | null; direct?: boolean; mayOnboard?: boolean; accepted?: string; expiresAt?: string; issuer?: string; role?: 'editor'|'reader' }>();
   const receipts = new Map<string, boolean>();
-  const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; canManage?:boolean; canDeleteHistory?:boolean; expiresAt: string }>();
+  const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; canManage?:boolean; canDeleteHistory?:boolean; canExport?:boolean; role:'editor'|'reader'; expiresAt: string }>();
   const mockSetupCode=()=>`sup_setup_${(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','')}`;
   const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string; user: string }>();
   const missedEvents = new Set<string>();
@@ -74,7 +76,10 @@ function server() {
   let googleAccount = relative;
   const uploadedDiagnostics: { user: string | undefined; eventIds: string[] }[] = [];
   const traffic: { user: string | undefined; rpc: string; requestBytes: number; responseBytes: number }[] = [];
-  const member = (list: string, id: string | undefined) => !!id && (lists.get(list)?.owner === id || lists.get(list)?.editors.has(id));
+  const roleOf = (list: string, id: string | undefined) => !id ? null : lists.get(list)?.owner === id ? 'owner' :
+    lists.get(list)?.editors.has(id) ? 'editor' : readers.get(list)?.has(id) ? 'reader' : null;
+  const member = (list: string, id: string | undefined) => Boolean(roleOf(list,id));
+  const writable = (list: string, id: string | undefined) => ['owner','editor'].includes(roleOf(list,id) ?? '');
   function emit(snapshot: Snapshot) {
     for (const [socket, { topic, ref, list, user }] of sockets) if (list === snapshot.id && member(list, user) && !missedEvents.has(user)) socket.send(JSON.stringify([ref, null, topic, 'postgres_changes', {
       ids: [123], data: { type: 'UPDATE', schema: 'public', table: 'grocery_lists', commit_timestamp: new Date().toISOString(),
@@ -186,24 +191,24 @@ function server() {
           return reply(null);
         }
         case 'supreme_list_api_tokens': return reply([...apiTokens.values()].filter(t => t.owner === user).map(({ owner, ...token }) => token));
-        case 'supreme_create_agent_connection': {
-          const {p_list,p_label,p_write,p_share,p_manage,p_delete_history}=req.postDataJSON();
+        case 'supreme_create_agent_connection_for_role': {
+          const {p_list,p_label,p_role}=req.postDataJSON();
           const list=lists.get(p_list);
-          if (!user || !member(p_list,user) || !list || (p_share && list.owner!==user)) return reply({code:'42501'},403);
+          if (!user || !writable(p_list,user) || !list || !['editor','reader'].includes(p_role)) return reply({code:'42501'},403);
           const id=crypto.randomUUID(), expiresAt=new Date(Date.now()+30*86400*1000).toISOString();
-          apiTokens.set(id,{owner:user,id,listId:p_list,listName:list.name,label:p_label,canWrite:p_write,canShare:p_share,canManage:p_manage,canDeleteHistory:p_delete_history,expiresAt});
-          return reply({id,code:mockSetupCode()});
+          apiTokens.set(id,{owner:user,id,listId:p_list,listName:list.name,label:p_label,canWrite:p_role==='editor',canShare:p_role==='editor',canManage:p_role==='editor',canDeleteHistory:p_role==='editor',canExport:p_role==='editor',role:p_role,expiresAt});
+          return reply({id,role:p_role,code:mockSetupCode()});
         }
         case 'supreme_issue_agent_setup': {
           const token=apiTokens.get(req.postDataJSON().p_connection);
-          return token?.owner===user && token && member(token.listId,user)?reply({code:mockSetupCode()}):reply({code:'42501'},403);
+          return token?.owner===user && token && writable(token.listId,user)?reply({code:mockSetupCode()}):reply({code:'42501'},403);
         }
         case 'supreme_revoke_api_token': {
           const {p_token_id}=req.postDataJSON();
           return reply(apiTokens.get(p_token_id)?.owner===user && apiTokens.delete(p_token_id));
         }
         case 'grocery_list_directory': return reply([...lists.entries()].filter(([id]) => member(id, user))
-          .map(([id,l]) => ({ id, name: l.name, legacy: l.legacy, role: l.owner === user ? 'owner' : 'editor' })));
+          .map(([id,l]) => ({ id, name: l.name, legacy: l.legacy, role: roleOf(id,user) })));
         case 'grocery_can_create_list': return reply(Boolean(user && (previousMembers.has(user) || [...lists.keys()].some(id => member(id,user)))));
         case 'grocery_create_list': {
           if (!user || !previousMembers.has(user) && ![...lists.keys()].some(id => member(id,user))) return reply({ code: '42501' },403);
@@ -212,6 +217,12 @@ function server() {
           snapshots.set(id, { id, revision: 0, items: [] });
           return reply(id);
         }
+        case 'grocery_can_export': return reply(!refuseExport && writable(req.postDataJSON().p_list,user));
+        case 'grocery_rename_list': {
+          const {p_list,p_name}=req.postDataJSON(); const list=lists.get(p_list);
+          if (!list || !user || list.owner!==user) return reply({code:'42501'},403);
+          list.name=p_name; return reply(list.name);
+        }
         case 'grocery_delete_list': {
           const { p_list } = req.postDataJSON();
           const list = lists.get(p_list);
@@ -219,20 +230,22 @@ function server() {
           deleteCalls++;
           previousMembers.add(list.owner);
           for (const editor of list.editors) previousMembers.add(editor);
-          lists.delete(p_list); snapshots.delete(p_list);
+          for (const reader of readers.get(p_list) ?? []) previousMembers.add(reader);
+          readers.delete(p_list); lists.delete(p_list); snapshots.delete(p_list);
           for (const [code,invite] of invites) if (invite.list === p_list) invites.delete(code);
           return reply(true);
         }
-        case 'grocery_direct_share_link': {
-          const { p_list, p_create } = req.postDataJSON();
-          if (!user || lists.get(p_list)?.owner !== user) return reply({code:'42501'},403);
-          const known = [...invites].find(([,x])=>x.list===p_list && x.direct && !x.accepted);
-          if (known) return reply({code:known[0],expiresAt:known[1].expiresAt,mayOnboard:known[1].mayOnboard});
+        case 'grocery_direct_share_link_for_role': {
+          const { p_list, p_create, p_role } = req.postDataJSON();
+          if (!user || !writable(p_list,user)) return reply({code:'42501'},403);
+          if (!['editor','reader'].includes(p_role)) return reply({code:'22023'},400);
+          const known = [...invites].find(([,x])=>x.list===p_list && x.direct && !x.accepted && x.role===p_role && x.issuer===user);
+          if (known) return reply({code:known[0],expiresAt:known[1].expiresAt,mayOnboard:known[1].mayOnboard,role:known[1].role});
           if (!p_create) return reply(null);
           const code=crypto.randomUUID();
-          const invite={list:p_list,email:null,direct:true,mayOnboard:user===buyer,expiresAt:new Date(Date.now()+7*86400_000).toISOString()};
+          const invite={list:p_list,email:null,direct:true,mayOnboard:user===buyer,role:p_role,issuer:user,expiresAt:new Date(Date.now()+7*86400_000).toISOString()};
           invites.set(code,invite);
-          return reply({code,expiresAt:invite.expiresAt,mayOnboard:invite.mayOnboard});
+          return reply({code,expiresAt:invite.expiresAt,mayOnboard:invite.mayOnboard,role:p_role});
         }
         case 'supreme_can_invite_users': return reply(user===buyer);
         case 'supreme_create_app_invitation': {
@@ -275,7 +288,14 @@ function server() {
         case 'grocery_accept_invite': {
           const invitation = invites.get(req.postDataJSON().p_code);
           if (!invitation || !user || (invitation.accepted ? invitation.accepted !== user : invitation.email !== user && !(invitation.direct && invitation.email === null))) return reply({ code:'42501' },403);
-          if (lists.get(invitation.list)?.owner !== user) { lists.get(invitation.list)!.editors.add(user); invitation.accepted=user; }
+          if (user!==invitation.issuer) {
+            if (!member(invitation.list,user)) {
+              if (invitation.role==='reader') {
+                const existing=readers.get(invitation.list) ?? new Set<string>(); existing.add(user); readers.set(invitation.list,existing);
+              } else lists.get(invitation.list)!.editors.add(user);
+            }
+            invitation.accepted=user;
+          }
           return reply(invitation.list);
         }
         case 'grocery_snapshot_for': {
@@ -304,7 +324,7 @@ function server() {
         case 'grocery_apply_for': {
           const data = req.postDataJSON();
           const list: string = data.p_list;
-          if (!member(list,user)) return reply({ code: '42501', message: 'No membership' }, 403);
+          if (!writable(list,user)) return reply({ code: '42501', message: 'No write permission' }, 403);
           let snapshot = snapshots.get(list)!;
           const op: Operation = {
             id: data.p_operation_id, kind: req.url().endsWith('/grocery_move_bought_for') ? 'move_history' : data.p_kind, name: data.p_name, generation: data.p_generation,
@@ -348,7 +368,7 @@ function server() {
       });
     });
   }
-  return { connect, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
+  return { connect, refuseExport(value: boolean) { refuseExport=value; }, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
     get diagnostics() { return uploadedDiagnostics; },
     takeTraffic(user?: string) { return traffic.splice(0).filter(call => !user || call.user === user); },
@@ -747,6 +767,7 @@ test('owner creates and switches lists, shares with one verified Google account,
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:site});
   const share = page.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true });
   await share.click();
+  await page.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
   const copied=page.getByRole('dialog',{name:'הקישור הועתק'});
   await expect(copied.getByText(/בתוקף ל-7 ימים/)).toBeVisible();
   await expect(copied.getByRole('button',{name:'סגירה'})).toBeFocused();
@@ -787,7 +808,7 @@ test('owner creates and switches lists, shares with one verified Google account,
     await expect(friend.locator('.signed-in')).toContainText(relative);
     await expect(friend.locator('[data-sort-item="Pears"]')).toBeVisible();
     await expect(friend.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
-    await expect(friend.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true })).toHaveCount(0);
+    await expect(friend.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true })).toBeVisible();
     const wrong = await unwanted.newPage();
     await login(wrong, outsider);
     await wrong.goto(link);
@@ -804,6 +825,7 @@ test('owner creates and switches lists, shares with one verified Google account,
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
     await share.click();
+    await page.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
     await expect(copied).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(copied).toHaveCount(0);
@@ -853,25 +875,17 @@ test('agent setup copies one short link from new and existing connections', asyn
   await expect(settings.getByRole('status')).toContainText('הקישור הועתק');
   const first=await checkClipboard();
   const initial=settings.locator('.api-tokens li').filter({hasText:'Kitchen agent'});
-  await expect(initial).toContainText('הוספה וסימון כנקנה');
-  await expect(initial).not.toContainText('שיתוף');
+  await expect(initial).toContainText('עורך');
   await expect(settings.locator('textarea')).toHaveCount(0);
   if(isMobile)await settings.screenshot({path:testInfo.outputPath('agent-connect-linked-mobile.png')});
-  await settings.getByText('אפשרויות מתקדמות',{exact:true}).click();
   const guide=settings.getByRole('link',{name:'הוראות חיבור לסוכן',exact:true});
   await expect(guide).toHaveAttribute('href','/agent.html');
   await expect(guide).toHaveAttribute('target','_blank');
-  if(isMobile)await settings.locator('.api-advanced').screenshot({path:testInfo.outputPath('agent-advanced-link-mobile.png')});
   await name.fill('Kitchen helper');
-  await settings.getByRole('checkbox',{name:/הוספה/}).uncheck();
-  await settings.getByRole('checkbox',{name:/שיתוף עם משתמשים קיימים/}).check();
-  await settings.getByRole('checkbox',{name:/עריכה, סידור והסרה/}).check();
+  await settings.getByRole('combobox',{name:'רמת הרשאה'}).selectOption('reader');
   await createAccess.click();
   const second=settings.locator('.api-tokens li').filter({hasText:'Kitchen helper'});
-  await expect(second).toContainText('שיתוף');
-  await expect(second).toContainText('עריכה וסידור');
-  await expect(second).not.toContainText('מחיקת היסטוריית קניות');
-  await expect(second).not.toContainText('הוספה');
+  await expect(second).toContainText('קורא');
   await page.reload();
   await openSettings(page);
   await settings.getByText('חיבור לסוכן',{exact:true}).click();
@@ -890,9 +904,8 @@ test('agent setup copies one short link from new and existing connections', asyn
     await page2.getByRole('button',{name:'Switch to English'}).click();
     await openSettings(page2);
     await page2.getByText('Connect an agent',{exact:true}).click();
-    await page2.getByText('Advanced',{exact:true}).click();
-    await expect(page2.getByRole('checkbox',{name:/Add and mark bought/})).toBeVisible();
-    await expect(page2.getByRole('checkbox',{name:/Share with existing users/})).toHaveCount(0);
+    await expect(page2.getByRole('combobox',{name:'Access level'})).toHaveValue('editor');
+    await expect(page2.getByRole('option',{name:'Owner',exact:true})).toHaveCount(0);
     await expect(page2.getByText('Kitchen agent',{exact:true})).toHaveCount(0);
   } finally {await editor.close();}
 });
@@ -1719,7 +1732,7 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     await expect(exportButton).toBeFocused();
     if (rtl) {
       await topMenu(page).click();
-      await expect(page.locator('.compact-top-menu .list-menu-panel button')).toHaveCount(3);
+      await expect(page.locator('.compact-top-menu .list-menu-panel button')).toHaveCount(4);
       for (const label of labels) await expect(page.locator('.compact-top-menu').getByRole('button', { name: label, exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
     }
@@ -1896,4 +1909,74 @@ test('revision sync preserves newer notifications arriving during a stale inflig
     const peerReads = backend.takeTraffic(partner).filter(r => r.rpc === 'grocery_sync_for');
     expect(peerReads).toHaveLength(2);
   } finally { pending?.release(); await teammateContext.close(); }
+});
+
+test('editor shares a reader link and exports, reader only views, and owner can rename', async ({browser, context, page, isMobile}, testInfo) => {
+  const backend=server();
+  const peerContext=await browser.newContext(isMobile ? {viewport:{width:393,height:852},isMobile:true,hasTouch:true} : {viewport:{width:1440,height:1024}});
+  try {
+    await backend.connect(context);
+    await backend.connect(peerContext);
+    await login(page,partner);
+    await add(page,'חלב לבדיקה');
+    await login(await peerContext.newPage(),outsider);
+    const peer=peerContext.pages()[0];
+    const controls=page.locator('.list-quick-actions');
+    const share=controls.getByRole('button',{name:'העתקת קישור לשיתוף',exact:true});
+    const download=controls.getByRole('button',{name:'ייצוא רשימה',exact:true});
+    await expect(share).toBeVisible(); await expect(download).toBeVisible();
+    await expect(controls.getByRole('button',{name:'מחיקת רשימה',exact:true})).toHaveCount(0);
+    const picker=page.getByRole('combobox',{name:'רשימה נוכחית',exact:true});
+    const inset=await picker.evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineEnd));
+    const arrow=(await page.locator('.compact-picker-chevron').boundingBox())!;
+    const select=(await picker.boundingBox())!;
+    expect(arrow.x-select.x+arrow.width+6).toBeLessThanOrEqual(inset);
+    await page.screenshot({path:testInfo.outputPath('roles-editor-he.png')});
+    await topMenu(page).click();
+    await expect(page.getByRole('button',{name:'שינוי שם הרשימה',exact:true})).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    backend.refuseExport(true);
+    await download.click();
+    await expect(page.getByRole('alert')).toContainText('לא ניתן לאשר ייצוא');
+    await expect(page.getByRole('dialog',{name:'ייצוא הרשימה'})).toHaveCount(0);
+    backend.refuseExport(false);
+    await download.click();
+    const exportDialog=page.getByRole('dialog',{name:'ייצוא הרשימה'});
+    await expect(exportDialog.locator('textarea')).toHaveValue(/חלב לבדיקה/);
+    await page.keyboard.press('Escape');
+    await share.click();
+    const dialog=page.getByRole('dialog',{name:'העתקת קישור לשיתוף',exact:true});
+    await expect(dialog.getByRole('combobox',{name:'רמת הרשאה',exact:true})).toHaveValue('editor');
+    await dialog.getByRole('combobox',{name:'רמת הרשאה',exact:true}).selectOption('reader');
+    await page.screenshot({path:testInfo.outputPath('roles-share-he.png')});
+    await dialog.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
+    await expect(page.getByRole('dialog',{name:'הקישור הועתק',exact:true})).toContainText('קורא');
+    const link=await page.evaluate(()=>navigator.clipboard.readText());
+    await peer.goto(link);
+    await peer.getByRole('button',{name:'הצטרפות לרשימה'}).click();
+    await expect(peer.getByText('רמת הרשאה: קורא',{exact:true})).toBeVisible();
+    await expect(peer.getByText('חלב לבדיקה',{exact:true})).toBeVisible();
+    await expect(entry(peer)).toHaveCount(0);
+    await expect(peer.locator('.purchase-button,.item-remove,.reuse,button.row-edit-target')).toHaveCount(0);
+    await expect(peer.locator('.list-quick-actions button')).toHaveCount(1);
+    await peer.getByText('חלב לבדיקה',{exact:true}).click();
+    await expect(peer.locator('.edit-form')).toHaveCount(0);
+    await peer.screenshot({path:testInfo.outputPath('roles-reader-he.png')});
+    await topMenu(peer).click();
+    await peer.getByRole('button',{name:'Switch to English',exact:true}).click();
+    await expect(peer.getByText('Access level: Reader',{exact:true})).toBeVisible();
+    await peer.screenshot({path:testInfo.outputPath('roles-reader-en.png')});
+    const ownerContext=await browser.newContext();
+    try {
+      await backend.connect(ownerContext);
+      const ownerPage=await ownerContext.newPage(); await login(ownerPage,buyer);
+      await topMenu(ownerPage).click();
+      await ownerPage.getByRole('button',{name:'שינוי שם הרשימה',exact:true}).click();
+      const rename=ownerPage.getByRole('dialog',{name:'שינוי שם הרשימה',exact:true});
+      await expect(rename).toBeVisible();
+      await rename.getByRole('textbox',{name:'שם הרשימה',exact:true}).fill('רשימת בדיקה חדשה');
+      await rename.getByRole('button',{name:'שמירה',exact:true}).click();
+      await expect(ownerPage.getByRole('heading',{name:'רשימת בדיקה חדשה',exact:true})).toBeVisible();
+    } finally { await ownerContext.close(); }
+  } finally { await peerContext.close(); }
 });

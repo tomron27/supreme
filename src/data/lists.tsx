@@ -4,8 +4,12 @@ import { Icon } from '../art';
 import { ListMenu } from '../ListMenu';
 import { useLocale } from '../i18n/locale';
 import { client } from './supabase';
+import { canManageList, canShareList, isListRole } from './roles';
+import type { ListRole } from './roles';
 
-export type ListSummary = { id: string; name: string; legacy: boolean; role: 'owner' | 'editor' };
+export type ListSummary = { id: string; name: string; legacy: boolean; role: ListRole };
+type ShareRole = Exclude<ListRole, 'owner'>;
+export const displayListName = (list: ListSummary, fallback: string) => list.legacy && list.name === 'Shopping list' ? fallback : list.name;
 const preferencesKey = (userId: string) => `supreme:lists:v1:${userId}`;
 const selectionKey = (userId: string) => `${preferencesKey(userId)}:selected`;
 const inviteKey = 'supreme:invite:v1';
@@ -14,7 +18,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export function readRememberedLists(userId: string): ListSummary[] | null {
   try {
     const saved = JSON.parse(localStorage.getItem(preferencesKey(userId)) ?? 'null') as ListSummary[] | null;
-    return Array.isArray(saved) && saved.every(list => typeof list?.id === 'string' && typeof list?.name === 'string') ? saved : null;
+    return Array.isArray(saved) && saved.every(list => typeof list?.id === 'string' && typeof list?.name === 'string' && isListRole(list.role)) ? saved : null;
   } catch { return null; }
 }
 export function rememberLists(userId: string, lists: ListSummary[]) {
@@ -60,7 +64,7 @@ function linkFor(code: string, appOnly = false) { const url = baseURL(); url.has
 
 export async function listDirectory(): Promise<ListSummary[]> {
   const { data, error } = await client!.rpc('grocery_list_directory').abortSignal(AbortSignal.timeout(8000));
-  if (error || !Array.isArray(data)) throw error ?? new Error('No list directory');
+  if (error || !Array.isArray(data) || !data.every(list => typeof list?.id === 'string' && isListRole(list.role))) throw error ?? new Error('No list directory');
   return data as ListSummary[];
 }
 export async function canCreateList(): Promise<boolean> {
@@ -69,12 +73,17 @@ export async function canCreateList(): Promise<boolean> {
   return data === true;
 }
 
-type ShareLink = { code: string; expiresAt: string; mayOnboard: boolean };
-async function getShareLink(listId: string, create: boolean): Promise<ShareLink | null> {
-  const {data, error} = await client!.rpc('grocery_direct_share_link', { p_list: listId, p_create: create }).abortSignal(AbortSignal.timeout(10000));
+export async function canExportList(listId: string) {
+  const result = await client!.rpc('grocery_can_export', { p_list: listId }).abortSignal(AbortSignal.timeout(8000));
+  if (result.error) throw result.error;
+  return result.data === true;
+}
+
+type ShareLink = { code: string; expiresAt: string; mayOnboard: boolean; role: ShareRole };
+async function getShareLink(listId: string, role: ShareRole): Promise<ShareLink> {
+  const {data, error} = await client!.rpc('grocery_direct_share_link_for_role', { p_list: listId, p_create: true, p_role: role }).abortSignal(AbortSignal.timeout(10000));
   if (error) throw error;
-  if (!data && !create) return null;
-  if (!uuid.test(data?.code ?? '') || !Number.isFinite(Date.parse(data?.expiresAt)) || typeof data?.mayOnboard !== 'boolean') throw Error('Invalid invitation');
+  if (!uuid.test(data?.code ?? '') || !Number.isFinite(Date.parse(data?.expiresAt)) || typeof data?.mayOnboard !== 'boolean' || data?.role !== role) throw Error('Invalid invitation');
   return data as ShareLink;
 }
 
@@ -183,11 +192,16 @@ export function AppInviteAction() {
   </div>;
 }
 
-export function ListsPanel({ lists, current, actions, exportAction, blocked, onSelect, onOpenCreate, onDeleted, onDeleteUncertain }: {
+export function ListsPanel({ lists, current, actions, exportAction, blocked, onSelect, onOpenCreate, onRenamed, onDeleted, onDeleteUncertain }: {
   lists: ListSummary[]; current: ListSummary; actions?: ReactNode; exportAction?: ReactNode; blocked: boolean; onSelect: (id: string) => void;
-  onOpenCreate: () => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
+  onOpenCreate: () => void; onRenamed: (name: string) => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
 }) {
   const { messages: t } = useLocale();
+  const canManage = canManageList(current.role);
+  const canShare = canShareList(current.role);
+  const renameDialog = useRef<HTMLDialogElement>(null);
+  const [renameValue,setRenameValue] = useState('');
+  const [renameError,setRenameError] = useState(false);
   const deletion = useRef<HTMLDialogElement>(null);
   const shareDialog = useRef<HTMLDialogElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -196,24 +210,29 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const [busy, setBusy] = useState(false);
   const inShareAction = useRef(false);
   const manual = useRef<HTMLInputElement>(null);
-  const [share, setShare] = useState<{ result: 'error' | 'offline' | 'copied' | 'manual'; url?: string } | null>(null);
+  const shareClose = useRef<HTMLButtonElement>(null);
+  const [shareRole, setShareRole] = useState<ShareRole>('editor');
+  const [share, setShare] = useState<{ result: 'choose' | 'error' | 'offline' | 'copied' | 'manual'; url?: string } | null>(null);
+  const labels = { owner: t.roleOwner, editor: t.roleEditor, reader: t.roleReader };
   useEffect(() => {
     if (!share) return;
     const dialog = shareDialog.current;
     if (dialog && !dialog.open) dialog.showModal();
     if (share.result === 'manual') { manual.current?.focus(); manual.current?.select(); }
-  }, [share]);
+    else if (share.result !== 'choose') shareClose.current?.focus();
+  }, [share, busy]);
   function endShare() {
     setShare(null);
+    setShareRole('editor');
     shareButton.current?.focus();
   }
   async function copyLink() {
-    if (busy || blocked || inShareAction.current || current.role !== 'owner') return;
+    if (busy || blocked || inShareAction.current || !canShare) return;
     if (!navigator.onLine) { setShare({result:'offline'}); return; }
     inShareAction.current = true;
     setBusy(true);
     try {
-      const pending = getShareLink(current.id,true);
+      const pending = getShareLink(current.id,shareRole);
       let copy: Promise<boolean> | undefined;
       // Some browsers require the clipboard call itself to stay inside the click.
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
@@ -235,8 +254,19 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
     } catch { setShare({result:'error'}); }
     finally { inShareAction.current = false; setBusy(false); }
   }
+  async function renameSelected(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || blocked || !canManage || !renameValue.trim()) return;
+    setBusy(true); setRenameError(false);
+    try {
+      const result = await client!.rpc('grocery_rename_list', {p_list:current.id,p_name:renameValue.trim()}).abortSignal(AbortSignal.timeout(10000));
+      if (result.error || typeof result.data !== 'string') throw result.error ?? Error('Invalid rename response');
+      renameDialog.current?.close(); onRenamed(result.data);
+    } catch { setRenameError(true); }
+    finally { setBusy(false); }
+  }
   async function deleteSelected() {
-    if (busy || blocked || current.role !== 'owner' || deletePending.current || !deletion.current?.open) return;
+    if (busy || blocked || !canManage || deletePending.current || !deletion.current?.open) return;
     setDeleteError(false);
     if (!navigator.onLine) { setDeleteError(true); return; }
     deletePending.current = true;
@@ -249,36 +279,47 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
     } catch { setDeleteError(true); onDeleteUncertain(); }
     finally { deletePending.current = false; setBusy(false); }
   }
-  const shareTitle = share ? {copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
+  const shareTitle = share ? {choose:t.manageInvite,copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
   const listActions = <div className="list-quick-actions">
-    {current.role === 'owner' && <button type="button" className="quiet list-icon-action" ref={shareButton} disabled={blocked || busy}
-      aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => void copyLink()}><Icon name="link" size={19}/></button>}
+    {canShare && <button type="button" className="quiet list-icon-action" ref={shareButton} disabled={blocked || busy}
+      aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={19}/></button>}
     {exportAction}
     <button type="button" className="quiet list-icon-action" aria-label={t.createList} title={t.createList}
       disabled={blocked || busy} onClick={onOpenCreate}><Icon name="newList" size={19}/></button>
-    {current.role === 'owner' && <button type="button" className="quiet list-icon-action list-icon-delete" disabled={blocked || busy}
+    {canManage && <button type="button" className="quiet list-icon-action list-icon-delete" disabled={blocked || busy}
       aria-label={t.deleteList} title={t.deleteList} aria-haspopup="dialog" onClick={() => {
         setDeleteError(false); deletion.current?.showModal();
       }}><Icon name="trash" size={19}/></button>}
   </div>;
   return <section className={`list-controls${actions ? ' compact-list-controls' : ''}`} aria-label={t.listPicker}>
-    {actions && <h1 className="sr-only">{current.legacy ? t.shoppingList : current.name}</h1>}
+    {actions && <h1 className="sr-only">{displayListName(current,t.shoppingList)}</h1>}
     <div className="list-control-row">
       <label>
         <span className="sr-only">{t.selectList}</span>
         <select aria-label={t.selectList} value={current.id} disabled={blocked || busy} onChange={event => onSelect(event.target.value)}>
-          {lists.map(list => <option key={list.id} value={list.id}>{list.legacy ? t.shoppingList : list.name}</option>)}
+          {lists.map(list => <option key={list.id} value={list.id}>{displayListName(list,t.shoppingList)}</option>)}
         </select>
         {actions && <span className="compact-picker-chevron"><Icon name="chevron" size={16}/></span>}
       </label>
       {listActions}
-      {actions && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{actions}</ListMenu>}
+      {actions && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{canManage && <button type="button" className="quiet" aria-haspopup="dialog" disabled={blocked || busy} onClick={() => {
+        setRenameValue(displayListName(current,t.shoppingList)); setRenameError(false); renameDialog.current?.showModal();
+      }}>{t.renameList}</button>}{actions}</ListMenu>}
     </div>
-    {current.role === 'owner' && <>
+    {canManage && <>
+        <dialog className="decision-dialog" ref={renameDialog} aria-labelledby="rename-list-title" onCancel={event=>{if(busy)event.preventDefault();}}>
+          <form className="share-role-form" onSubmit={renameSelected}>
+            <h2 id="rename-list-title">{t.renameList}</h2>
+            <label>{t.listName}<input type="text" autoFocus dir="auto" required maxLength={60} value={renameValue} disabled={busy} onChange={event=>setRenameValue(event.target.value)}/></label>
+            {renameError && <p role="alert" className="signin-error">{t.renameListFailed}</p>}
+            <div className="decision-actions"><button type="button" className="quiet" disabled={busy} onClick={()=>renameDialog.current?.close()}>{t.cancel}</button>
+              <button type="submit" className="primary" disabled={busy || !renameValue.trim()}>{t.save}</button></div>
+          </form>
+        </dialog>
         <dialog className="decision-dialog" ref={deletion} aria-labelledby="delete-list-title" aria-describedby="delete-list-copy"
           onCancel={event => { if (deletePending.current) event.preventDefault(); }}>
           <h2 id="delete-list-title">{t.deleteListQuestion}</h2>
-          <p id="delete-list-copy">{t.deleteListWarning(<bdi dir="auto">{current.legacy ? t.shoppingList : current.name}</bdi>)}</p>
+          <p id="delete-list-copy">{t.deleteListWarning(<bdi dir="auto">{displayListName(current,t.shoppingList)}</bdi>)}</p>
           {deleteError && <p className="signin-error" role="alert">{t.deleteListFailed}</p>}
           <div className="decision-actions">
             <button type="button" autoFocus className="quiet" disabled={busy} onClick={() => deletion.current?.close()}>{t.cancel}</button>
@@ -286,15 +327,23 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
           </div>
         </dialog>
       </>}
+    {!canManage && <p className="list-role-status">{t.roleLabel}: {labels[current.role]}</p>}
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
-    {current.role === 'owner' && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
-      aria-describedby={share?.result === 'copied' ? 'share-dialog-copy' : undefined} onClose={endShare}>
+    {canShare && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
+      aria-describedby={share?.result === 'copied' ? 'share-dialog-copy' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}>
       <h2 id="share-dialog-title">{shareTitle}</h2>
-      {share?.result === 'copied' && <p id="share-dialog-copy">{t.shareValidity}</p>}
+      {share?.result === 'choose' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
+        <label>{t.roleLabel}<select value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
+          <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
+        </select></label>
+        <p>{shareRole === 'reader' ? t.roleReaderHelp : t.roleEditorHelp}</p>
+        <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
+      </form>}
+      {share?.result === 'copied' && <p id="share-dialog-copy">{t.shareValidity} {t.roleLabel}: {labels[shareRole]}.</p>}
       {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
       <div className="decision-actions">
-        <button type="button" autoFocus className="primary" onClick={() => shareDialog.current?.close()}>{t.close}</button>
+        <button type="button" ref={shareClose} className="quiet" disabled={busy} onClick={() => shareDialog.current?.close()}>{t.close}</button>
       </div>
     </dialog>}
   </section>;

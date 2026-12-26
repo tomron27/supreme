@@ -38,6 +38,8 @@ const nonnegative={type:'integer',minimum:0};
 const importInput=object({batchId:uuid,dryRun:{type:'boolean'},items:array(object({name:itemName,status:importStatus}),{minItems:1,maxItems:80})});
 const importResult=object({batchId:uuid,dryRun:{type:'boolean'},replayed:{type:'boolean'},revision,inserted:nonnegative,wouldInsert:nonnegative,existing:nonnegative,duplicates:nonnegative,
   items:array(object({index:nonnegative,name:itemName,status:importStatus,existing:{type:'boolean'}}))});
+const role=string({enum:['editor','reader']});
+const snapshot=object({id:uuid,revision,items:array(item)});
 const listParam=[{name:'listId',in:'path',required:true,schema:uuid}];
 export const spec={
   openapi:'3.1.0',info:{title:'Supreme Agent API',version:'1.0.0',description:'Private access to a single Supreme list. The key is issued in the app and is only sent in the Authorization header. Protect it as a secret. Read list state before mutations. List and account management are not available through this API.'},
@@ -46,15 +48,16 @@ export const spec={
   paths:{
     '/agent-setup':{post:{...post('redeemAgentSetup','Exchange a one-time setup link for a private access key',
       object({code:string({pattern:'^sup_setup_[0-9a-f]{64}$',description:'Code from the original agent setup URL fragment. Do not place it in a request URL.'})}),
-      object({accessToken:string({writeOnly:false,description:'Private bearer credential. Store it securely; never show it in chat or logs.'}),tokenType:{const:'Bearer'},listId:uuid})),
+      object({accessToken:string({writeOnly:false,description:'Private bearer credential. Store it securely; never show it in chat or logs.'}),tokenType:{const:'Bearer'},listId:uuid,role})),
       security:[],description:'Only POST redeems a setup code. The code is usable once within five minutes. Store the returned key securely, and use it only at this HTTPS origin.'}},
-    '/lists':{get:get('listAccessibleLists','Find the one list authorized by this key',object({lists:array(object({id:uuid,name:string(),role:string({enum:['owner','editor']})}))}))},
-    '/lists/{listId}':{parameters:listParam,get:get('readList','Read the list, items, and current generations',object({id:uuid,revision,items:array(item)}))},
+    '/lists':{get:get('listAccessibleLists','Find the one list authorized by this key',object({lists:array(object({id:uuid,name:string(),role}))}))},
+    '/lists/{listId}':{parameters:listParam,get:get('readList','Read the list, items, and current generations',snapshot)},
+    '/lists/{listId}/export':{parameters:listParam,get:get('exportList','Export the list name and snapshot (Editor with export permission)',object({name:string(),list:snapshot}))},
     '/lists/{listId}/items':{parameters:listParam,post:post('addOrRestoreItem','Add or restore an item (write permission)',mutation,results)},
     '/lists/{listId}/items/bought':{parameters:listParam,post:post('markItemBought','Mark an item bought (write permission)',{...mutation,required:['name','operationId','generation']},results)},
     '/lists/{listId}/operations':{parameters:listParam,post:{...post('applyListOperations','Apply one or more item actions in order',operationBatch,operationResults),description:'Add and buy require add/mark bought permission. Edit, historical edit, move, remove and undo require edit and organize. Deleting bought history requires a separate permission. A stale item returns applied:false; successful operations still commit. A request-wide error commits no item changes.'}},
     '/lists/{listId}/import':{parameters:listParam,post:{...post('importListItems','Preview or import new items by final state (write permission)',importInput,importResult),
       description:'At most 80 rows and 16 KiB per request. The import-only budget is 200 input rows per user per minute. Existing names are skipped without changes. Reuse the same batchId and items for 24-hour safe retries. A dry run never writes list items.'}},
-    '/lists/{listId}/invitations':{parameters:listParam,post:post('inviteExistingAccount','Create a share invitation for an existing account (owner and share permission)',object({email:string({format:'email',maxLength:254})}),object({invitationCode:uuid}))}
+    '/lists/{listId}/invitations':{parameters:listParam,post:post('inviteExistingAccount','Create a share invitation for an existing account (Editor with share permission)',object({email:string({format:'email',maxLength:254}),role:{...role,default:'editor'}},['email']),object({invitationCode:uuid}))}
   }
 };

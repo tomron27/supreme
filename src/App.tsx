@@ -5,6 +5,8 @@ import { CategoryDictionaryPanel, categoriesTitle } from './CategoryDictionaryPa
 import { categorize, categoryKey, categoryLabel, departmentOrder, isDepartment } from './categoryDictionary';
 import type { Department } from './categoryDictionary';
 import { useCategories } from './data/categories';
+import { canDispatch, canEditItems, canExportListRole } from './data/roles';
+import type { ListRole } from './data/roles';
 import { itemPatch } from './data/itemEdit';
 import { traceGesture } from './data/gestureTrace';
 import type { ItemPatch } from './data/itemEdit';
@@ -151,20 +153,25 @@ function EditItem({ item, onSave, onCancel, onRemove, existing, dictionary, savi
   </form>;
 }
 
-function ItemRow({ scope, drag, onEdit, children }: {
-  scope: Scope; drag?: HoldDrag; onEdit: () => void; children: ReactNode;
+function ItemRow({ scope, drag, onEdit, children, readOnly }: {
+  scope: Scope; drag?: HoldDrag; onEdit: () => void; children: ReactNode; readOnly: boolean;
 }) {
   const gestures = useLongPress(drag);
+  if (readOnly) return <div className={`${scope === 'active' ? 'item-line' : 'history-line'} readonly-item-line`}>{children}</div>;
   return <div className={scope === 'active' ? 'item-line' : 'history-line'} {...gestures} onClick={event => {
     if (event.target instanceof Element && !event.target.closest('button,[data-row-control]')) onEdit();
   }}>{children}</div>;
 }
 
-export default function App({ list, dispatch, storageProblem, shared = false, userId, message, account, preserveDemo, title, controls }: {
+export default function App({ list, dispatch: sendAction, storageProblem, shared = false, userId, message, account, preserveDemo, title, controls, role = 'owner', authorizeExport }: {
   list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; userId?: string; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
   title?: string; controls?: (actions: ReactNode, exportAction: ReactNode) => ReactNode;
+  role?: ListRole; authorizeExport?: () => Promise<boolean>;
 }) {
   const { messages: t, direction, language, other, toggle } = useLocale();
+  const canEdit = canEditItems(role);
+  const canExport = canExportListRole(role);
+  const dispatch = (action: Action) => { if (canDispatch(role, action)) sendAction(action); };
   const [query, setQuery] = useState('');
   const [showChoices, setShowChoices] = useState(false);
   const [choiceIndex, setChoiceIndex] = useState(-1);
@@ -186,6 +193,12 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   const settings = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportPending, setExportPending] = useState(false);
+  const [exportDenied, setExportDenied] = useState(false);
+  useEffect(() => {
+    if (!canExport) { setExportOpen(false); setExportDenied(false); }
+    if (!canEdit) { setEditing(null); setDialog(null); setUndo(null); }
+  }, [canEdit, canExport]);
   const categoryOf = (name: string) => categorize(name, dictionary.entries).category;
   const activeCategories = new Map(list.active.map(item => [item.name, categoryOf(item.name)] as const));
   const visibleDepartments = new Set(activeCategories.values());
@@ -210,7 +223,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   const bought = reusable.map(record => ({ ...restoreItem(record.name, record), generation: record.generation }));
   const scopedReorder = sortMode === 'category' || filter !== null;
   const peersOf = (item: VisibleItem) => list.active.filter(row => activeCategories.get(row.name) === activeCategories.get(item.name));
-  const canMove = (item: VisibleItem) => !editing && sortMode !== 'alphabetical' && displayedItems.length > 1 && (!scopedReorder || peersOf(item).length > 1);
+  const canMove = (item: VisibleItem) => canEdit && !editing && sortMode !== 'alphabetical' && displayedItems.length > 1 && (!scopedReorder || peersOf(item).length > 1);
   const reorder = useListReorder(displayedItems, (item, before) => {
     if (scopedReorder) {
       dispatch({kind:'move_slots',name:item.name,before:before?.name??null,cohort:peersOf(item).map(({name,generation})=>({name,generation}))});
@@ -309,6 +322,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   }, [pendingEdit, list.active, filter]);
 
   function choose(choice: Choice, fromHistory = false, allowSeparate = false, andEdit = false) {
+    if (!canEdit) return;
     if (andEdit && categoryCommit.current) { traceGesture('editor-busy'); return; }
     setPendingEdit(null);
     const name = choice.name;
@@ -378,7 +392,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   }
 
   function openEditor(item: VisibleItem, scope: Scope) {
-    if (categoryCommit.current) return;
+    if (!canEdit || categoryCommit.current) return;
     setPendingEdit(null);
     preserveDemo?.();
     focusNewEditor.current = true;
@@ -437,20 +451,23 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
     const { category } = categorize(item.name, dictionary.entries);
     const label = categoryLabel(category, language);
     const keyboardReorder=scope === 'active' && canMove(item);
+    const content = <>
+      <span className="item-identity"><span className="item-category-icon" aria-hidden="true" title={label}><CategoryIcon category={category}/></span>
+      <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>
+        {(scope === 'active' || !canEdit) && item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}
+      </span></span>
+      {(scope === 'active' || !canEdit) && (unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
+        <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>)}
+    </>;
+    if (!canEdit) return <div className="row-edit-target row-view-target">{content}</div>;
     return <button className="row-edit-target" type="button" aria-label={t.editItem(item.name)} aria-expanded={isEditing(item, scope)} aria-description={keyboardReorder ? `${label}. ${t.sortHint}` : label}
       aria-keyshortcuts={keyboardReorder ? "Alt+ArrowUp Alt+ArrowDown Alt+Home Alt+End" : undefined}
       onKeyDown={keyboardReorder ? event=>reorder.keyboard(item,event) : undefined}
-      onClick={() => openEditor(item, scope)}>
-      <span className="item-identity"><span className="item-category-icon" aria-hidden="true" title={label}><CategoryIcon category={category}/></span>
-      <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>
-        {scope === 'active' && item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}
-      </span></span>
-      {scope === 'active' && (unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :
-        <bdi className="quantity" aria-label={t.quantityLabel(item.quantity)}>×{item.quantity}</bdi>)}
-    </button>;
+      onClick={() => openEditor(item, scope)}>{content}</button>;
   }
 
   function rowActionButton(item: VisibleItem, scope: Scope) {
+    if (!canEdit) return null;
     if (isEditing(item, scope)) return <button className="item-remove item-back quiet" type="button" data-row-control title={t.backFromEdit}
       aria-label={t.backFromEdit} disabled={savingCategory} onClick={() => closeEditor()}><Icon name="back" size={20}/></button>;
     return <button className="item-remove quiet" type="button" data-row-control title={t.remove}
@@ -485,11 +502,22 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
   function focusListMenu() { shell.current?.querySelector<HTMLButtonElement>('.compact-top-menu .list-menu-trigger')?.focus({ preventScroll: true }); }
   const exportTrigger = useRef<HTMLButtonElement>(null);
   const exportLabel = language === 'he' ? t.exportShort : t.exportTitle;
-  const exportAction = <button ref={exportTrigger} type="button" className={`quiet ${controls ? 'list-icon-action' : 'list-export-button'}`}
+  async function openExport() {
+    if (!canExport || exportPending) return;
+    setExportDenied(false);
+    if (!authorizeExport) { setExportOpen(true); return; }
+    setExportPending(true);
+    try {
+      if (await authorizeExport()) setExportOpen(true);
+      else setExportDenied(true);
+    } catch { setExportDenied(true); }
+    finally { setExportPending(false); }
+  }
+  const exportAction = canExport ? <button ref={exportTrigger} type="button" className={`quiet ${controls ? 'list-icon-action' : 'list-export-button'}`}
     aria-label={exportLabel} title={controls ? exportLabel : undefined} aria-haspopup="dialog"
-    onClick={() => setExportOpen(true)}>{controls ? <Icon name="export" size={19}/> : exportLabel}</button>;
+    disabled={exportPending} onClick={() => void openExport()}>{controls ? <Icon name="export" size={19}/> : exportLabel}</button> : null;
   const actions = <>
-    <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)}>{categoriesTitle(language)}</button>
+    {canEdit && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)}>{categoriesTitle(language)}</button>}
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
     <button type="button" className="quiet" lang={other.language} aria-label={other.messages.switchTo}
       onClick={toggle}><bdi dir={other.direction}>{other.messages.languageName}</bdi></button>
@@ -500,9 +528,10 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
 
     {storageProblem && <p className="storage-warning" role="status">{t.localWarning}</p>}
     {message}
+    {exportDenied && canExport && <p role="alert">{t.exportUnavailable}</p>}
     <div className="workspace">
       <section className="shopping" aria-labelledby="active-title">
-        <div className="composer-wrap">
+        {canEdit && <div className="composer-wrap">
           <form className="composer" onSubmit={submit} onBlur={event => {
             if (event.currentTarget.contains(event.relatedTarget)) return;
             // On Android the keyboard can give up focus while a suggestion is
@@ -527,7 +556,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
                 onTouchState={suggestionTouchState}/>)}
             </ul>}
           </form>
-        </div>
+        </div>}
 
         <div className="section-title shopping-title" ref={shoppingTitle}>
           <h2 id="active-title" ref={listHeading} tabIndex={-1}>{t.toBuy}</h2>
@@ -552,11 +581,11 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
           <ul ref={activeList} className={`active-list${reorder.ghost ? ' direct-dragging' : ''}${reorder.preview?.before === null && !reorder.preview.after ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {displayedItems.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name || reorder.ghost?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}${reorder.preview?.after === item.name ? ' drop-after' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
-              <ItemRow scope="active" onEdit={() => openEditor(item, 'active')}
+              <ItemRow readOnly={!canEdit} scope="active" onEdit={() => openEditor(item, 'active')}
                 drag={canMove(item) ? reorder.direct(item) : undefined}>
-                <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} disabled={savingCategory && isEditing(item, 'active')} onClick={() => buy(item)}>
+                {canEdit && <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} disabled={savingCategory && isEditing(item, 'active')} onClick={() => buy(item)}>
                   <span className="checkbox"><Icon name="check" size={14}/></span>
-                </button>
+                </button>}
                 {rowEditButton(item, 'active')}{rowActionButton(item, 'active')}
               </ItemRow>
               {isEditing(item, 'active') && editForm(item, 'active')}
@@ -584,10 +613,10 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
         {reusable.length > 0 && <ul id="history-items" className="history-list" aria-label={t.restorableItems}>
           {(historyExpanded ? bought : bought.slice(0, 3)).map(item =>
             <li key={item.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>
-              <ItemRow scope="history" onEdit={() => openEditor(item, 'history')}>
-                <button className="reuse quiet" type="button" data-row-control aria-label={t.restoreItem(item.name)} disabled={savingCategory && isEditing(item, 'history')} onClick={() => choose({ type: 'history', name: item.name }, true)}>
+              <ItemRow readOnly={!canEdit} scope="history" onEdit={() => openEditor(item, 'history')}>
+                {canEdit && <button className="reuse quiet" type="button" data-row-control aria-label={t.restoreItem(item.name)} disabled={savingCategory && isEditing(item, 'history')} onClick={() => choose({ type: 'history', name: item.name }, true)}>
                   <Icon name="plus" size={19}/>
-                </button>
+                </button>}
                 {rowEditButton(item, 'history')}{rowActionButton(item, 'history')}
               </ItemRow>
               {isEditing(item, 'history') && editForm(item, 'history')}
@@ -630,7 +659,7 @@ export default function App({ list, dispatch, storageProblem, shared = false, us
         </div>
       </>}
     </dialog>
-    {exportOpen && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); if (controls) exportTrigger.current?.focus({ preventScroll: true }); else focusListMenu(); }}/>}
+    {exportOpen && canExport && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); if (controls) exportTrigger.current?.focus({ preventScroll: true }); else focusListMenu(); }}/>}
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
       <h2 id="compact-settings-title">{t.accountSettings}</h2>
       {account}

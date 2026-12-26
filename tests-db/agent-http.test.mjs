@@ -139,3 +139,21 @@ test('import verifies typed requests and only relaxes the body bound for the imp
   assert.deepEqual((await request(()=>({status:409,error:'batch_conflict'}),{method:'POST',url,headers,body})).body,{error:'batch_conflict'});
   assert.equal((await request(()=>({status:429,error:'rate_limited'}),{method:'POST',url,headers,body})).headers['Retry-After'],'60');
 });
+
+test('HTTP supports Editor export and typed Editor/Reader invitations, never owner or list management', async()=>{
+  const headers={authorization,'content-type':'application/json'};
+  const path=`${root}/${id}`;
+  const good=await request((_,route,input)=>{
+    assert.deepEqual(route,{action:'export',id}); assert.deepEqual(input,{}); return {status:200,data:{name:'Synthetic',list:{id,revision:0,items:[]}}};
+  },{url:`${path}/export?listId=${id}`,headers});
+  assert.equal(good.status,200); assert.equal(good.headers['Cache-Control'],'no-store'); assert.equal(good.body.list.id,id);
+  const denied=await request(()=>({status:403,error:'permission_denied'}),{url:`${path}/export`,headers});
+  assert.equal(denied.status,403);
+  const invite={email:'user@example.invalid',role:'reader'};
+  const goodInvite=await request((_,route,input)=>{
+    assert.deepEqual(route,{action:'invite',id}); assert.deepEqual(input,invite); return {status:200,data:{invitationCode:operationId}};
+  },{method:'POST',url:`${path}/invitations`,headers,body:invite});
+  assert.equal(goodInvite.status,200);
+  for (const role of ['owner',null,true]) assert.equal((await request(()=>assert.fail('Invalid role'),{method:'POST',url:`${path}/invitations`,headers,body:{...invite,role}})).status,400);
+  for (const method of ['DELETE','PATCH','PUT']) assert.equal((await request(()=>assert.fail('List management is not exposed'),{method,url:path,headers})).status,404);
+});

@@ -1,6 +1,16 @@
 import type { ReactNode } from 'react';
 
 export const en = {
+  renameList: "Rename list",
+  renameListFailed: "Could not rename the list. Check your connection and try again.",
+  roleOwner: "Owner",
+  roleEditor: "Editor",
+  roleReader: "Reader",
+  roleLabel: "Access level",
+  roleEditorHelp: "Can edit items, share and export the list. Cannot rename or delete the list.",
+  roleReaderHelp: "Can view the list without making changes.",
+  copyRoleLink: "Copy invitation link",
+  exportUnavailable: "Could not authorize export. Check your connection and list access.",
   apiTitle: "Connect an agent",
   apiList: "List",
   apiChooseList: "Choose a list",

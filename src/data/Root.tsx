@@ -11,7 +11,7 @@ import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './dia
 import { useLocalList } from './local';
 import { discardGestureTrace, hasGestureTrace, startGestureTrace, takeGestureTrace } from './gestureTrace';
 import { apiEnabled, client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import { consumeAutoJoin, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
 
@@ -196,7 +196,7 @@ function SharedList({ userId, current, controls, greeting, credentials, director
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} userId={userId} title={current.legacy ? undefined : current.name} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} userId={userId} title={displayListName(current, t.shoppingList)} role={current.role} authorizeExport={() => canExportList(current.id)} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -306,7 +306,11 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     directory={{ known: () => directoryRef.current?.map(list => list.id).sort() ?? null, changed: () => void refresh() }} controls={(isBlocked, actions, exportAction) => {
     blocked.current = isBlocked;
     return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
-      onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onDeleteUncertain={() => { void refresh(); }}
+      onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onRenamed={name => {
+        request.current++;
+        updateDirectory((directoryRef.current ?? []).map(list => list.id === current.id ? {...list, name} : list));
+        void refresh();
+      }} onDeleteUncertain={() => { void refresh(); }}
       onDeleted={id => {
         request.current++;
         const next = (directoryRef.current ?? []).filter(list => list.id !== id);

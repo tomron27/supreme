@@ -408,3 +408,10 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .edit-category-input>span{display:grid;place-items:center;position:absolute;inset-inline-start:10px;inset-block:0;pointer-events:none}
 .edit-category-input select{display:block;width:100%;min-block-size:45px;padding-inline:36px 8px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
 .edit-category-hint{font-size:12px;line-height:1.4;color:#4a6355;margin:4px 0 0}
+.compact-list-controls .list-control-row select{padding-inline-end:29px}
+.compact-picker-chevron{inset-inline-end:3px}
+.compact-shell .readonly-item-line{grid-template-columns:minmax(0,1fr);padding-inline:11px;cursor:default}
+.readonly-item-line .row-view-target{cursor:default}
+.list-role-status{margin:1px 0 0;color:var(--muted);font-size:12px;font-weight:650}
+.share-role-form>label{display:grid;gap:5px;font-weight:650}
+.share-role-form :is(select,input){box-sizing:border-box;inline-size:100%;appearance:auto;border:1px solid #cbdacb;border-radius:8px;min-block-size:44px;padding-inline:10px;font:inherit;background:var(--paper);color:var(--ink)}
