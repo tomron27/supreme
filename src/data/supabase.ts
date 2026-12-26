@@ -43,7 +43,8 @@ export function finishEmailLink() {
     const flowId = at.searchParams.get('sb_flow_id');
     for (const name of ['code', 'sb_flow_id', 'error', 'error_code', 'error_description']) at.searchParams.delete(name);
     if (['error', 'error_code', 'error_description'].some(name => hash.has(name))) at.hash = '';
-    window.history.replaceState(window.history.state, '', at.toString());
+    try { window.history.replaceState(window.history.state, '', at.toString()); }
+    catch { /* URL cleanup must not block sign-in. Callback codes are single-use. */ }
     diag('auth.link_callback', { outcome: 'started' });
     if (!code || error) { diag('auth.link_callback', { outcome: 'failed' }); return failure; }
     try {

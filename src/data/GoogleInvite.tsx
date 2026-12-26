@@ -60,7 +60,9 @@ export function GoogleInvite({invitation}:{invitation:Invitation}) {
     const element=button.current;
     let active=true;
     element.replaceChildren(); setState('loading'); markAutoJoin(null);
-    const nonce=hex(crypto.getRandomValues(new Uint8Array(32)));
+    let nonce: string;
+    try { nonce=hex(crypto.getRandomValues(new Uint8Array(32))); }
+    catch { setState('browserError'); return; }
     async function signIn(credential:string) {
       if (!active || inProgress.current) return;
       inProgress.current=true; setState('signingIn');
@@ -79,7 +81,10 @@ export function GoogleInvite({invitation}:{invitation:Invitation}) {
         if(active)setState('couldNotSignIn');
       } finally { inProgress.current=false; }
     }
-    void Promise.all([provider(),crypto.subtle.digest('SHA-256',new TextEncoder().encode(nonce))]).then(([google,hash])=>{
+    void Promise.resolve().then(() => {
+      if (!crypto.subtle) throw Error('Google sign-in unavailable');
+      return Promise.all([provider(), crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce))]);
+    }).then(([google,hash])=>{
       if (!active) return;
       google.initialize({client_id:clientId,nonce:hex(new Uint8Array(hash)),auto_select:false,use_fedcm_for_button:true,
         callback:result=>{ if(result.credential)void signIn(result.credential); }});

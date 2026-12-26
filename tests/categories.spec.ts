@@ -92,7 +92,7 @@ test('inline category can be added, canceled, changed and restored to automatic'
   await expect(pick).toHaveValue('automatic');
   await pick.selectOption('cleaning');
   await expect(icon).toHaveAttribute('data-category','unknown');
-  await page.getByRole('button',{name:'חזור',exact:true}).click();
+  await page.getByRole('button',{name:'חזרה',exact:true}).click();
   await row.click();
   await expect(pick).toHaveValue('automatic');
   await pick.selectOption('cleaning');
@@ -152,10 +152,10 @@ test('packaging words reclassify already saved items without changing the list',
   const picker = page.getByRole('combobox',{name:'קטגוריה',exact:true});
   await expect(picker.locator('option:checked')).toHaveText('אוטומטי (פירות וירקות)');
   if(isMobile) await page.screenshot({path:testInfo.outputPath('packaged-carrot.png'),animations:'disabled'});
-  await page.getByRole('button',{name:'חזור',exact:true}).click();
+  await page.getByRole('button',{name:'חזרה',exact:true}).click();
   await edit('גבינה ארוזה').click();
   await expect(picker.locator('option:checked')).toHaveText('אוטומטי (חלב, גבינות וביצים)');
   if(isMobile) await page.screenshot({path:testInfo.outputPath('packaged-cheese.png'),animations:'disabled'});
-  await page.getByRole('button',{name:'חזור',exact:true}).click();
+  await page.getByRole('button',{name:'חזרה',exact:true}).click();
   await check();
 });

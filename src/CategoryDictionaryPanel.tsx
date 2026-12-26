@@ -1,15 +1,15 @@
 import { CategoryIcon } from './CategoryIcon';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './art';
-import { categorize, categoryKey, categoryLabel, departmentOrder, dictionarySize } from './categoryDictionary';
+import { categorize, categoryKey, categoryLabel, departmentOrder } from './categoryDictionary';
 import type { Department } from './categoryDictionary';
 import type { useCategories } from './data/categories';
 import { useLocale } from './i18n/locale';
 import { MAX_NAME } from './model';
 
 const text = {
-  he: { title:'קטגוריות', hint:'לכל פריט יש אייקון לפי הקטגוריה שלו. שיוך שתשמרו חל רק אצלכם.', name:'שם הפריט', placeholder:'למשל: טחינה', field:'קטגוריה אישית', choose:'בחרו קטגוריה', save:'שמירת שיוך אישי', reset:'הסרת שיוך אישי', current:'השיוך הנוכחי', personal:'שיוך אישי', base:'שיוך מובנה', flexible:'התאמה גמישה', unknown:'ללא שיוך אוטומטי', defaults:'ההתאמות שלי', empty:'עוד אין התאמות אישיות.', saved:'השיוך האישי נשמר.', removed:'השיוך האישי הוסר.', failed:'לא הצלחנו לעדכן את השיוך. אפשר לנסות שוב.', loadFailed:'לא הצלחנו לטעון את ההתאמות שלך.', retry:'טעינה מחדש', loading:'טוען את ההתאמות שלך…', offline:'אפשר לעדכן את ההתאמות כשיש חיבור.', size:(count:number)=>`${count} שמות עם שיוך מובנה` },
-  en: { title:'Categories', hint:'Each item has an icon for its category. Changes you save apply only to you.', name:'Item name', placeholder:'For example, tahini', field:'Personal category', choose:'Choose a category', save:'Save personal category', reset:'Remove personal category', current:'Current match', personal:'Personal match', base:'Built-in match', flexible:'Flexible match', unknown:'No automatic match', defaults:'My changes', empty:'No personal changes yet.', saved:'Personal category saved.', removed:'Personal category removed.', failed:'Could not update the category. Try again.', loadFailed:'Could not load your changes.', retry:'Reload', loading:'Loading your changes…', offline:'Connect to change your personal categories.', size:(count:number)=>`${count} terms with built-in matches` },
+  he: { title:'קטגוריות', hint:'השינויים כאן רק אצלך.', name:'שם הפריט', placeholder:'למשל: טחינה', field:'קטגוריה אישית', choose:'בחרו קטגוריה', save:'שמירת שיוך אישי', reset:'הסרת שיוך אישי', current:'עכשיו', personal:'שיוך אישי', base:'אוטומטי', flexible:'התאמה גמישה', unknown:'ללא שיוך', defaults:'ההתאמות שלי', empty:'עוד אין התאמות אישיות.', saved:'נשמר.', removed:'הוסר.', failed:'הקטגוריה לא נשמרה.', loadFailed:'ההתאמות לא נטענו.', retry:'טעינה מחדש', loading:'טוען התאמות…', offline:'אין חיבור. אי אפשר לעדכן התאמות.' },
+  en: { title:'Categories', hint:'Changes here are just for you.', name:'Item name', placeholder:'For example, tahini', field:'Personal category', choose:'Choose a category', save:'Save personal category', reset:'Remove personal category', current:'Current', personal:'Personal match', base:'Automatic', flexible:'Flexible match', unknown:'No match', defaults:'My changes', empty:'No personal changes yet.', saved:'Saved.', removed:'Removed.', failed:'Couldn’t save the category.', loadFailed:'Could not load your changes.', retry:'Reload', loading:'Loading your changes…', offline:'Connect to change categories.' },
 };
 export const categoriesTitle = (language: 'he' | 'en') => text[language].title;
 
@@ -44,7 +44,7 @@ export function CategoryDictionaryPanel({ open, onClose, dictionary, startingNam
   }
   return <dialog className="category-dialog" ref={element} aria-labelledby={title} onClose={onClose}>
     <header className="category-head">
-      <div><div className="category-kicker">{t.size(dictionarySize)}</div><h2 id={title}>{t.title}</h2></div>
+      <h2 id={title}>{t.title}</h2>
       <button className="quiet category-close" type="button" aria-label={messages.close} onClick={() => element.current?.close()}><Icon name="close" size={21}/></button>
     </header>
     <p className="category-hint">{t.hint}</p>

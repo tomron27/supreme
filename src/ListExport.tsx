@@ -39,7 +39,6 @@ export function ListExport({ title, active, bought, onClose }: {
   return <>
     <dialog ref={dialog} className="decision-dialog shopping-export" aria-labelledby="export-title" onClose={onClose}>
       <h2 id="export-title">{t.exportTitle}</h2>
-      <p>{t.exportHint}</p>
       {bought.length > 0 && <label className="export-option">
         <input type="checkbox" checked={includeBought} onChange={event => { setIncludeBought(event.target.checked); setMessage(null); }}/>{t.exportIncludeBought}
       </label>}

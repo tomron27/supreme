@@ -33,12 +33,12 @@ type Undo = Extract<Action, { kind: 'undo' }>;
 
 type CategorySelection = Department | 'automatic';
 const categoryEditorText = {
-  he: { label: 'קטגוריה', automatic: (name: string) => `אוטומטי (${name})`, personal: 'הבחירה משפיעה רק על התצוגה שלך.',
-    loading: 'טוען את הקטגוריות שלך…', offline: 'אפשר לשנות קטגוריה אישית כשיש חיבור.', unavailable: 'לא הצלחנו לטעון את הקטגוריות שלך.', retry: 'טעינה מחדש',
-    failed: 'הקטגוריה לא נשמרה. אפשר לנסות שוב.', saving: 'שומר קטגוריה…', rename: 'אחרי שמירת השם החדש אפשר לבחור קטגוריה. כדי לשמור קודם את הקטגוריה, החזירו את השם הקודם.' },
-  en: { label: 'Category', automatic: (name: string) => `Automatic (${name})`, personal: 'This choice is saved only for you.',
-    loading: 'Loading your categories…', offline: 'Connect to change your personal category.', unavailable: 'Could not load your categories.', retry: 'Reload',
-    failed: 'The category was not saved. Try again.', saving: 'Saving category…', rename: 'Save the new name before choosing a category. To save the category first, restore the old name.' },
+  he: { label: 'קטגוריה', automatic: (name: string) => `אוטומטי (${name})`, personal: 'רק אצלך ברשימה.',
+    loading: 'טוען את הקטגוריות שלך…', offline: 'צריך אינטרנט לשינוי קטגוריה.', unavailable: 'הקטגוריות לא נטענו.', retry: 'טעינה מחדש',
+    failed: 'הקטגוריה לא נשמרה.', saving: 'שומר קטגוריה…', rename: 'שומרים את השם החדש לפני בחירת קטגוריה.' },
+  en: { label: 'Category', automatic: (name: string) => `Automatic (${name})`, personal: 'Just for you.',
+    loading: 'Loading your categories…', offline: 'Connect to change the category.', unavailable: 'Categories didn’t load.', retry: 'Reload',
+    failed: 'Category didn’t save.', saving: 'Saving category…', rename: 'Save the new name first, then choose a category.' },
 };
 
 type Editor = { name: string; generation?: string; scope: Scope };
@@ -578,7 +578,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
         </div>
         {filter && <div className="category-filter-summary" role="status"><span>{t.filteredBy(categoryLabel(filter,language))}</span>
           <button className="quiet" type="button" onClick={() => {setFilter(null);shoppingTitle.current?.querySelector<HTMLButtonElement>('.category-filter .list-menu-trigger')?.focus();}}>{t.filterClear}</button></div>}
-        {filter && displayedItems.length === 0 ? <div className="empty"><Icon name="filter" size={24}/><strong>{t.filterEmpty}</strong></div> : list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong><span>{t.emptyHint}</span></div> :
+        {filter && displayedItems.length === 0 ? <div className="empty"><Icon name="filter" size={24}/><strong>{t.filterEmpty}</strong></div> : list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong></div> :
           <ul ref={activeList} className={`active-list${reorder.ghost ? ' direct-dragging' : ''}${reorder.preview?.before === null && !reorder.preview.after ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {displayedItems.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
               tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name || reorder.ghost?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}${reorder.preview?.after === item.name ? ' drop-after' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
@@ -610,7 +610,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
               }}><Icon name="chevron" size={22}/></button>}
           </div>
         </div>
-        {reusable.length > 0 && <p className="sr-only">{t.historyHint}</p>}
+        {canEdit && reusable.length > 0 && <p className="sr-only">{t.historyHint}</p>}
         {reusable.length > 0 && <ul id="history-items" className="history-list" aria-label={t.restorableItems}>
           {(historyExpanded ? bought : bought.slice(0, 3)).map(item =>
             <li key={item.name} ref={node => { if (node) rows.current.set(`history:${item.name}`, node); else rows.current.delete(`history:${item.name}`); }}>

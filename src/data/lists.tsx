@@ -41,14 +41,19 @@ export function captureInvitation(): Invitation | null {
   const appOnly = hash.has('appInvite');
   if (appOnly || hash.has('invite')) {
     const code = hash.get(appOnly ? 'appInvite' : 'invite') ?? '';
-    hash.delete('invite'); hash.delete('appInvite');
-    url.hash = hash.toString();
-    history.replaceState(history.state, '', url.toString());
-    if (uuid.test(code)) {
-      try { sessionStorage.setItem(inviteKey, appOnly ? `app:${code}` : code); } catch { /* Temporary storage is optional. */ }
-      return { code, appOnly };
+    const invitation = uuid.test(code) ? { code, appOnly } : null;
+    let saved = false;
+    try {
+      if (invitation) { sessionStorage.setItem(inviteKey, appOnly ? `app:${code}` : code); saved = true; }
+      else sessionStorage.removeItem(inviteKey);
+    } catch { /* Leave a valid link in the address bar if it cannot be saved. */ }
+    if (!invitation || saved) {
+      hash.delete('invite'); hash.delete('appInvite');
+      url.hash = hash.toString();
+      try { history.replaceState(history.state, '', url.toString()); }
+      catch { /* Some browsers disallow URL cleanup. The invitation still works. */ }
     }
-    return null;
+    return invitation;
   }
   try {
     const saved = sessionStorage.getItem(inviteKey) ?? '';
@@ -116,7 +121,6 @@ export function CreateListScreen({ onCreated, onBack }: { onCreated: (list: List
     finally { setBusy(false); }
   }
   return <>
-    <p>{t.createListHint}</p>
     <form className="new-list-form" onSubmit={submit}>
       <label htmlFor="new-list-name">{t.listName}</label>
       <input ref={field} id="new-list-name" required maxLength={60} dir="auto" autoComplete="off" value={name} disabled={busy} onChange={event => setName(event.target.value)}/>
@@ -216,7 +220,6 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const shareClose = useRef<HTMLButtonElement>(null);
   const [shareRole, setShareRole] = useState<ShareRole>('editor');
   const [share, setShare] = useState<{ result: 'choose' | 'error' | 'offline' | 'copied' | 'manual'; url?: string } | null>(null);
-  const labels = { owner: t.roleOwner, editor: t.roleEditor, reader: t.roleReader };
   useEffect(() => {
     if (!share) return;
     const dialog = shareDialog.current;
@@ -332,17 +335,15 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       </>}
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
     {canShare && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
-      aria-describedby={share?.result === 'copied' ? 'share-dialog-copy' : apiEnabled && share?.result==='choose' ? 'share-link-audience' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}>
+      aria-describedby={apiEnabled && share?.result==='choose' ? 'share-link-audience' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}>
       <h2 id="share-dialog-title">{shareTitle}</h2>
-      {apiEnabled && (share?.result==='choose' || share?.result==='copied' || share?.result==='manual') && <p id="share-link-audience" className="share-link-audience">{t.shareLinkAudience}</p>}
+      {apiEnabled && share?.result==='choose' && <p id="share-link-audience" className="share-link-audience">{t.shareLinkAudience}</p>}
       {share?.result === 'choose' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
         <label>{t.roleLabel}<select value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
           <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
         </select></label>
-        <p>{shareRole === 'reader' ? t.roleReaderHelp : t.roleEditorHelp}</p>
         <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
       </form>}
-      {share?.result === 'copied' && <p id="share-dialog-copy">{t.shareValidity} {apiEnabled && t.shareOnce} {t.roleLabel}: {labels[shareRole]}.</p>}
       {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
       {apiEnabled && share?.result==='choose' && <ShareAccessControls listId={current.id} disabled={blocked || busy}/>}

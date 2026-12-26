@@ -4,6 +4,18 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
+### Fixed
+
+- App and list invitations can still open when the browser blocks URL cleanup. If browser storage is unavailable, the invite survives a reload.
+- Show a message if the browser cannot start Google sign-in instead of leaving the invite screen blank.
+
+### Changed
+
+- Shortened Hebrew and English app text, including sharing, list creation, exporting, sign-in, categories, and status messages.
+- The share dialog keeps one short line for people and agents. The copy confirmation shows only “Link copied”.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

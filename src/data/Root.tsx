@@ -110,7 +110,6 @@ function Login({ callback, invitation }: { callback: SignInCallback; invitation:
   }
 
   if (invitation && googleEnabled && googleInviteEnabled) return <Gate title={invitation.appOnly ? t.appInviteTitle : t.inviteTitle} login>
-    <p className="signin-audience">{t.signInInviteOnly}</p>
     <p className="invite-note">{invitation.appOnly ? t.appInviteReceived : t.inviteGoogleListHint}</p>
     <GoogleInvite invitation={invitation}/>
   </Gate>;
@@ -288,7 +287,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     if (invitation && lists && !blocked.current && consumeAutoJoin(invitation)) void accept();
   }, [invitation, lists]);
   const pendingInvite = (locked: boolean) => invitation && !invitation.appOnly && <aside className="invite-card" aria-label={t.inviteTitle}>
-    <strong>{t.inviteTitle}</strong><p>{t.inviteSignIn}</p>
+    <strong>{t.inviteTitle}</strong>
     <div className="list-control-row">
       <button type="button" className="primary" disabled={joining || locked} onClick={() => void accept()}>{t.inviteAccept}</button>
       <button type="button" className="quiet" disabled={joining} onClick={() => { setInviteError(null); clearInvitation(); }}>{t.close}</button>
@@ -322,7 +321,6 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   }}/>;
   blocked.current = false;
   if (!invitation && !directoryFailed && lists && canStart) return <Gate title={t.emptyDirectoryTitle} greeting={greeting} userId={userId} empty>
-    <p>{t.emptyDirectoryHint}</p>
     <button type="button" className="primary empty-directory-create" onClick={() => setCreating(true)}><Icon name="plus" size={19}/>{t.createList}</button>
     {deleted && <p className="empty-directory-status" role="status"><Icon name="check" size={17}/>{t.listDeleted}</p>}
     <div className="empty-directory-account">

@@ -9,7 +9,7 @@ const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
 async function useManualOrder(page: Page) {
   await sortMenu(page).click();
-  await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  await page.getByRole('button',{name:'לפי הסדר הידני',exact:true}).click();
 }
 async function edit(page: Page, item: string) { await editTarget(page, item).click(); }
 
@@ -36,7 +36,7 @@ test('same exact name routes to current row, variants remain distinct', async ({
   }
   await entry(page).fill('חלב');
   await expect(page.getByRole('option', { name: /כבר ברשימה/ })).toHaveCount(3);
-  await page.getByRole('button', { name: 'מעבר לפריט הקיים' }).click();
+  await page.getByRole('button', { name: 'מעבר לפריט' }).click();
   await expect(row(page, 'חלב, כמות 2')).toBeFocused();
   await expect(page.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(6);
 });
@@ -139,7 +139,7 @@ test('cancel edits; revise quantity and note; remove without recording purchase'
   await edit(page, 'פסטה');
   await page.getByRole('button', { name: 'הגדלת כמות' }).click();
   await page.getByLabel('הערה', { exact: true }).fill('רק במבצע');
-  await page.getByRole('button', { name: 'חזור', exact:true }).click();
+  await page.getByRole('button', { name: 'חזרה', exact:true }).click();
   await expect(row(page, 'פסטה, כמות 1')).not.toContainText('רק במבצע');
   await edit(page, 'פסטה');
   await page.getByLabel('כמות', { exact: true }).fill('0');
@@ -338,7 +338,7 @@ test('English is left-to-right, survives an offline reload and preserves mixed-l
   await itemEntry.press('Enter');
   await expect(page.getByRole('status')).toHaveText('חלב שקדים was added to the list');
   await page.getByRole('button', { name: 'Edit חלב שקדים' }).click();
-  await page.getByRole('group', { name: 'Unit of measure' }).getByRole('button', { name: 'kg' }).click();
+  await page.getByRole('group', { name: 'Unit' }).getByRole('button', { name: 'kg' }).click();
   await page.getByLabel('Quantity', { exact: true }).fill('1.25');
   await page.getByLabel('Note', { exact: true }).fill('רק אם יש במבצע');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -369,7 +369,7 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   const editBananas = page.getByRole('button', { name: 'Edit Bananas' });
   await editBananas.click();
   await page.getByRole('form', { name: 'Edit Bananas' }).getByLabel('Item name', { exact: true }).fill('Milk');
-  await expect(page.getByText('An item already has this name.')).toBeVisible();
+  await expect(page.getByText('That name is already on the list.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await hasNoOverflow(page);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -440,7 +440,7 @@ test('alphabetical view keeps the manual order and frees space for names on mobi
   if (isMobile) await page.setViewportSize({ width: 320, height: 830 });
   await page.goto('/');await useManualOrder(page);
   const items = page.locator('.active-list .item-name');
-  const manual = page.getByRole('button', { name: 'נוכחי, לפי הסדר הידני' });
+  const manual = page.getByRole('button', { name: 'לפי הסדר הידני' });
   const alpha = page.getByRole('button', { name: 'מיון לפי א-ב' });
   await editTarget(page,'פסטה').press('Alt+Home');
   const expected=['פסטה','עגבניות שרי','חלב','לחם מחמצת'];
@@ -493,7 +493,7 @@ test('one uninterrupted touch holds and moves a row while a quick swipe still sc
     await expect(names).toHaveText(revised);await expect(page.locator('.drag-ghost,.editor,.sort-handle')).toHaveCount(0);
     await page.reload();await useManualOrder(page);await expect(names).toHaveText(revised);
     await names.first().tap();await expect(page.locator('.editor')).toBeVisible();
-    await page.getByRole('button',{name:'חזור',exact:true}).tap();
+    await page.getByRole('button',{name:'חזרה',exact:true}).tap();
     await page.locator('.active-list .check-button').first().tap();await expect(names).toHaveText(revised.slice(1));
     await hasNoOverflow(page);
   } finally {await cdp.detach();}
@@ -510,17 +510,17 @@ test('export previews the current view, copies text, downloads a file and prints
   const launcher = page.getByRole('button', { name: 'ייצוא רשימה', exact: true });
   await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'ייצוא הרשימה' });
-  const preview = dialog.getByLabel('תצוגה לפני ייצוא');
+  const preview = dialog.getByLabel('תצוגת ייצוא');
   await expect(preview).toHaveValue(/חלב.*כמות: 2[\s\S]*3% שומן[\s\S]*לחם מחמצת/);
   expect(await preview.inputValue()).not.toContain('בננות');
-  await dialog.getByLabel('לכלול גם פריטים שנקנו').check();
+  await dialog.getByLabel('לכלול גם מה שנקנה').check();
   await expect(preview).toHaveValue(/בננות.*כמות: 5[\s\S]*לא בשלות מדי/);
   const text = await preview.inputValue();
   await dialog.getByRole('button', { name: 'העתקה', exact: true }).click();
-  await expect(dialog.getByRole('status')).toHaveText('הרשימה הועתקה.');
+  await expect(dialog.getByRole('status')).toHaveText('הועתק.');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
   const download = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'הורדת טקסט' }).click();
+  await dialog.getByRole('button', { name: 'הורדה' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('supreme-list.txt');
   expect(await readFile((await file.path())!, 'utf8')).toBe(text + '\n');
@@ -546,12 +546,12 @@ test('local demo allows saving an exact bought name only after confirmation', as
   const save = editor.getByRole('button', { name: 'שמירה', exact: true });
   await expect(save).toBeEnabled();
   await save.click();
-  const dialog = page.getByRole('dialog', { name: 'החלפת פריט שנקנה' });
-  await expect(dialog).toContainText('קיים פריט בשם "בננות" ברשימת ה"נקנה" - להחליף בפריט הנוכחי?');
+  const dialog = page.getByRole('dialog', { name: 'להחליף פריט שנקנה?' });
+  await expect(dialog).toContainText('״בננות״ כבר ב״נקנה״. להחליף בפריט הזה?');
   await dialog.getByRole('button', { name: 'ביטול', exact: true }).click();
   await expect(history.getByRole('button', { name: 'החזרת בננות לרשימה' })).toBeVisible();
   await save.click();
-  await dialog.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await dialog.getByRole('button', { name: 'החלפה', exact: true }).click();
   await expect(row(page, 'בננות, כמות 1')).toBeVisible();
   await page.reload();
   await expect(row(page, 'בננות, כמות 1')).toBeVisible();
@@ -672,7 +672,7 @@ test('category sorting and filtering are separate flat views that leave saved or
   await snap('filtered');
   if(isMobile) await page.setViewportSize({width:320,height:840});
   await hasNoOverflow(page);
-  await sortMenu(page).click();await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  await sortMenu(page).click();await page.getByRole('button',{name:'לפי הסדר הידני',exact:true}).click();
   await expect(active).toHaveText(['גזר','אבוקדו','עגבניות שרי']);
   await page.getByRole('button',{name:'ניקוי סינון',exact:true}).click();
   await expect(active).toHaveText(manual);
@@ -680,7 +680,7 @@ test('category sorting and filtering are separate flat views that leave saved or
   await page.getByRole('button',{name:'לחם ומאפים',exact:true}).click();
   await expect(active).toHaveText(['לחם מחמצת']);
   await page.getByRole('button',{name:'סימון לחם מחמצת כנקנה',exact:true}).click();
-  await expect(page.getByText('אין פריטים בקטגוריה הזו',{exact:true})).toBeVisible();
+  await expect(page.getByText('אין כאן פריטים',{exact:true})).toBeVisible();
   await expect(history.first()).toHaveText('לחם מחמצת');
   await entry(page).fill('חלב');await entry(page).press('Enter');
   await expect(page.getByRole('button',{name:'ניקוי סינון',exact:true})).toHaveCount(0);
@@ -711,7 +711,7 @@ test('sort menu is identical across modes and direct hold-drag respects category
     await move(await coords(row(page,'טחינה, כמות 1'),.2));await expect(row(page,'טחינה, כמות 1')).toHaveClass(/drop-before/);
     await up();await expect(active).toHaveText(sorted.map(name=>name==='טחינה'?'אורז':name==='אורז'?'טחינה':name));
     await expect(page.locator('.drag-ghost,.sort-handle,.editor')).toHaveCount(0);
-    await sort.click();await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+    await sort.click();await page.getByRole('button',{name:'לפי הסדר הידני',exact:true}).click();
     await expect(active).toHaveText(['אורז','גזר','טחינה','עגבניות שרי','חלב','פסטה','לחם מחמצת']);
     await editTarget(page,'חלב').press('Alt+Home');
     await expect(active).toHaveText(['חלב','אורז','גזר','טחינה','עגבניות שרי','פסטה','לחם מחמצת']);
@@ -726,7 +726,7 @@ test('open item replaces its X with Back and leaves Delete next to Save in eithe
   await expect(pasta.getByRole('button',{name:'הסר פסטה',exact:true})).toBeVisible();
   await editPasta.click();
   const form=pasta.getByRole('form',{name:'עריכת פסטה'});
-  const back=pasta.getByRole('button',{name:'חזור',exact:true});
+  const back=pasta.getByRole('button',{name:'חזרה',exact:true});
   await expect(back).toBeVisible();
   await expect(pasta.getByRole('button',{name:'הסר פסטה',exact:true})).toHaveCount(0);
   await expect(form.getByRole('button',{name:'שמירה',exact:true})).toBeVisible();
@@ -747,7 +747,7 @@ test('open item replaces its X with Back and leaves Delete next to Save in eithe
   await bought.getByRole('button',{name:'עריכת בננות',exact:true}).click();
   const boughtForm=bought.getByRole('form',{name:'עריכת בננות'});
   await expect(bought.getByRole('button',{name:'הסר בננות',exact:true})).toHaveCount(0);
-  await bought.getByRole('button',{name:'חזור',exact:true}).click();
+  await bought.getByRole('button',{name:'חזרה',exact:true}).click();
   await expect(bought.getByRole('button',{name:'החזרת בננות לרשימה',exact:true})).toBeVisible();
   await bought.getByRole('button',{name:'עריכת בננות',exact:true}).click();
   await boughtForm.getByRole('button',{name:'מחיקה',exact:true}).click();
@@ -776,7 +776,7 @@ test('categories are the default on opening a list and never rewrite its manual 
   if(isMobile) { await page.setViewportSize({width:320,height:850});await hasNoOverflow(page); }
   await sortMenu(page).click();
   await expect(page.getByRole('button',{name:'לפי קטגוריות',exact:true})).toHaveAttribute('aria-pressed','true');
-  await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  await page.getByRole('button',{name:'לפי הסדר הידני',exact:true}).click();
   await expect(active).toHaveText(manual);
   await sortMenu(page).click();await page.getByRole('button',{name:'מיון לפי א-ב',exact:true}).click();
   await expect(active).toHaveText(['אפונה קפואה','גבינה ארוזה','גזר ארוז','טונה בשימורים','עגבניות שרי']);

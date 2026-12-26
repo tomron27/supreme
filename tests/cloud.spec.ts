@@ -28,7 +28,7 @@ const topMenu = (page: Page) => page.getByRole('button', { name: /^(פעולות
 const sortMenu = (page: Page) => page.getByRole('button', { name: 'מיון', exact: true });
 async function useManualOrder(page: Page) {
   await sortMenu(page).click();
-  await page.getByRole('button',{name:'נוכחי, לפי הסדר הידני',exact:true}).click();
+  await page.getByRole('button',{name:'לפי הסדר הידני',exact:true}).click();
 }
 async function openSettings(page: Page) {
   await topMenu(page).click();
@@ -446,7 +446,7 @@ async function login(page: Page, email: string, wrongLinkFirst = false) {
     const invalid = await requestLink();
     invalid.searchParams.set('code', 'bad-link');
     await page.goto(invalid.href);
-    await expect(page.getByRole('alert')).toContainText('קישור הכניסה כבר לא תקף');
+    await expect(page.getByRole('alert')).toContainText('הקישור פג');
     expect(new URL(page.url()).search).toBe('');
   }
   const valid = await requestLink();
@@ -499,19 +499,19 @@ test('login makes invitation-only access clear and treats an expected signup den
   await backend.connect(context);
   if(isMobile) await page.setViewportSize({width:320,height:780});
   await page.goto(site);
-  await expect(page.getByText('הכניסה למוזמנים בלבד.',{exact:true})).toBeVisible();
+  await expect(page.getByText('כניסה בהזמנה בלבד.',{exact:true})).toBeVisible();
   await page.locator('.signin-login').screenshot({path:testInfo.outputPath(isMobile?'invite-only-start-android.png':'invite-only-start-desktop.png')});
   await page.evaluate(()=>sessionStorage.setItem('supreme:google-attempt:v1',String(Date.now())));
   const params=new URLSearchParams({error:'server_error',error_description:'This app requires an invitation and an available account slot.'});
   await page.goto(`${site}/?${params}`);
-  await expect(page.getByRole('status')).toContainText('כדי להצטרף, פותחים את קישור ההזמנה.');
+  await expect(page.getByRole('status')).toContainText('פותחים את קישור ההזמנה כדי להצטרף.');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect.poll(()=>new URL(page.url()).search).toBe('');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
   await page.locator('.signin-login').screenshot({path:testInfo.outputPath(isMobile?'invite-only-denied-android.png':'invite-only-denied-desktop.png')});
   await page.evaluate(()=>sessionStorage.setItem('supreme:google-attempt:v1',String(Date.now())));
   await page.goto(`${site}/?error=server_error&error_description=another+temporary+failure`);
-  await expect(page.getByRole('alert')).toContainText('אפשר לנסות שוב.');
+  await expect(page.getByRole('alert')).toContainText('לא הצלחנו להיכנס עם Google.');
 });
 
 test('independent signed-in browsers sync quantity, notes and history over realtime', async ({ browser, context, page, isMobile }) => {
@@ -625,7 +625,7 @@ test('tap the row to edit; checkbox buys and X removes only from its section', a
   await expect(restore).toBeVisible();
   await bought.getByRole('button', { name: 'עריכת גבינה', exact: true }).click();
   await page.locator('.editor').getByLabel('שם הפריט', { exact: true }).fill('ביצה');
-  await expect(page.getByText('כבר יש פריט בשם הזה.')).toBeVisible();
+  await expect(page.getByText('השם הזה כבר ברשימה.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'שמירה' })).toBeDisabled();
   await restore.click();
   await expect(restore).toHaveCount(0);
@@ -655,11 +655,11 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
   const decision = page.getByRole('dialog');
   await expect(decision).toContainText('כבר יש ברשימה פריט בשם בננה');
   await decision.screenshot({ path: testInfo.outputPath(isMobile?'duplicate-android.png':'duplicate-desktop.png') });
-  await decision.getByRole('button', { name: 'מעבר לפריט הקיים' }).click();
+  await decision.getByRole('button', { name: 'מעבר לפריט' }).click();
   await expect(row(page, 'בננה, כמות 1')).toBeFocused();
   await expect(row(page, 'בננות, כמות 1')).toHaveCount(0);
   await add(page, 'בננות');
-  await decision.getByRole('button', { name: 'הוספת פריט נפרד' }).click();
+  await decision.getByRole('button', { name: 'הוספה בנפרד' }).click();
   await expect(row(page, 'בננות, כמות 1')).toBeVisible();
   await add(page, 'עגבניות');
   await add(page, 'עגבניות שרי');
@@ -680,19 +680,19 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   await pencil.click();
   const form=page.getByRole('form',{name:'עריכת חלב'});
   await expect(pencil).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: 'חזור', exact:true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'חזרה', exact:true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'הסר חלב', exact:true })).toHaveCount(0);
   await expect(form.getByLabel('כמות',{exact:true})).toBeFocused();
   await page.locator('[data-sort-item="חלב"]').screenshot({path:testInfo.outputPath(isMobile?'single-remove-android.png':'single-remove-desktop.png')});
   await form.getByLabel('שם הפריט',{exact:true}).fill('בננות');
   await form.getByRole('button',{name:'שמירה',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'כבר יש פריט בשם דומה'});
+  const dialog=page.getByRole('dialog',{name:'שם דומה כבר ברשימה'});
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('לשמור בכל זאת בשם בננות');
+  await expect(dialog).toContainText('לשמור בשם בננות');
   await dialog.screenshot({path:testInfo.outputPath(isMobile?'ui-rename-android.png':'ui-rename-desktop.png')});
   await dialog.getByRole('button',{name:'חזרה לעריכה'}).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button',{name:'חזור',exact:true}).click();
+  await page.getByRole('button',{name:'חזרה',exact:true}).click();
   await expect(editTarget(page, 'חלב')).toBeFocused();
   await expect(form).toHaveCount(0);
   await openSettings(page);
@@ -732,7 +732,7 @@ test('diagnostic export contains operation outcomes but not emails or grocery co
     expect.objectContaining({ event: 'list.write', outcome: 'applied', action: 'edit', operationId: expect.any(String) }),
   ]));
   await page.getByRole('button', { name: 'ניקוי מהמכשיר' }).click();
-  await expect(page.getByText('היומן נוקה מהמכשיר.')).toBeVisible();
+  await expect(page.getByText('היומן נוקה.')).toBeVisible();
 });
 
 test('English covers sign-in, diagnostics, list status and sign-out without losing the preference', async ({ context, page }, testInfo) => {
@@ -749,15 +749,15 @@ test('English covers sign-in, diagnostics, list status and sign-out without losi
   await page.getByText('Diagnostics', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Download log' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear from device' }).click();
-  await expect(page.getByRole('status')).toHaveText('The log was cleared from this device.');
+  await expect(page.getByRole('status')).toHaveText('Log cleared.');
   await page.getByLabel('Email address').fill(buyer);
   await page.getByRole('button', { name: 'Send sign-in link' }).click();
-  await expect(page.getByText(/Open it on the same device and in the same browser/)).toBeVisible();
+  await expect(page.getByText(/Open it on this device in this browser/)).toBeVisible();
   await page.goto(`${site}/?code=test-${buyer}`);
   await expect(page.getByRole('heading', { name: 'Shopping list' })).toBeVisible();
   await expect(page.locator('.topbar .device')).toHaveCount(0);
   await expect(page.getByText('Shared list', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Your list is empty')).toBeVisible();
+  await expect(page.getByText('The list is empty')).toBeVisible();
   await openSettings(page);
   await expect(page.locator('.signed-in')).toHaveText('Hi, Tom');
   await expect(page.locator('.compact-stage-note')).toHaveText('Staging');
@@ -792,9 +792,9 @@ test('owner creates and switches lists, shares with one verified Google account,
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:site});
   const share = page.getByRole('button', { name: 'העתקת קישור לשיתוף', exact: true });
   await share.click();
-  await page.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
+  await page.getByRole('button',{name:'העתקת קישור',exact:true}).click();
   const copied=page.getByRole('dialog',{name:'הקישור הועתק'});
-  await expect(copied.getByText(/בתוקף ל-7 ימים/)).toBeVisible();
+  await expect(copied.locator('p')).toHaveCount(0);
   await expect(copied.getByRole('button',{name:'סגירה'})).toBeFocused();
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 790 });
@@ -850,7 +850,7 @@ test('owner creates and switches lists, shares with one verified Google account,
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
     await share.click();
-    await page.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
+    await page.getByRole('button',{name:'העתקת קישור',exact:true}).click();
     await expect(copied).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(copied).toHaveCount(0);
@@ -875,13 +875,15 @@ test('one share popup links a person or an AI agent once and manages past access
   const shareDone=page.getByRole('dialog',{name:'הקישור הועתק',exact:true});
   async function copy(role:'editor'|'reader') {
     await listShare.click();
-    await expect(popup.locator('.share-link-audience')).toContainText('שותף או סוכן AI');
-    const access=popup.getByRole('combobox',{name:'רמת הרשאה',exact:true});
+    await expect(popup.locator('.share-link-audience')).toContainText('שותף או לסוכן AI');
+    const access=popup.getByRole('combobox',{name:'הרשאה',exact:true});
     await expect(access).toHaveValue('editor');
     await expect(access.locator('option')).toHaveCount(2);
     await access.selectOption(role);
-    await popup.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
-    await expect(shareDone).toContainText('לשימוש חד-פעמי');
+    await popup.getByRole('button',{name:'העתקת קישור',exact:true}).click();
+    await expect(shareDone.getByRole('heading')).toHaveText('הקישור הועתק');
+    await expect(shareDone.locator('p')).toHaveCount(0);
+    if(role==='editor') await page.screenshot({path:testInfo.outputPath('unified-share-copied-he.png')});
     const clipboard=await page.evaluate(()=>navigator.clipboard.readText());
     expect(clipboard).toMatch(new RegExp(`^${site.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}/#invite=[a-f0-9-]+$`));
     expect(clipboard).not.toContain('sup_v1_');
@@ -921,11 +923,11 @@ test('one share popup links a person or an AI agent once and manages past access
   const unused=await copy('reader');
   await listShare.click();
   await page.screenshot({path:testInfo.outputPath('unified-share-popup-he.png')});
-  await popup.getByText('ניהול קישורים וסוכנים',{exact:true}).click();
+  await popup.getByText('קישורים וסוכנים',{exact:true}).click();
   const active=popup.getByRole('region',{name:'סוכנים מחוברים'});
   await expect(active.getByText('Earlier helper',{exact:true})).toBeVisible();
   await expect(active.getByText('סוכן AI',{exact:true})).toBeVisible();
-  await expect(popup.getByRole('link',{name:'הוראות חיבור לסוכן'})).toHaveAttribute('href','/agent.html');
+  await expect(popup.getByRole('link',{name:'עזרה לסוכני AI'})).toHaveAttribute('href','/agent.html');
   await page.screenshot({path:testInfo.outputPath('unified-share-management-he.png')});
   await popup.getByRole('button',{name:'ביטול קישור קורא',exact:true}).click();
   await expect(popup.getByRole('status')).toContainText('הקישור בוטל');
@@ -961,7 +963,7 @@ test('only the owner can confirm list deletion, and members can create after the
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'למחוק את הרשימה?'});
     await expect(dialog).toContainText('רשימת הקניות');
-    await expect(dialog).toContainText('כולל מה שכבר נקנה');
+    await expect(dialog).toContainText('כולל מה שנקנה');
     await expect(dialog.getByRole('button',{name:'ביטול',exact:true})).toBeFocused();
     await page.screenshot({path:testInfo.outputPath(isMobile?'delete-list-mobile.png':'delete-list-desktop.png')});
     await dialog.getByRole('button',{name:'ביטול',exact:true}).click();
@@ -969,13 +971,13 @@ test('only the owner can confirm list deletion, and members can create after the
     expect(backend.deleteCalls).toBe(0);
     await controls.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
     await dialog.getByRole('button',{name:'מחיקת רשימה',exact:true}).click();
-    await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'עוד אין רשימות'})).toBeVisible();
     await page.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-after-delete-android.png':'empty-after-delete-desktop.png')});
     expect(backend.deleteCalls).toBe(1);
     await expect.poll(()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('supreme:shared:')))).toEqual([]);
     // Another device refreshes its own directory and can't access the deleted data.
     await peer.reload();
-    await expect(peer.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    await expect(peer.getByRole('heading',{name:'עוד אין רשימות'})).toBeVisible();
     if(isMobile) await peer.setViewportSize({width:320,height:790});
     await expect.poll(()=>peer.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
     await peer.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-android.png':'empty-desktop.png')});
@@ -984,7 +986,7 @@ test('only the owner can confirm list deletion, and members can create after the
     await peer.getByLabel('שם הרשימה',{exact:true}).fill('New private list');
     await peer.getByRole('button',{name:'יצירת רשימה'}).click();
     await expect(peer.getByRole('heading',{name:'New private list'})).toBeVisible();
-    await expect(page.getByRole('heading',{name:'אין עדיין רשימות קניות'})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'עוד אין רשימות'})).toBeVisible();
     await page.locator('.empty-directory').screenshot({path:testInfo.outputPath(isMobile?'empty-after-delete-android.png':'empty-after-delete-desktop.png')});
   } finally { await editor.close(); }
 });
@@ -1021,7 +1023,7 @@ test('touch drag or keyboard reorders the same list across browsers and persists
     await expect(active(page)).toHaveText(['Apples','Bread','Cheese']);
     await expect(active(friend)).toHaveText(['Cheese','Apples','Bread']);
     await sortMenu(page).click();
-    await page.getByRole('button', { name:'נוכחי, לפי הסדר הידני', exact:true }).click();
+    await page.getByRole('button', { name:'לפי הסדר הידני', exact:true }).click();
     await expect(active(page)).toHaveText(['Cheese','Apples','Bread']);
     if (isMobile) await page.screenshot({ path: testInfo.outputPath('touch-order-android.png') });
     await friend.reload();await useManualOrder(friend);
@@ -1041,6 +1043,40 @@ test('touch drag or keyboard reorders the same list across browsers and persists
 });
 
 
+for (const kind of ['appInvite', 'invite']) test(`invite still opens with restricted browser features: ${kind}`, async ({page, context}, testInfo) => {
+  await server().connect(context);
+  await installGoogleInviteFixture(context);
+  await context.addInitScript(() => {
+    History.prototype.replaceState = () => { throw new DOMException('URL cleanup denied', 'SecurityError'); };
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'supreme:invite:v1' && new URL(location.href).searchParams.has('noStorage')) throw new DOMException('Session storage denied', 'SecurityError');
+      write.call(this, key, value);
+    };
+  });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const heading = page.getByRole('heading', {name:kind==='appInvite'?'הזמנה ל-Supreme':'הזמנה לרשימת קניות',exact:true});
+  const continueGoogle = page.getByRole('button', {name:'המשך עם Google',exact:true});
+  const fixture = '11111111-2222-4333-8444-555555555555';
+  await page.goto(`${site}/#${kind}=${fixture}`);
+  await expect(heading).toBeVisible();
+  await expect(continueGoogle).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('invite-landing.png')});
+  expect(new URL(page.url()).hash).toContain(fixture);
+  await page.goto(`${site}/?noStorage#${kind}=${fixture}`);
+  await page.reload();
+  await expect(heading).toBeVisible();
+  await expect(continueGoogle).toBeVisible();
+  expect(new URL(page.url()).hash).toContain(fixture);
+  await page.addInitScript(() => Object.defineProperty(crypto, 'subtle', {value:undefined}));
+  await page.reload();
+  await expect(heading).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Google לא נטען.');
+  await expect(page.getByRole('button',{name:'לנסות שוב',exact:true})).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('onboarder copies an app-only Google invite, admits one account, and shares no list', async ({page, context, browser, isMobile}, testInfo) => {
   const backend=server();
   await backend.connect(context);
@@ -1049,7 +1085,7 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
   await add(page,'Private sample');
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
   await openSettings(page);
-  await page.getByRole('button',{name:'הזמנת משתמש',exact:true}).click();
+  await page.getByRole('button',{name:'הזמנה לאפליקציה',exact:true}).click();
   const copied=page.getByRole('dialog',{name:'קישור ההזמנה הועתק'});
   await expect(copied.getByText(/בלי לשתף רשימות/)).toBeVisible();
   await page.screenshot({path:testInfo.outputPath(`app-inviter-${isMobile?'android':'desktop'}.png`)});
@@ -1072,7 +1108,7 @@ test('onboarder copies an app-only Google invite, admits one account, and shares
     await expect(friend.locator('.empty-directory')).toBeVisible();
     await expect(friend.getByRole('button',{name:'הצטרפות לרשימה'})).toHaveCount(0);
     await expect(friend.getByText('Private sample')).toHaveCount(0);
-    await expect(friend.getByRole('button',{name:'הזמנת משתמש',exact:true})).toHaveCount(0);
+    await expect(friend.getByRole('button',{name:'הזמנה לאפליקציה',exact:true})).toHaveCount(0);
     expect(otp).toBe(0);
     const other=await second.newPage(); await other.goto(link);
     await expect(other.getByRole('button', {name:'המשך עם Google',exact:true})).toBeVisible();
@@ -1097,7 +1133,8 @@ for (const [appOnly,registered] of [[false,false],[true,false],[false,true]]) te
   await add(page,'Only with a list invite');
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:site});
   if(appOnly) await openSettings(page);
-  await page.getByRole('button',{name:appOnly?'הזמנת משתמש':'העתקת קישור לשיתוף',exact:true}).click();
+  await page.getByRole('button',{name:appOnly?'הזמנה לאפליקציה':'העתקת קישור לשיתוף',exact:true}).click();
+  if(!appOnly) await page.getByRole('button',{name:'העתקת קישור',exact:true}).click();
   await expect(page.getByRole('dialog', { name:appOnly?'קישור ההזמנה הועתק':'הקישור הועתק',exact:true })).toBeVisible();
   const url=await page.evaluate(()=>navigator.clipboard.readText());
   expect(new URL(url).hash).toMatch(appOnly ? /^#appInvite=/ : /^#invite=/);
@@ -1137,8 +1174,8 @@ test('rename to exact bought name can be canceled or confirmed without keeping t
   const save = editor.getByRole('button', { name: 'שמירה', exact: true });
   await expect(save).toBeEnabled();
   await save.click();
-  const dialog = page.getByRole('dialog', { name: 'החלפת פריט שנקנה' });
-  await expect(dialog).toContainText('קיים פריט בשם "טחינה" ברשימת ה"נקנה" - להחליף בפריט הנוכחי?');
+  const dialog = page.getByRole('dialog', { name: 'להחליף פריט שנקנה?' });
+  await expect(dialog).toContainText('״טחינה״ כבר ב״נקנה״. להחליף בפריט הזה?');
   await page.evaluate(() => document.fonts.ready);
   await dialog.screenshot({ path: testInfo.outputPath(isMobile ? 'replace-bought-mobile.png' : 'replace-bought-desktop.png') });
   const original = structuredClone(backend.snapshot);
@@ -1147,7 +1184,7 @@ test('rename to exact bought name can be canceled or confirmed without keeping t
   await expect(editor.getByLabel('שם הפריט', { exact: true })).toHaveValue('טחינה');
   expect(backend.snapshot).toEqual(original);
   await save.click();
-  await dialog.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await dialog.getByRole('button', { name: 'החלפה', exact: true }).click();
   await expect(row(page, 'טחינה, כמות 3')).toContainText('הערה חדשה');
   await expect.poll(() => backend.snapshot.items.length).toBe(1);
   expect(backend.snapshot.items[0]).toMatchObject({ name: 'טחינה', active: true, quantity: 3, note: 'הערה חדשה', purchases: [], lastBought: null });
@@ -1224,7 +1261,7 @@ test('category overrides follow one user to another browser without changing a s
     await expect(secondBrowser.locator('.category-result')).toContainText('חטיפים ומתוקים');
     const member=await open(friend);
     await expect(member.locator('.category-result')).toContainText('מזווה ובישול');
-    await expect(member.locator('.category-result')).toContainText('שיוך מובנה');
+    await expect(member.locator('.category-result')).toContainText('אוטומטי');
     await secondBrowser.getByRole('button',{name:'הסרת שיוך אישי',exact:true}).click();
     await expect(secondBrowser.locator('.category-result')).toContainText('מזווה ובישול');
     expect(backend.snapshot).toEqual(original);
@@ -1340,7 +1377,7 @@ test('offline reopen keeps explicit Uncategorized per account, then refreshes th
   await context.setOffline(false);
   await expect(category()).toHaveValue('snacks');
   await expect(category()).toBeEnabled();
-  await page.getByRole('button', { name: 'חזור', exact: true }).click();
+  await page.getByRole('button', { name: 'חזרה', exact: true }).click();
   await expect(icon()).toHaveAttribute('data-category', 'snacks');
   await page.screenshot({ path: testInfo.outputPath('personal-categories-reconnected.png') });
 
@@ -1405,7 +1442,7 @@ test('holding an add-menu suggestion adds or restores and opens the regular edit
     await expect(editor.getByRole('button',{name:'מחיקה',exact:true})).toHaveClass('edit-delete');
     await page.screenshot({path:testInfo.outputPath('held-suggestion-opens-editor.png')});
     await editor.getByLabel('הערה',{exact:true}).fill('לא לשמור את הטיוטה');
-    await page.getByRole('button',{name:'חזור',exact:true}).click();
+    await page.getByRole('button',{name:'חזרה',exact:true}).click();
     await expect(editor).toHaveCount(0);
     await expect(row(page,`${held}, כמות 1`)).not.toContainText('לא לשמור את הטיוטה');
     await expect.poll(() => backend.snapshot.items.filter(item => item.name === held).length).toBe(1);
@@ -1422,7 +1459,7 @@ test('holding an add-menu suggestion adds or restores and opens the regular edit
     // The behavior is for suggestions, not direct taps on the list itself.
     await editTarget(page, ordinary).click();
     await expect(page.getByRole('form', {name:`עריכת ${ordinary}`,exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'חזור',exact:true}).click();
+    await page.getByRole('button',{name:'חזרה',exact:true}).click();
 
     await press(held); // Already active: edit in place without adding a duplicate.
     await expect(editor).toBeVisible();
@@ -1602,8 +1639,8 @@ test('touch check is opt-in, contains only event categories, and stops after dow
   if (isMobile) await page.setViewportSize({ width: 320, height: 760 });
   const dialog = page.getByRole('dialog', { name: 'הגדרות חשבון', exact: true });
   const details = dialog.locator('.diagnostics');
-  const start = details.getByRole('button', { name: 'התחלת בדיקת לחיצה', exact: true });
-  const download = details.getByRole('button', { name: 'הורדת בדיקת לחיצה', exact: true });
+  const start = details.getByRole('button', { name: 'בדיקת לחיצה', exact: true });
+  const download = details.getByRole('button', { name: 'הורדת הבדיקה', exact: true });
   const closeSettings = () => dialog.getByRole('button', { name: 'סגירה', exact: true }).click();
   const showCheck = async () => {
     await openSettings(page);
@@ -1637,7 +1674,7 @@ test('touch check is opt-in, contains only event categories, and stops after dow
   else await page.mouse.up();
   const editor = page.getByRole('form', { name: `עריכת ${chosen}`, exact: true });
   await expect(editor).toBeVisible();
-  await page.getByRole('button', { name: 'חזור', exact: true }).click();
+  await page.getByRole('button', { name: 'חזרה', exact: true }).click();
   await showCheck();
   const received = page.waitForEvent('download');
   await download.click();
@@ -1749,11 +1786,17 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     }
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(isMobile ? 320 : 1440);
     await page.screenshot({ path: testInfo.outputPath(`list-icons-${rtl ? 'he' : 'en'}.png`) });
+    await toolbar.getByRole('button', {name:labels[0],exact:true}).click();
+    const sharePopup = page.getByRole('dialog',{name:labels[0],exact:true});
+    await expect(sharePopup.locator('.share-link-audience')).toHaveText(rtl ? 'אותו קישור, לשותף או לסוכן AI.' : 'One link for a person or an AI agent.');
+    await page.screenshot({path:testInfo.outputPath(`copy-pass-share-${rtl?'he':'en'}.png`)});
+    await sharePopup.getByRole('button',{name:rtl?'סגירה':'Close',exact:true}).click();
     const exportButton = toolbar.getByRole('button', { name: labels[1], exact: true });
     await exportButton.click();
     const dialog = page.getByRole('dialog', { name: rtl ? 'ייצוא הרשימה' : 'Export list', exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('textarea')).toHaveValue(/תפוחים לבדיקה/);
+    await page.screenshot({path:testInfo.outputPath(`copy-pass-export-${rtl?'he':'en'}.png`)});
     await page.keyboard.press('Escape');
     await expect(exportButton).toBeFocused();
     if (rtl) {
@@ -1778,9 +1821,9 @@ test('autocomplete ranks Bought above catalog and keeps typed text as an explici
   const options = page.locator('.choices [role="option"]');
   await expect(options.first()).toHaveAccessibleName(/שמן זית נקנה בעבר/);
   await expect(options.nth(1)).toHaveAccessibleName(/שמן שומשום כבר ברשימה/);
-  await expect(options.getByText('הצעה מהקטלוג').first()).toBeVisible();
+  await expect(options.getByText('מהקטלוג').first()).toBeVisible();
   await expect(options.last().locator('bdi').first()).toHaveText('שמן');
-  await expect(options.last()).toContainText('הוספת פריט חדש');
+  await expect(options.last()).toContainText('פריט חדש');
   expect(await options.count()).toBeLessThanOrEqual(6);
   await expect(options.locator('bdi').getByText('שמן זית', { exact: true })).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('catalog-autocomplete-he.png') });
@@ -1972,11 +2015,11 @@ test('editor shares a reader link and exports, reader only views, and owner can 
     await page.keyboard.press('Escape');
     await share.click();
     const dialog=page.getByRole('dialog',{name:'העתקת קישור לשיתוף',exact:true});
-    await expect(dialog.getByRole('combobox',{name:'רמת הרשאה',exact:true})).toHaveValue('editor');
-    await dialog.getByRole('combobox',{name:'רמת הרשאה',exact:true}).selectOption('reader');
+    await expect(dialog.getByRole('combobox',{name:'הרשאה',exact:true})).toHaveValue('editor');
+    await dialog.getByRole('combobox',{name:'הרשאה',exact:true}).selectOption('reader');
     await page.screenshot({path:testInfo.outputPath('roles-share-he.png')});
-    await dialog.getByRole('button',{name:'העתקת קישור הזמנה',exact:true}).click();
-    await expect(page.getByRole('dialog',{name:'הקישור הועתק',exact:true})).toContainText('קורא');
+    await dialog.getByRole('button',{name:'העתקת קישור',exact:true}).click();
+    await expect(page.getByRole('dialog',{name:'הקישור הועתק',exact:true})).toBeVisible();
     const link=await page.evaluate(()=>navigator.clipboard.readText());
     await peer.goto(link);
     await peer.getByRole('button',{name:'הצטרפות לרשימה'}).click();
