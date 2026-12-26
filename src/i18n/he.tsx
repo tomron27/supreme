@@ -33,7 +33,7 @@ export const he: Messages = {
   createList: "רשימה חדשה",
   listName: "שם הרשימה",
   manageInvite: "העתקת קישור לשיתוף",
-  shareLinkAudience: "ניתן לשתף את הרשימה עם האדם או סוכן הAI האהוב עליך",
+  shareLinkAudience: "ניתן לשתף את הרשימה עם האדם או סוכן הAI האהוב עליך.",
   shareAccessTitle: "קישורים וסוכנים",
   shareRetry: "לנסות שוב",
   shareAccessLoading: "רק רגע…",
