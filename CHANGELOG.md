@@ -4,6 +4,16 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Added
+
+- A single role-based list share link can be redeemed once, either by a person in the app or by an AI agent. The share popup can cancel unused links and disconnect agents.
+
+### Removed
+
+- The separate agent connection area and the access-level badge under the list name. Existing agent credentials still work and can be managed in the share popup.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

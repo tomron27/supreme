@@ -46,10 +46,10 @@ export const spec={
   servers:[{url:'/api/v1'}],externalDocs:{url:'/agent-api.md',description:'Setup, permissions, and examples'},
   security:[{agentKey:[]}],components:{securitySchemes:{agentKey:{type:'http',scheme:'bearer',description:'Use the access key issued for this list. Never place it in a URL.'}}},
   paths:{
-    '/agent-setup':{post:{...post('redeemAgentSetup','Exchange a one-time setup link for a private access key',
-      object({code:string({pattern:'^sup_setup_[0-9a-f]{64}$',description:'Code from the original agent setup URL fragment. Do not place it in a request URL.'})}),
+    '/agent-setup':{post:{...post('redeemAgentSetup','Exchange a one-time list share link for a private access key',
+      object({code:{oneOf:[uuid,string({pattern:'^sup_setup_[0-9a-f]{64}$'})],description:'The UUID from the #invite fragment of a unified share link, or the code from an older #setup link. Do not place it in a request URL.'}}),
       object({accessToken:string({writeOnly:false,description:'Private bearer credential. Store it securely; never show it in chat or logs.'}),tokenType:{const:'Bearer'},listId:uuid,role})),
-      security:[],description:'Only POST redeems a setup code. The code is usable once within five minutes. Store the returned key securely, and use it only at this HTTPS origin.'}},
+      security:[],description:'Only POST consumes the link. A unified invite can be accepted once by a person or exchanged once by an agent within seven days. Legacy setup codes are usable once in five minutes. A 409 connection_limit means the link was not consumed. Store the returned key securely and use it only at this HTTPS origin.'}},
     '/lists':{get:get('listAccessibleLists','Find the one list authorized by this key',object({lists:array(object({id:uuid,name:string(),role}))}))},
     '/lists/{listId}':{parameters:listParam,get:get('readList','Read the list, items, and current generations',snapshot)},
     '/lists/{listId}/export':{parameters:listParam,get:get('exportList','Export the list name and snapshot (Editor with export permission)',object({name:string(),list:snapshot}))},

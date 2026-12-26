@@ -14,12 +14,13 @@
 <h1>Connect an agent to Supreme</h1>
 <p>The Supreme API lets an agent work with one shopping list without opening the app or signing in as a person. Editor is the default; Reader can only view. Agents cannot own, rename or delete a list.</p>
 <a class="primary" href="/agent-api.json">OpenAPI schema (JSON)</a>
-<h2>One-time setup link</h2>
+<h2>Use the list's share link</h2>
 <ol>
-<li>Use the original setup URL. Read the code after <code>#setup=</code>. Opening or previewing this page does not use the link.</li>
-<li>On the same HTTPS origin, send <code>POST /api/v1/agent-setup</code> with <code>Content-Type: application/json</code> and <code>{"code":"&lt;code from the URL fragment&gt;"}</code>. The code works once within five minutes. Do not send it in a query string.</li>
-<li>Securely save the returned <code>accessToken</code> without displaying it, then use <code>Authorization: Bearer &lt;accessToken&gt;</code> for API requests. The response includes your <code>listId</code> and <code>role</code>. Do not redeem a setup link if you cannot keep the key private.</li>
+<li>Ask the user to pick Editor or Reader in the list's Share popup and send you the copied link. The same link works for a person or an agent, whichever redeems it first. Opening it does not use it.</li>
+<li>Read the UUID after <code>#invite=</code> in the original HTTPS link. On that same origin, send <code>POST /api/v1/agent-setup</code> with <code>Content-Type: application/json</code> and <code>{"code":"&lt;UUID from the invitation fragment&gt;"}</code>. Never pass the link or code in a query string or to another site.</li>
+<li>Securely save the returned <code>accessToken</code> without displaying it, then use <code>Authorization: Bearer &lt;accessToken&gt;</code> for API requests. The response includes your <code>listId</code> and <code>role</code>. Do not redeem a share link if you cannot keep the key private.</li>
 </ol>
+<p>Older dedicated setup links still work within their original expiry. In that case use the <code>sup_setup_…</code> code after <code>#setup=</code> instead of an invitation UUID.</p>
 <p>Already connected? Use your existing key with <a href="/api/v1/lists"><code>GET /api/v1/lists</code></a>. The access key stays active until disconnected.</p>
 <p><a href="/agent-api.md">Full API reference</a></p>
 </main></body>

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
-import { ApiCredentials } from './ApiCredentials';
 import { Icon } from '../art';
 import { AppVersion, TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
@@ -10,7 +9,7 @@ import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
 import { useLocalList } from './local';
 import { discardGestureTrace, hasGestureTrace, startGestureTrace, takeGestureTrace } from './gestureTrace';
-import { apiEnabled, client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
+import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
 import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import { consumeAutoJoin, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
@@ -164,7 +163,7 @@ async function signOutDevice(userId: string) {
   clearListDirectory(userId);
 }
 
-function SharedList({ userId, current, controls, greeting, credentials, directory }: { userId: string; current: ListSummary; controls: (blocked: boolean, actions?: ReactNode, exportAction?: ReactNode) => ReactNode; greeting: ReactNode; credentials?: ReactNode; directory: Parameters<typeof useCloudList>[3] }) {
+function SharedList({ userId, current, controls, greeting, directory }: { userId: string; current: ListSummary; controls: (blocked: boolean, actions?: ReactNode, exportAction?: ReactNode) => ReactNode; greeting: ReactNode; directory: Parameters<typeof useCloudList>[3] }) {
   const { messages: t } = useLocale();
   const labels = { loading: t.connecting, synced: t.shoppingList, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
   const data = useCloudList(userId, current.id, current.legacy, directory);
@@ -197,7 +196,7 @@ function SharedList({ userId, current, controls, greeting, credentials, director
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} userId={userId} title={displayListName(current, t.shoppingList)} role={current.role} authorizeExport={() => canExportList(current.id)} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}{credentials}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} userId={userId} title={displayListName(current, t.shoppingList)} role={current.role} authorizeExport={() => canExportList(current.id)} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -303,7 +302,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       updateDirectory(next); select(list.id); setCreating(false); setDeleted(false); void refresh();
     }}/>
   </Gate>;
-  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} credentials={apiEnabled && <ApiCredentials lists={lists} defaultList={current.id}/>}
+  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting}
     directory={{ known: () => directoryRef.current?.map(list => list.id).sort() ?? null, changed: () => void refresh() }} controls={(isBlocked, actions, exportAction) => {
     blocked.current = isBlocked;
     return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
@@ -338,7 +337,6 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     {deleted && <p role="status">{t.listDeleted}</p>}
     <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
     {leaveError && <p role="alert">{t.signOutFailed}</p>}
-    {apiEnabled && lists && <ApiCredentials lists={lists}/>}
   </Gate>;
 }
 

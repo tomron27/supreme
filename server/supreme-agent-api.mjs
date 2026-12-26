@@ -83,15 +83,16 @@ function validate(action,value) {
     (value.generation===undefined && action==='add' || typeof value.generation==='string' && uuid.test(value.generation));
 }
 
-async function run(hash,route,value) {
+async function run(verifier,route,value) {
   const c=await gatewayPool().connect(); let ok=false;
   try {
     await c.query('begin');
     await c.query("set local statement_timeout='4s'");
-    const r=route.action==='setup' ? await c.query('select supreme_gateway.redeem_agent_setup($1) as result',[hash]) : route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
-      [hash,route.id,JSON.stringify(value.operations)]) : route.action==='import' ? await c.query('select supreme_gateway.import_items($1,$2,$3,$4,$5::jsonb) as result',
-      [hash,route.id,value.batchId,value.dryRun,JSON.stringify(value.items)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
-      [hash,route.action,route.id??null,value.operationId??null,(route.action==='invite'?value.role:value.name)??null,value.generation??null,value.email??null]);
+    const r=route.action==='setup' ? await c.query('select supreme_gateway.redeem_agent_setup($1) as result',[verifier])
+      : route.action==='shareSetup' ? await c.query('select supreme_gateway.redeem_share_link($1) as result',[verifier]) : route.action==='operations' ? await c.query('select supreme_gateway.request_items($1,$2,$3::jsonb) as result',
+      [verifier,route.id,JSON.stringify(value.operations)]) : route.action==='import' ? await c.query('select supreme_gateway.import_items($1,$2,$3,$4,$5::jsonb) as result',
+      [verifier,route.id,value.batchId,value.dryRun,JSON.stringify(value.items)]) : await c.query('select supreme_gateway.request($1,$2,$3,$4,$5,$6,$7) as result',
+      [verifier,route.action,route.id??null,value.operationId??null,(route.action==='invite'?value.role:value.name)??null,value.generation??null,value.email??null]);
     await c.query('commit'); ok=true; return r.rows[0]?.result;
   } finally { if(!ok)try{await c.query('rollback');}catch{} c.release(ok?undefined:true); }
 }
@@ -140,12 +141,15 @@ export function makeSetupHandler(dispatch=run) {
     let value;
     try{value=await body(req);}catch{return send(400,{error:'invalid_request'});}
     if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==1
-      || typeof value.code!=='string' || !setupPattern.test(value.code)) return send(400,{error:'invalid_request'});
+      || typeof value.code!=='string' || (!setupPattern.test(value.code) && !uuid.test(value.code))) return send(400,{error:'invalid_request'});
     try {
-      const result=await dispatch(createHash('sha256').update(value.code).digest(),{action:'setup'},{});
+      const shared=uuid.test(value.code);
+      const result=shared ? await dispatch(value.code,{action:'shareSetup'},{})
+        : await dispatch(createHash('sha256').update(value.code).digest(),{action:'setup'},{});
       if (result?.status===401 && result.error==='invalid_setup') return send(401,{error:'invalid_setup'});
+      if (shared && result?.status===409 && result.error==='connection_limit') return send(409,{error:'connection_limit'});
       if (result?.status===200 && typeof result.data?.accessToken==='string' && /^sup_v1_[0-9a-f]{64}$/.test(result.data.accessToken)
-        && result.data.tokenType==='Bearer' && id(result.data.listId)) return send(200,{accessToken:result.data.accessToken,tokenType:'Bearer',listId:result.data.listId,...(['editor','reader'].includes(result.data.role)?{role:result.data.role}:{})});
+        && result.data.tokenType==='Bearer' && id(result.data.listId) && (!shared || ['editor','reader'].includes(result.data.role))) return send(200,{accessToken:result.data.accessToken,tokenType:'Bearer',listId:result.data.listId,...(['editor','reader'].includes(result.data.role)?{role:result.data.role}:{})});
     } catch { /* No secret or service error enters logs or a response. */ }
     return send(503,{error:'unavailable'});
   };

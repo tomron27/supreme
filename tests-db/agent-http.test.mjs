@@ -157,3 +157,20 @@ test('HTTP supports Editor export and typed Editor/Reader invitations, never own
   for (const role of ['owner',null,true]) assert.equal((await request(()=>assert.fail('Invalid role'),{method:'POST',url:`${path}/invitations`,headers,body:{...invite,role}})).status,400);
   for (const method of ['DELETE','PATCH','PUT']) assert.equal((await request(()=>assert.fail('List management is not exposed'),{method,url:path,headers})).status,404);
 });
+
+test('the same setup POST exchanges a shared invitation UUID without accepting a supplied identity, list, or role', async()=>{
+  const req={setup:true,method:'POST',url:'/api/v1/agent-setup',headers:{'content-type':'application/json'},body:{code:id}};
+  const good=await request((code,route,value)=>{
+    assert.equal(code,id);assert.deepEqual(route,{action:'shareSetup'});assert.deepEqual(value,{});
+    return {status:200,data:{accessToken:credential,tokenType:'Bearer',listId:operationId,role:'reader'}};
+  },req);
+  assert.equal(good.status,200);assert.deepEqual(good.body,{accessToken:credential,tokenType:'Bearer',listId:operationId,role:'reader'});
+  assert.equal(good.headers['Cache-Control'],'no-store');
+  assert.equal(good.headers['Referrer-Policy'],'no-referrer');
+  assert.deepEqual((await request(()=>({status:409,error:'connection_limit'}),req)).body,{error:'connection_limit'});
+  assert.equal((await request(()=>({status:401,error:'invalid_setup'}),req)).status,401);
+  assert.equal((await request(()=>({status:200,data:{accessToken:credential,tokenType:'Bearer',listId:id,role:'owner'}}),req)).status,503);
+  for(const extraneous of [{role:'editor'},{listId:id},{email:'test@example.invalid'}]) {
+    assert.equal((await request(()=>assert.fail('Unexpected client-supplied fields'),{...req,body:{...req.body,...extraneous}})).status,400);
+  }
+});

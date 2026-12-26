@@ -3,7 +3,8 @@ import type { FormEvent, ReactNode } from 'react';
 import { Icon } from '../art';
 import { ListMenu } from '../ListMenu';
 import { useLocale } from '../i18n/locale';
-import { client } from './supabase';
+import { apiEnabled, client } from './supabase';
+import { ShareAccessControls } from './ShareAccessControls';
 import { canManageList, canShareList, isListRole } from './roles';
 import type { ListRole } from './roles';
 
@@ -81,7 +82,9 @@ export async function canExportList(listId: string) {
 
 type ShareLink = { code: string; expiresAt: string; mayOnboard: boolean; role: ShareRole };
 async function getShareLink(listId: string, role: ShareRole): Promise<ShareLink> {
-  const {data, error} = await client!.rpc('grocery_direct_share_link_for_role', { p_list: listId, p_create: true, p_role: role }).abortSignal(AbortSignal.timeout(10000));
+  const args = {p_list:listId,p_role:role};
+  const {data,error}=await (apiEnabled ? client!.rpc('grocery_unified_share_link',args)
+    : client!.rpc('grocery_direct_share_link_for_role',{...args,p_create:true})).abortSignal(AbortSignal.timeout(10000));
   if (error) throw error;
   if (!uuid.test(data?.code ?? '') || !Number.isFinite(Date.parse(data?.expiresAt)) || typeof data?.mayOnboard !== 'boolean' || data?.role !== role) throw Error('Invalid invitation');
   return data as ShareLink;
@@ -327,11 +330,11 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
           </div>
         </dialog>
       </>}
-    {!canManage && <p className="list-role-status">{t.roleLabel}: {labels[current.role]}</p>}
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
     {canShare && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
-      aria-describedby={share?.result === 'copied' ? 'share-dialog-copy' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}>
+      aria-describedby={share?.result === 'copied' ? 'share-dialog-copy' : apiEnabled && share?.result==='choose' ? 'share-link-audience' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}>
       <h2 id="share-dialog-title">{shareTitle}</h2>
+      {apiEnabled && (share?.result==='choose' || share?.result==='copied' || share?.result==='manual') && <p id="share-link-audience" className="share-link-audience">{t.shareLinkAudience}</p>}
       {share?.result === 'choose' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
         <label>{t.roleLabel}<select value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
           <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
@@ -339,10 +342,11 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         <p>{shareRole === 'reader' ? t.roleReaderHelp : t.roleEditorHelp}</p>
         <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
       </form>}
-      {share?.result === 'copied' && <p id="share-dialog-copy">{t.shareValidity} {t.roleLabel}: {labels[shareRole]}.</p>}
+      {share?.result === 'copied' && <p id="share-dialog-copy">{t.shareValidity} {apiEnabled && t.shareOnce} {t.roleLabel}: {labels[shareRole]}.</p>}
       {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
-      <div className="decision-actions">
+      {apiEnabled && share?.result==='choose' && <ShareAccessControls listId={current.id} disabled={blocked || busy}/>}
+      <div className="decision-actions share-close-actions">
         <button type="button" ref={shareClose} className="quiet" disabled={busy} onClick={() => shareDialog.current?.close()}>{t.close}</button>
       </div>
     </dialog>}

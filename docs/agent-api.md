@@ -1,16 +1,18 @@
 # Supreme Agent API v1
 
-Open a list and choose **Connect an agent**, name the connection, and select **Create and copy link**. For an existing connection, choose **Copy agent link**. Paste the short message into the intended agent. Do not share the link with anyone else. Copying a fresh setup link replaces any pending link for that connection without disconnecting an agent already using it.
+Open the list's **Share** popup, choose **Editor** or **Reader**, then copy the invitation link. Give the same link to either your intended human partner or AI agent, not both. The first successful use takes it. It expires seven days after creation. Opening or previewing the link does not redeem it. Open **Manage links and agents** in the share popup to cancel an unused link or disconnect a connected agent.
 
-**Editor** is the default. It can read and change items, manage bought history, invite existing users and export the list. **Reader** can only view the list. No agent can own, rename or delete a list. Older keys keep their original narrower permissions.
+**Editor** is the default. It can read and change items, manage bought history, invite existing users and export the list. **Reader** can only view the list. No agent can own, rename or delete a list. Existing credentials keep working with their original permissions until disconnected.
 
-## Set up an agent
+## Redeem a share link as an agent
 
-1. In the original HTTPS setup URL, read the code after `#setup=`. A normal page visit and link preview do not redeem the code.
-2. Send `POST /api/v1/agent-setup` to that same origin with `Content-Type: application/json` and `{"code":"<code from the URL fragment>"}`. The code can be used once within five minutes. An invalid, replaced, expired, or used link returns `401 invalid_setup`. If the response is lost, copy a fresh link from Supreme.
-3. The response contains `{accessToken,tokenType,listId,role}`. Save the key in a secret store without displaying it. Do not redeem if you cannot keep it private. Use `Authorization: Bearer <accessToken>` over HTTPS for later requests. Do not put the key in a URL, chat, screenshot, or source control.
+1. In the original HTTPS URL, read its `#invite=<uuid>` fragment. Use only a link the user gave you for this purpose. Do not pass it on or send it to another origin.
+2. Send `POST /api/v1/agent-setup` on that same origin with `Content-Type: application/json` and `{"code":"<uuid from the invite fragment>"}`. The server uses the role chosen by the inviter. Do not send the role, list ID, or human account information. Existing human-only links created before unified sharing, links reserved for human signup, revoked/expired links, and already used links will not work for agents.
+3. The response contains `{accessToken,tokenType,listId,role}`. Store the key in a secret store without displaying it. Do not redeem if you cannot keep it private. Use `Authorization: Bearer <accessToken>` over HTTPS for later requests. Do not put the key in a URL, chat, screenshot, or source control.
 
-Setup gives the agent its own key for the same list and permissions. **Disconnect** revokes keys and any pending setup link for that connection. An existing key still works until its connection is disconnected. POST requires `Content-Type: application/json`. IDs are UUIDs. Responses are JSON with `Cache-Control: no-store`.
+`401 invalid_setup` means the link is unavailable; ask the user for a fresh one if needed. `409 connection_limit` means the inviter has five active agent connections and must disconnect one; the link is not used up by that response. If the setup response is lost, ask the inviter to disconnect the unused connection from **Manage links and agents** and copy a new link. Never retry in a way that exposes the original link or key.
+
+An unexpired older `agent.html#setup=sup_setup_…` link continues to work with the same endpoint and its original five-minute window. POST requires `Content-Type: application/json`. IDs are UUIDs. Responses are JSON with `Cache-Control: no-store`.
 
 | Method and path | Input and effect |
 | --- | --- |
