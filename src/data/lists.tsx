@@ -280,6 +280,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const [renameError,setRenameError] = useState(false);
   const deletion = useRef<HTMLDialogElement>(null);
   const shareDialog = useRef<HTMLDialogElement>(null);
+  const shareBackdropPressed = useRef(false);
   const shareButton = useRef<HTMLButtonElement>(null);
   const deletePending = useRef(false);
   const [deleteError, setDeleteError] = useState(false);
@@ -297,9 +298,15 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
     else if (share.result !== 'choose') shareClose.current?.focus();
   }, [share, busy]);
   function endShare() {
+    shareBackdropPressed.current = false;
     setShare(null);
     setShareRole('editor');
-    shareButton.current?.focus();
+    shareButton.current?.focus({preventScroll:true});
+  }
+  function isShareBackdrop(event: {target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number}) {
+    if (event.target !== event.currentTarget) return false;
+    const {left, right, top, bottom} = event.currentTarget.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
   }
   async function copyLink() {
     if (busy || blocked || inShareAction.current || !canShare) return;
@@ -407,7 +414,14 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       </>}
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
     {canShare && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
-      aria-describedby={apiEnabled && share?.result==='choose' ? 'share-link-audience' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}>
+      aria-describedby={apiEnabled && share?.result==='choose' ? 'share-link-audience' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}
+      onPointerDown={event => { shareBackdropPressed.current = !inShareAction.current && event.isPrimary && event.button === 0 && isShareBackdrop(event); }}
+      onPointerCancel={() => { shareBackdropPressed.current = false; }}
+      onClick={event => {
+        const backdropTap = shareBackdropPressed.current && isShareBackdrop(event);
+        shareBackdropPressed.current = false;
+        if (backdropTap && !inShareAction.current) event.currentTarget.close();
+      }}>
       <h2 id="share-dialog-title">{shareTitle}</h2>
       {apiEnabled && share?.result==='choose' && <p id="share-link-audience" className="share-link-audience">{t.shareLinkAudience}</p>}
       {share?.result === 'choose' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
