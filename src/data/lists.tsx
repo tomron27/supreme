@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Icon } from '../art';
 import { ListMenu } from '../ListMenu';
@@ -101,36 +101,44 @@ export async function joinList(code: string): Promise<string> {
   return result.data;
 }
 
-export function CreateListScreen({ onCreated, onBack }: { onCreated: (list: ListSummary) => void; onBack: () => void }) {
+export function CreateListDialog({ onCreated, onDismiss }: { onCreated: (list: ListSummary) => void; onDismiss: () => void }) {
   const { messages: t } = useLocale();
+  const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const pending = useRef(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'offline' | 'error' | null>(null);
-  useEffect(() => { if (window.matchMedia('(pointer: fine)').matches) field.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    (window.matchMedia('(pointer: fine)').matches ? field.current : cancel.current)?.focus({preventScroll:true});
+  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim() || busy) return;
+    if (!name.trim() || pending.current) return;
     if (!navigator.onLine) { setError('offline'); return; }
-    setBusy(true); setError(null);
+    pending.current = true; setBusy(true); setError(null);
     try {
       const result = await client!.rpc('grocery_create_list', { p_name: name }).abortSignal(AbortSignal.timeout(10000));
       if (result.error || typeof result.data !== 'string') throw result.error ?? new Error('Missing list identifier');
       onCreated({ id: result.data, name: name.trim(), role: 'owner', legacy: false });
     } catch { setError('error'); }
-    finally { setBusy(false); }
+    finally { pending.current = false; setBusy(false); }
   }
-  return <>
+  return <dialog ref={dialog} className="decision-dialog create-list-dialog" aria-labelledby="create-list-title"
+    onClose={onDismiss} onCancel={event=>{if(pending.current)event.preventDefault();}}>
+    <h2 id="create-list-title">{t.createList}</h2>
     <form className="new-list-form" onSubmit={submit}>
       <label htmlFor="new-list-name">{t.listName}</label>
       <input ref={field} id="new-list-name" required maxLength={60} dir="auto" autoComplete="off" value={name} disabled={busy} onChange={event => setName(event.target.value)}/>
-      <div className="new-list-actions">
+      <div className="decision-actions">
         <button type="submit" className="primary" disabled={!name.trim() || busy}>{t.createListSubmit}</button>
-        <button type="button" className="quiet" disabled={busy} onClick={onBack}>{t.backToLists}</button>
+        <button type="button" ref={cancel} autoFocus className="quiet" disabled={busy} onClick={()=>dialog.current?.close()}>{t.cancel}</button>
       </div>
     </form>
     {error && <p role="alert" className="signin-error">{error === 'offline' ? t.listsOffline : t.listsCannotUpdate}</p>}
-  </>;
+  </dialog>;
 }
 
 export function FriendInviteAction({shareList=false}:{shareList?:boolean}) {
@@ -261,7 +269,7 @@ export function AppInviteAction() {
 
 export function ListsPanel({ lists, current, actions, exportAction, blocked, onSelect, onOpenCreate, onRenamed, onDeleted, onDeleteUncertain }: {
   lists: ListSummary[]; current: ListSummary; actions?: ReactNode; exportAction?: ReactNode; blocked: boolean; onSelect: (id: string) => void;
-  onOpenCreate: () => void; onRenamed: (name: string) => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
+  onOpenCreate: (trigger: HTMLButtonElement) => void; onRenamed: (name: string) => void; onDeleted: (id: string) => void; onDeleteUncertain: () => void;
 }) {
   const { messages: t } = useLocale();
   const canManage = canManageList(current.role);
@@ -356,7 +364,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       data-share-current-list aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={17}/></button>}
     {exportAction}
     <button type="button" className="quiet list-icon-action" aria-label={t.createList} title={t.createList}
-      disabled={blocked || busy} onClick={onOpenCreate}><Icon name="newList" size={17}/></button>
+      aria-haspopup="dialog" disabled={blocked || busy} onClick={event => onOpenCreate(event.currentTarget)}><Icon name="newList" size={17}/></button>
     {canManage && <button type="button" className="quiet list-icon-action list-icon-delete" disabled={blocked || busy}
       aria-label={t.deleteList} title={t.deleteList} aria-haspopup="dialog" onClick={() => {
         setDeleteError(false); deletion.current?.showModal();

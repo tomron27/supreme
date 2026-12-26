@@ -67,10 +67,6 @@ export function diag(event: EventName, fields: Fields = {}, userId?: string) {
   target.volatile = compact([...target.volatile, newRow]);
   write(target, compact([...stored.rows, ...target.volatile]), stored.sent);
 }
-export function exportDiagnostics(userId?: string) {
-  const target = buffer(userId);
-  return JSON.stringify({ schema: 1, build, exportedAt: new Date().toISOString(), events: compact([...read(target.key).rows, ...target.volatile]) }, null, 2);
-}
 export function clearDiagnostics(userId?: string) {
   const key = storageKey(userId);
   buffers.delete(key);

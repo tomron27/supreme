@@ -4,6 +4,15 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+### Changed
+
+- Open New List in a modal without leaving the current list or empty-list view.
+
+### Removed
+
+- Remove the inline About section from the New List form without changing the main-menu About dialog.
+- Remove the user-facing error log and its download/clear controls. Existing server diagnostics are unchanged.
+
 ## [0.4.5] - 2026-12-26
 
 ### Changed

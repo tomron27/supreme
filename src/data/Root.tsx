@@ -7,37 +7,15 @@ import { AppVersion, TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
 import { clearCategoryCache } from './categories';
 import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
-import { clearDiagnostics, diag, diagnosticCode, exportDiagnostics } from './diagnostics';
+import { clearDiagnostics, diag, diagnosticCode } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, FriendInviteAction, clearListDirectory, CreateListScreen, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, FriendInviteAction, clearListDirectory, CreateListDialog, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import { consumeAutoJoin, consumeInviteWelcome, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
 import { canShareList } from './roles';
 
 function Local() { return <App {...useLocalList()}/>; }
-
-function downloadJson(name: string, json: string) {
-  const objectUrl = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = objectUrl; link.download = name; link.click();
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-}
-
-function Diagnostics({ userId }: { userId?: string }) {
-  const { messages: t } = useLocale();
-  const [cleared, setCleared] = useState(false);
-  return <details className="diagnostics">
-    <summary>{t.diagnostics}</summary>
-    <p>{t.diagnosticsHint}</p>
-    <div className="signin-options">
-      <button className="quiet" type="button" onClick={() => downloadJson('supreme-diagnostics.json', exportDiagnostics(userId))}>{t.downloadLog}</button>
-      <button className="quiet" type="button" onClick={() => { clearDiagnostics(userId); setCleared(true); }}>{t.clearLog}</button>
-    </div>
-    {cleared && <p role="status">{t.logCleared}</p>}
-
-  </details>;
-}
 
 type Identity = { name?: string; email?: string };
 function nameFor(user: { email?: string; user_metadata: Record<string, unknown> }): Identity {
@@ -51,13 +29,13 @@ function Greeting({ identity }: { identity?: Identity }) {
     identity?.email ? t.signedInEmail(<bdi dir="ltr">{identity.email}</bdi>) : t.signedIn}</p>;
 }
 
-function Gate({ title, children, login = false, greeting, empty = false, userId }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode; empty?: boolean; userId?: string }) {
+function Gate({ title, children, login = false, greeting, empty = false }: { title: string; children?: ReactNode; login?: boolean; greeting?: ReactNode; empty?: boolean }) {
   return <main className="shell">
     <TopBar staging/>
     {greeting}
     <section className={login ? 'signin signin-login' : empty ? 'signin empty-directory' : 'signin'} aria-labelledby="signin-title">
       {empty && <div className="empty-directory-icon"><Icon name="basket" size={29}/></div>}
-      <h1 id="signin-title">{title}</h1>{children}<Diagnostics userId={userId}/><About/>
+      <h1 id="signin-title">{title}</h1>{children}<About/>
     </section>
     <AppVersion/>
   </main>;
@@ -188,7 +166,7 @@ function SharedList({ userId, current, controls, greeting, directory }: { userId
     {data.pending > 0 && <span>{t.signOutAfterSync}</span>}
     {exitError && <span role="alert">{t.signOutFailed}</span>}
   </footer>;
-  if (!data.ready) return <Gate title={labels[data.status]} greeting={greeting} userId={userId}>
+  if (!data.ready) return <Gate title={labels[data.status]} greeting={greeting}>
     <p role="status">{data.status === 'denied' ? t.notAuthorized :
       data.status === 'offline' ? t.firstSignInOffline :
       data.status === 'error' ? t.loadFailed : t.loadingList}</p>
@@ -196,7 +174,7 @@ function SharedList({ userId, current, controls, greeting, directory }: { userId
     {account}
   </Gate>;
   const warning = data.notice || data.status === 'offline' || data.status === 'error';
-  return <App {...data} userId={userId} title={displayListName(current, t.shoppingList)} role={current.role} authorizeExport={() => canExportList(current.id)} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}<Diagnostics userId={userId}/></>} message={warning ? <div className="sync-message" role="status">
+  return <App {...data} userId={userId} title={displayListName(current, t.shoppingList)} role={current.role} authorizeExport={() => canExportList(current.id)} controls={(actions, exportAction) => controls(Boolean(data.pending), actions, exportAction)} shared account={<>{greeting}<p className="compact-stage-note">{t.stagingBuild}</p>{account}</>} message={warning ? <div className="sync-message" role="status">
     {data.status === 'offline' || data.status === 'error' ? <p>{data.storageProblem
       ? t.noSyncOrStorage
       : t.offlineContinue}</p> : null}
@@ -219,6 +197,7 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   const [leaveError, setLeaveError] = useState(false);
   const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
+  const createTrigger = useRef<HTMLButtonElement | null>(null);
   const greeting = <Greeting identity={identity}/>;
   const [inviteError, setInviteError] = useState<'rejected' | 'offline' | 'network' | null>(null);
   const blocked = useRef(false);
@@ -298,19 +277,30 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     </div>
     {inviteError && <p role="alert">{{ rejected: t.inviteRejected, offline: t.listsOffline, network: t.listsCannotUpdate }[inviteError]}</p>}
   </aside>;
-  if (creating && lists) return <Gate title={t.createList} greeting={greeting} userId={userId}>
-    <CreateListScreen onBack={() => setCreating(false)} onCreated={list => {
+  function openCreate(trigger: HTMLButtonElement) {
+    if (blocked.current || joining) return;
+    createTrigger.current = trigger;
+    setCreating(true);
+  }
+  function closeCreate() {
+    setCreating(false);
+    createTrigger.current?.focus({preventScroll:true});
+  }
+  function withCreateDialog(view: ReactNode) {
+    return <>{view}{creating && lists && <CreateListDialog onDismiss={closeCreate} onCreated={list => {
       setWelcome(false);
       request.current++;
       const next = [...(directoryRef.current ?? []), list];
-      updateDirectory(next); select(list.id); setCreating(false); setDeleted(false); void refresh();
-    }}/>
-  </Gate>;
-  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting}
+      updateDirectory(next);
+      setSelected(list.id); rememberSelectedList(userId,list.id);
+      setCreating(false); setDeleted(false); void refresh();
+    }}/>}</>;
+  }
+  if (current && lists) return withCreateDialog(<SharedList key={current.id} userId={userId} current={current} greeting={greeting}
     directory={{ known: () => directoryRef.current?.map(list => list.id).sort() ?? null, changed: () => void refresh() }} controls={(isBlocked, actions, exportAction) => {
     blocked.current = isBlocked;
     return <>{pendingInvite(isBlocked)}{joinedList===current.id&&<aside className="invite-card invite-joined"><Icon name="check" size={17}/><div role="status"><strong>{t.inviteOpenedList}</strong><p><bdi>{displayListName(current,t.shoppingList)}</bdi></p></div><button type="button" className="quiet" onClick={()=>{setJoinedList(null);document.getElementById('active-title')?.focus();}}>{t.inviteOpenList}</button></aside>}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
-      onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onRenamed={name => {
+      onOpenCreate={openCreate} onRenamed={name => {
         request.current++;
         updateDirectory((directoryRef.current ?? []).map(list => list.id === current.id ? {...list, name} : list));
         void refresh();
@@ -323,11 +313,11 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
         setSelected(fallback); rememberSelectedList(userId, fallback); setDeleted(true); setCanStart(true);
         void refresh();
       }}/>{deleted && <p role="status" className="list-control-note">{t.listDeleted}</p>}</>;
-  }}/>;
+  }}/>);
   blocked.current = false;
-  if (!invitation && !directoryFailed && lists && canStart) return <Gate title={welcome?t.inviteWelcome:t.emptyDirectoryTitle} greeting={greeting} userId={userId} empty>
+  if (!invitation && !directoryFailed && lists && canStart) return withCreateDialog(<Gate title={welcome?t.inviteWelcome:t.emptyDirectoryTitle} greeting={greeting} empty>
     {welcome&&<p role="status" className="empty-directory-status"><Icon name="check" size={17}/>{t.inviteWelcomeHint}</p>}
-    <button type="button" className="primary empty-directory-create" onClick={() => setCreating(true)}><Icon name="plus" size={19}/>{t.createList}</button>
+    <button type="button" className="primary empty-directory-create" aria-haspopup="dialog" onClick={event => openCreate(event.currentTarget)}><Icon name="plus" size={19}/>{t.createList}</button>
     <FriendInviteAction/>
     <AppInviteAction/>
     {deleted && <p className="empty-directory-status" role="status"><Icon name="check" size={17}/>{t.listDeleted}</p>}
@@ -335,16 +325,16 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
       {leaveError && <p role="alert">{t.signOutFailed}</p>}
     </div>
-  </Gate>;
+  </Gate>);
   const title = invitation && !invitation.appOnly ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
-  return <Gate title={title} greeting={greeting} userId={userId}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
+  return withCreateDialog(<Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
     <FriendInviteAction/>
     {appInvite}
-    {canStart && lists && <button type="button" className="primary" onClick={() => setCreating(true)}>{t.createList}</button>}
+    {canStart && lists && <button type="button" className="primary" aria-haspopup="dialog" onClick={event => openCreate(event.currentTarget)}>{t.createList}</button>}
     {deleted && <p role="status">{t.listDeleted}</p>}
     <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
     {leaveError && <p role="alert">{t.signOutFailed}</p>}
-  </Gate>;
+  </Gate>);
 }
 
 function CloudRoot() {

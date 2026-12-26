@@ -694,7 +694,7 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
 });
 
 
-test('opening and closing rename, item editor, and diagnostic detail stays aligned', async ({context,page,isMobile},testInfo) => {
+test('opening and closing rename and item editor stays aligned', async ({context,page,isMobile},testInfo) => {
   const backend=server();
   await backend.connect(context);
   if(isMobile)await page.setViewportSize({width:320,height:790});
@@ -721,16 +721,11 @@ test('opening and closing rename, item editor, and diagnostic detail stays align
   await expect(editTarget(page, 'חלב')).toBeFocused();
   await expect(form).toHaveCount(0);
   await openSettings(page);
-  const details=page.locator('.diagnostics');
-  await details.locator('summary').click();
-  await expect(details.getByRole('button',{name:'הורדת יומן'})).toBeVisible();
-  await details.screenshot({path:testInfo.outputPath(isMobile?'ui-diagnostics-android.png':'ui-diagnostics-desktop.png')});
-  await details.locator('summary').click();
-  await expect(details.getByRole('button',{name:'הורדת יומן'})).toHaveCount(0);
+  await expect(page.getByText('יומן תקלות',{exact:true})).toHaveCount(0);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test('diagnostic export contains operation outcomes but not emails or grocery contents', async ({ page, context }) => {
+test('diagnostic buffer keeps sanitized operation outcomes without exposing a panel', async ({ page, context }) => {
   const backend = server();
   await backend.connect(context);
   await login(page, buyer);
@@ -743,24 +738,17 @@ test('diagnostic export contains operation outcomes but not emails or grocery co
   await expect.poll(() => backend.snapshot.items[0]?.note).toBe(note);
   await expect.poll(() => page.evaluate(account => JSON.parse(localStorage.getItem(`supreme-diagnostics:v2:account:${encodeURIComponent(account)}`) ?? '{}').rows?.filter((row: { event: string, outcome: string }) => row.event === 'list.write' && row.outcome === 'applied').length, buyer)).toBe(2);
   await openSettings(page);
-  await page.getByText('יומן תקלות', { exact: true }).click();
-  const promise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'הורדת יומן' }).click();
-  const download = await promise;
-  expect(download.suggestedFilename()).toBe('supreme-diagnostics.json');
-  const stream = await download.createReadStream();
-  let json = '';
-  for await (const chunk of stream!) json += String(chunk);
+  await expect(page.getByText('יומן תקלות', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'הורדת יומן' })).toHaveCount(0);
+  const json = await page.evaluate(account => localStorage.getItem(`supreme-diagnostics:v2:account:${encodeURIComponent(account)}`) ?? '{}', buyer);
   for (const literal of [name, note, buyer, 'test-buyer', 'refresh:']) expect(json).not.toContain(literal);
-  expect(JSON.parse(json).events).toEqual(expect.arrayContaining([
+  expect(JSON.parse(json).rows).toEqual(expect.arrayContaining([
     expect.objectContaining({ event: 'auth.link_callback', outcome: 'ok' }),
     expect.objectContaining({ event: 'list.write', outcome: 'applied', action: 'edit', operationId: expect.any(String) }),
   ]));
-  await page.getByRole('button', { name: 'ניקוי מהמכשיר' }).click();
-  await expect(page.getByText('היומן נוקה.')).toBeVisible();
 });
 
-test('English covers sign-in, diagnostics, list status and sign-out without losing the preference', async ({ context, page }, testInfo) => {
+test('English covers sign-in, list status and sign-out without losing the preference', async ({ context, page }, testInfo) => {
   const backend = server();
   await backend.connect(context);
   await page.goto(site);
@@ -771,10 +759,8 @@ test('English covers sign-in, diagnostics, list status and sign-out without losi
   await expect(page.locator('.signin-login h1')).toHaveCSS('text-align', 'center');
   await expect(page.locator('#auth-email')).toHaveCSS('text-align', 'left');
   if (testInfo.project.name === 'Desktop Chrome') await page.screenshot({ path: testInfo.outputPath('login-desktop-en.png') });
-  await page.getByText('Diagnostics', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Download log' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear from device' }).click();
-  await expect(page.getByRole('status')).toHaveText('Log cleared.');
+  await expect(page.getByText('Diagnostics', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download log' })).toHaveCount(0);
   await page.getByLabel('Email address').fill(buyer);
   await page.getByRole('button', { name: 'Send sign-in link' }).click();
   await expect(page.getByText(/Open it on this device in this browser/)).toBeVisible();
@@ -802,14 +788,17 @@ test('owner creates and switches lists, shares with one verified Google account,
   await expect(page.locator('.topbar .stage-label')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'רשימה נוכחית', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'רשימה חדשה', exact: true })).toBeVisible();
-  await expect(entry(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'חזרה לרשימות', exact: true }).click();
+  const createDialog=page.getByRole('dialog',{name:'רשימה חדשה',exact:true});
+  await expect(createDialog).toBeVisible();
+  await expect.poll(()=>createDialog.evaluate(el=>el.matches(':modal'))).toBe(true);
+  await expect(page.locator('.compact-shell')).toBeVisible();
+  await createDialog.getByRole('button', { name: 'ביטול', exact: true }).click();
+  await expect(createDialog).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'רשימת הקניות', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'רשימה חדשה', exact: true }).click();
-  await page.locator('.signin').screenshot({ path: testInfo.outputPath(isMobile?'ui-create-android.png':'ui-create-desktop.png') });
-  await page.getByLabel('שם הרשימה', { exact: true }).fill('Saturday Market');
-  await page.getByRole('button', { name: 'יצירת רשימה', exact: true }).click();
+  await createDialog.screenshot({ path: testInfo.outputPath(isMobile?'ui-create-android.png':'ui-create-desktop.png') });
+  await createDialog.getByLabel('שם הרשימה', { exact: true }).fill('Saturday Market');
+  await createDialog.getByRole('button', { name: 'יצירת רשימה', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Saturday Market', exact: true })).toBeVisible();
   await expect(page.locator('[data-sort-item="Legacy carrots"]')).toHaveCount(0);
   await add(page, 'Pears');
@@ -1677,7 +1666,7 @@ test('multiline notes keep fractional weight and remove controls separate at nar
   }
 });
 
-test('diagnostics keep signed-out events and two accounts on one browser separate', async ({ context, page }, testInfo) => {
+test('diagnostics keep signed-out events and two accounts on one browser separate', async ({ context, page }) => {
   const backend = server();
   await backend.connect(context);
   const key = (account: string) => `supreme-diagnostics:v2:account:${encodeURIComponent(account)}`;
@@ -1704,19 +1693,13 @@ test('diagnostics keep signed-out events and two accounts on one browser separat
   await add(page, 'Synthetic diagnosis pears');
   await expect.poll(async () => (await localEvents(key(partner)))?.some(event => event.event === 'list.write' && event.outcome === 'applied')).toBe(true);
   await openSettings(page);
-  await page.getByText('יומן תקלות', { exact: true }).click();
-  const result = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'הורדת יומן' }).click();
-  const stream = await (await result).createReadStream();
-  let json = '';
-  for await (const chunk of stream!) json += String(chunk);
-  const exported = JSON.parse(json).events as { id: string; event: string; operationId?: string }[];
+  await expect(page.getByText('יומן תקלות', { exact: true })).toHaveCount(0);
+  const partnerEvents = await localEvents(key(partner)) ?? [];
   for (const id of [...buyerIds, ...guestIds, oldId]) {
-    expect(exported.some(event => event.id === id)).toBe(false);
+    expect(partnerEvents.some(event => event.id === id)).toBe(false);
     expect(backend.diagnostics.some(batch => batch.user === partner && batch.eventIds.includes(id))).toBe(false);
   }
-  expect(exported.some(event => event.event === 'list.write' && event.operationId)).toBe(true);
-  await page.locator('.diagnostics').screenshot({path:testInfo.outputPath('account-diagnostics.png')});
+  expect(partnerEvents.some(event => event.event === 'list.write' && event.operationId)).toBe(true);
 });
 
 test('add suggestions handle touch without pointer events or a compatibility click', async ({ context, page, isMobile }, testInfo) => {
@@ -1797,9 +1780,48 @@ test('About is a main-menu action with GitHub artwork; settings keeps one invite
   await expect(settings.getByRole('button',{name:'להזמין חבר',exact:true})).toHaveCount(1);
   await expect(settings.getByRole('button',{name:'הזמנה לאפליקציה',exact:true})).toHaveCount(0);
   await settings.screenshot({path:testInfo.outputPath('one-invitation-he.png')});
-  await settings.getByText('יומן תקלות',{exact:true}).click();
+  await expect(settings.getByText('יומן תקלות',{exact:true})).toHaveCount(0);
   await expect(settings.getByRole('button',{name:'בדיקת לחיצה',exact:true})).toHaveCount(0);
-  await expect(settings.getByRole('button',{name:'הורדת יומן',exact:true})).toBeVisible();
+  await expect(settings.getByRole('button',{name:'הורדת יומן',exact:true})).toHaveCount(0);
+});
+
+test('New List opens in a popup without About or a user-facing error log', async ({context,page,isMobile},testInfo)=>{
+  await server().connect(context);
+  if(isMobile) await page.setViewportSize({width:320,height:790});
+  await page.goto(site);
+  await expect(page.getByRole('heading',{name:'כניסה',exact:true})).toBeVisible();
+  await expect(page.getByText('יומן תקלות',{exact:true})).toHaveCount(0);
+  await login(page,buyer);
+  for (const [locale,title,name,submit,back,about,log] of [
+    ['he','רשימה חדשה','שם הרשימה','יצירת רשימה','ביטול','אודות','יומן תקלות'],
+    ['en','New list','List name','Create list','Cancel','About','Diagnostics'],
+  ]) {
+    if(locale==='en') { await topMenu(page).click(); await page.getByRole('button',{name:'Switch to English',exact:true}).click(); }
+    const trigger=page.getByRole('button',{name:title,exact:true});
+    await expect(trigger).toHaveAttribute('aria-haspopup','dialog');
+    await trigger.click();
+    const create=page.getByRole('dialog',{name:title,exact:true});
+    await expect(create).toBeVisible();
+    await expect(page.locator('.compact-shell')).toBeVisible();
+    await expect(create.getByLabel(name,{exact:true})).toBeVisible();
+    await expect(create.getByRole('button',{name:submit,exact:true})).toBeDisabled();
+    await expect(create.getByText(about,{exact:true})).toHaveCount(0);
+    await expect(create.getByText(log,{exact:true})).toHaveCount(0);
+    await page.screenshot({path:testInfo.outputPath(`create-list-${locale}.png`),animations:'disabled'});
+    await create.getByRole('button',{name:back,exact:true}).click();
+    await expect(create).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.keyboard.press('Escape');
+    await expect(create).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await topMenu(page).click();
+    await page.getByRole('button',{name:about,exact:true}).click();
+    const aboutDialog=page.getByRole('dialog',{name:about,exact:true});
+    await expect(aboutDialog.getByRole('img',{name:'Supreme',exact:true})).toBeVisible();
+    await aboutDialog.screenshot({path:testInfo.outputPath(`menu-about-${locale}.png`),animations:'disabled'});
+    await aboutDialog.getByRole('button',{name:locale==='he'?'סגירה':'Close',exact:true}).click();
+  }
 });
 
 for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup actions align in ${locale}`, async ({page,context,isMobile},testInfo)=>{
