@@ -4,6 +4,12 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-26
+
+### Changed
+
+- Align app buttons around a shared green style, with distinct primary, secondary, selected and destructive actions. Preserve Google button branding and checklist gesture behavior.
+
 ## [0.4.1] - 2026-12-26
 
 ### Changed

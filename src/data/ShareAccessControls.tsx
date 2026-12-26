@@ -67,7 +67,7 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
           <h3 id="share-pending-title">{t.sharePendingTitle}</h3>
           <ul>{access.pending.map(invite=><li key={invite.id}>
             <div><b>{roleLabel[invite.role]}</b><span>{t.shareInviteExpiry(day.format(new Date(invite.expiresAt)))}</span>{invite.reserved && <span>{t.shareReserved}</span>}</div>
-            <button type="button" className="quiet" disabled={busy||disabled} aria-label={t.shareCancelNamed(roleLabel[invite.role])} onClick={()=>void change('pending',invite.id)}>{t.shareCancel}</button>
+            <button type="button" className="quiet share-revoke" disabled={busy||disabled} aria-label={t.shareCancelNamed(roleLabel[invite.role])} onClick={()=>void change('pending',invite.id)}>{t.shareCancel}</button>
           </li>)}</ul>
         </section>}
         {access.agents.length>0 && <section aria-labelledby="share-agents-title">
@@ -76,7 +76,7 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
             const name=agent.fromShare?t.shareConnectedAgent:agent.label;
             return <li key={agent.id}><div><b><bdi>{name}</bdi></b>
               <span>{roleLabel[agent.role]}{agent.limited ? ` (${t.shareLegacyLimited})` : ''} · {day.format(new Date(agent.createdAt))}</span></div>
-              <button type="button" className="quiet" disabled={busy||disabled} aria-label={t.apiRevokeNamed(name)} onClick={()=>void change('agents',agent.id)}>{t.apiRevoke}</button>
+              <button type="button" className="quiet share-revoke" disabled={busy||disabled} aria-label={t.apiRevokeNamed(name)} onClick={()=>void change('agents',agent.id)}>{t.apiRevoke}</button>
             </li>;
           })}</ul>
         </section>}
