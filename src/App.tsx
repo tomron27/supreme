@@ -11,6 +11,7 @@ import { itemPatch } from './data/itemEdit';
 import { AboutDialog } from './About';
 import type { ItemPatch } from './data/itemEdit';
 import { ListExport } from './ListExport';
+import { PopupHeader } from './PopupHeader';
 import { Icon } from './art';
 import { ListMenu } from './ListMenu';
 import { AppVersion, TopBar } from './TopBar';
@@ -633,7 +634,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
 
     <dialog className="decision-dialog" ref={dialogElement} aria-labelledby="decision-title" aria-describedby="decision-text" onCancel={event => { event.preventDefault(); closeDialog(); }}>
       {dialog?.kind === 'near' && <>
-        <h2 id="decision-title">{t.similarItem}</h2>
+        <PopupHeader id="decision-title" onDismiss={closeDialog}>{t.similarItem}</PopupHeader>
         <p id="decision-text">{t.similarPrompt(dialog.inHistory, <bdi>{dialog.existing}</bdi>, <bdi>{dialog.choice.name}</bdi>)}</p>
         <div className="decision-actions decision-options">
           <button className="primary initial-dialog-action" type="button" onClick={() => {
@@ -644,7 +645,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
         </div>
       </>}
       {dialog?.kind === 'replaceBought' && <>
-        <h2 id="decision-title">{t.replaceBoughtTitle}</h2>
+        <PopupHeader id="decision-title" onDismiss={closeDialog}>{t.replaceBoughtTitle}</PopupHeader>
         <p id="decision-text">{t.replaceBoughtPrompt(<bdi dir="auto">{dialog.patch.name!}</bdi>)}</p>
         <div className="decision-actions">
           <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.cancel}</button>
@@ -654,7 +655,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
         </div>
       </>}
       {dialog?.kind === 'rename' && <>
-        <h2 id="decision-title">{t.similarName}</h2>
+        <PopupHeader id="decision-title" onDismiss={closeDialog}>{t.similarName}</PopupHeader>
         <p id="decision-text">{t.renamePrompt(<bdi>{dialog.existing}</bdi>, <bdi>{dialog.patch.name!}</bdi>)}</p>
         <div className="decision-actions">
           <button className="quiet initial-dialog-action" type="button" onClick={closeDialog}>{t.backToEditing}</button>
@@ -664,9 +665,8 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     </dialog>
     {exportOpen && canExport && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); if (controls) exportTrigger.current?.focus({ preventScroll: true }); else focusListMenu(); }}/>}
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
-      <h2 id="compact-settings-title">{t.accountSettings}</h2>
+      <PopupHeader id="compact-settings-title">{t.accountSettings}</PopupHeader>
       {account}
-      <div className="decision-actions"><button type="button" className="quiet" onClick={() => settings.current?.close()}>{t.close}</button></div>
     </dialog> : <footer><Icon name="local" size={17}/> {t.localFooter}</footer>}
     <AboutDialog dialog={about} onClose={focusListMenu}/>
     <p className="sr-only" role="status">{announcement?.(t)}</p>

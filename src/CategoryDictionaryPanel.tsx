@@ -1,6 +1,6 @@
 import { CategoryIcon } from './CategoryIcon';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Icon } from './art';
+import { PopupHeader } from './PopupHeader';
 import { categorize, categoryKey, categoryLabel, departmentOrder } from './categoryDictionary';
 import type { Department } from './categoryDictionary';
 import type { useCategories } from './data/categories';
@@ -16,7 +16,7 @@ export const categoriesTitle = (language: 'he' | 'en') => text[language].title;
 export function CategoryDictionaryPanel({ open, onClose, dictionary, startingName = '' }: {
   open: boolean; onClose: () => void; dictionary: ReturnType<typeof useCategories>; startingName?: string;
 }) {
-  const { language, messages } = useLocale();
+  const { language } = useLocale();
   const t = text[language];
   const element = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -43,10 +43,7 @@ export function CategoryDictionaryPanel({ open, onClose, dictionary, startingNam
     if (ok) setSelection('');
   }
   return <dialog className="category-dialog" ref={element} aria-labelledby={title} onClose={onClose}>
-    <header className="category-head">
-      <h2 id={title}>{t.title}</h2>
-      <button className="quiet category-close" type="button" aria-label={messages.close} onClick={() => element.current?.close()}><Icon name="close" size={21}/></button>
-    </header>
+    <PopupHeader id={title}>{t.title}</PopupHeader>
     <p className="category-hint">{t.hint}</p>
     {dictionary.status === 'offline' && <p role="status">{t.offline}</p>}
     {dictionary.status === 'loading' && <p role="status">{t.loading}</p>}

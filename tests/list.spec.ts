@@ -391,7 +391,7 @@ test('English editor, duplicate dialog, history and undo stay usable at 320px', 
   await page.getByRole('region', { name: 'To buy', exact: true }).getByRole('button', { name: 'Remove Bananas', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const toast = page.locator('.toast');
-  await expect(toast).toContainText('Bananas was removed from the list');
+  await expect(toast).toContainText('Bananas removed');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await expect(row(page, 'Bananas, Quantity 5')).toBeVisible();
   await hasNoOverflow(page);

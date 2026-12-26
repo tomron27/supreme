@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Icon } from '../art';
+import { PopupHeader } from '../PopupHeader';
 import { ListMenu } from '../ListMenu';
 import { useLocale } from '../i18n/locale';
 import { apiEnabled, client } from './supabase';
@@ -128,7 +129,7 @@ export function CreateListDialog({ onCreated, onDismiss }: { onCreated: (list: L
   }
   return <dialog ref={dialog} className="decision-dialog create-list-dialog" aria-labelledby="create-list-title"
     onClose={onDismiss} onCancel={event=>{if(pending.current)event.preventDefault();}}>
-    <h2 id="create-list-title">{t.createList}</h2>
+    <PopupHeader id="create-list-title" disabled={busy} onDismiss={()=>{if(!pending.current)dialog.current?.close();}}>{t.createList}</PopupHeader>
     <form className="new-list-form" onSubmit={submit}>
       <label htmlFor="new-list-name">{t.listName}</label>
       <input ref={field} id="new-list-name" required maxLength={60} dir="auto" autoComplete="off" value={name} disabled={busy} onChange={event => setName(event.target.value)}/>
@@ -185,18 +186,17 @@ export function FriendInviteAction({shareList=false}:{shareList?:boolean}) {
     <dialog className="decision-dialog friend-invite-dialog" ref={dialog} aria-labelledby="friend-invite-title"
       onCancel={event=>{if(pending.current)event.preventDefault();}}
       onClose={()=>{if(!closingForShare.current)launcher.current?.focus();closingForShare.current=false;}}>
+      <PopupHeader id="friend-invite-title" disabled={busy} onDismiss={()=>{if(!pending.current)dialog.current?.close();}}>{title}</PopupHeader>
       {(view==='copied'||view==='full')&&<span className="empty-directory-icon"><Icon name={view==='copied'?'check':'basket'} size={27}/></span>}
-      <h2 id="friend-invite-title">{title}</h2>
       {(view==='start'||view==='error'||view==='offline')&&<><p>{t.friendInviteExplain}</p><p>{t.friendInviteLimit}</p></>}
       {view==='copied'&&<p role="status">{t.friendInviteSentHint}</p>}
       {view==='full'&&<p>{t.inviteFullHint}</p>}
       {view==='spent'&&<p>{t.friendInviteSpentHint}</p>}
       {view==='manual'&&<label>{t.inviteLink}<input ref={manual} dir="ltr" readOnly value={link} onFocus={event=>event.currentTarget.select()}/></label>}
-      <div className="decision-actions">
-        {(view==='start'||view==='error'||view==='offline')&&<button className="primary" type="button" disabled={busy} onClick={()=>void copy()}>{t.copyRoleLink}</button>}
+      {(view==='start'||view==='error'||view==='offline')&&<div className="decision-actions">
+        <button className="primary" type="button" disabled={busy} onClick={()=>void copy()}>{t.copyRoleLink}</button>
         {view==='start'&&shareList&&<button className="quiet" type="button" disabled={busy} onClick={openListSharing}>{t.friendInviteShare}</button>}
-        <button type="button" className="quiet" disabled={busy} onClick={()=>dialog.current?.close()}>{t.close}</button>
-      </div>
+      </div>}
     </dialog>
   </div>;
 }
@@ -258,11 +258,10 @@ export function AppInviteAction() {
     <dialog className="decision-dialog share-dialog" ref={dialog} aria-labelledby="app-invite-dialog-title"
       aria-describedby={state?.kind === 'copied' || state?.kind === 'manual' ? 'app-invite-dialog-copy' : undefined}
       onClose={() => { setState(null); button.current?.focus(); }}>
-      <h2 id="app-invite-dialog-title">{state ? {copied:t.appInviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[state.kind] : ''}</h2>
+      <PopupHeader id="app-invite-dialog-title" autoFocus>{state ? {copied:t.appInviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[state.kind] : ''}</PopupHeader>
       {(state?.kind === 'copied' || state?.kind === 'manual') && <p id="app-invite-dialog-copy">{t.appInviteValidity}</p>}
       {state?.kind === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="app-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="app-invite-url" dir="ltr" readOnly value={state.url} onFocus={event => event.currentTarget.select()}/></div>}
-      <div className="decision-actions"><button type="button" autoFocus className="primary" onClick={() => dialog.current?.close()}>{t.close}</button></div>
     </dialog>
   </div>;
 }
@@ -275,10 +274,12 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const canManage = canManageList(current.role);
   const canShare = canShareList(current.role);
   const renameDialog = useRef<HTMLDialogElement>(null);
+  const renameField = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const [renameValue,setRenameValue] = useState('');
   const [renameError,setRenameError] = useState(false);
   const deletion = useRef<HTMLDialogElement>(null);
+  const deleteCancel = useRef<HTMLButtonElement>(null);
   const shareDialog = useRef<HTMLDialogElement>(null);
   const shareBackdropPressed = useRef(false);
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -365,7 +366,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const listActions = <div className="list-quick-actions" role="group" aria-label={t.listActions}>
     {canManage && <button type="button" className="quiet list-icon-action" ref={renameButton} disabled={blocked || busy}
       aria-label={t.renameList} title={t.renameList} aria-haspopup="dialog" onClick={() => {
-        setRenameValue(displayListName(current,t.shoppingList)); setRenameError(false); renameDialog.current?.showModal();
+        setRenameValue(displayListName(current,t.shoppingList)); setRenameError(false); renameDialog.current?.showModal(); renameField.current?.focus({preventScroll:true});
       }}><Icon name="edit" size={17}/></button>}
     {canShare && <button type="button" className="quiet list-icon-action" ref={shareButton} disabled={blocked || busy}
       data-share-current-list aria-label={t.manageInvite} title={t.manageInvite} aria-haspopup="dialog" onClick={() => setShare({result:'choose'})}><Icon name="link" size={17}/></button>}
@@ -374,7 +375,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       aria-haspopup="dialog" disabled={blocked || busy} onClick={event => onOpenCreate(event.currentTarget)}><Icon name="newList" size={17}/></button>
     {canManage && <button type="button" className="quiet list-icon-action list-icon-delete" disabled={blocked || busy}
       aria-label={t.deleteList} title={t.deleteList} aria-haspopup="dialog" onClick={() => {
-        setDeleteError(false); deletion.current?.showModal();
+        setDeleteError(false); deletion.current?.showModal(); deleteCancel.current?.focus({preventScroll:true});
       }}><Icon name="trash" size={17}/></button>}
   </div>;
   return <section className={`list-controls${actions ? ' compact-list-controls' : ''}`} aria-label={t.listPicker}>
@@ -394,8 +395,8 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         <dialog className="decision-dialog" ref={renameDialog} aria-labelledby="rename-list-title"
           onClose={() => renameButton.current?.focus({preventScroll:true})} onCancel={event=>{if(busy)event.preventDefault();}}>
           <form className="share-role-form" onSubmit={renameSelected}>
-            <h2 id="rename-list-title">{t.renameList}</h2>
-            <label>{t.listName}<input type="text" autoFocus dir="auto" required maxLength={60} value={renameValue} disabled={busy} onChange={event=>setRenameValue(event.target.value)}/></label>
+            <PopupHeader id="rename-list-title" disabled={busy}>{t.renameList}</PopupHeader>
+            <label>{t.listName}<input ref={renameField} type="text" dir="auto" required maxLength={60} value={renameValue} disabled={busy} onChange={event=>setRenameValue(event.target.value)}/></label>
             {renameError && <p role="alert" className="signin-error">{t.renameListFailed}</p>}
             <div className="decision-actions"><button type="button" className="quiet" disabled={busy} onClick={()=>renameDialog.current?.close()}>{t.cancel}</button>
               <button type="submit" className="primary" disabled={busy || !renameValue.trim()}>{t.save}</button></div>
@@ -403,11 +404,11 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         </dialog>
         <dialog className="decision-dialog list-delete-dialog" ref={deletion} aria-labelledby="delete-list-title" aria-describedby="delete-list-copy"
           onCancel={event => { if (deletePending.current) event.preventDefault(); }}>
-          <h2 id="delete-list-title">{t.deleteListQuestion}</h2>
+          <PopupHeader id="delete-list-title" disabled={busy} onDismiss={()=>{if(!deletePending.current)deletion.current?.close();}}>{t.deleteListQuestion}</PopupHeader>
           <p id="delete-list-copy">{t.deleteListWarning(<bdi dir="auto">{displayListName(current,t.shoppingList)}</bdi>)}</p>
           {deleteError && <p className="signin-error" role="alert">{t.deleteListFailed}</p>}
           <div className="decision-actions">
-            <button type="button" autoFocus className="quiet delete-cancel" disabled={busy} onClick={() => deletion.current?.close()}>{t.cancel}</button>
+            <button type="button" ref={deleteCancel} className="quiet delete-cancel" disabled={busy} onClick={() => deletion.current?.close()}>{t.cancel}</button>
             <button type="button" className="primary danger" disabled={busy || blocked} onClick={() => void deleteSelected()}>{t.deleteList}</button>
           </div>
         </dialog>
@@ -422,10 +423,10 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         shareBackdropPressed.current = false;
         if (backdropTap && !inShareAction.current) event.currentTarget.close();
       }}>
-      <h2 id="share-dialog-title">{shareTitle}</h2>
+      <PopupHeader id="share-dialog-title" buttonRef={shareClose} disabled={busy} onDismiss={()=>{if(!inShareAction.current)shareDialog.current?.close();}}>{shareTitle}</PopupHeader>
       {apiEnabled && share?.result==='choose' && <p id="share-link-audience" className="share-link-audience">{t.shareLinkAudience}</p>}
       {share?.result === 'choose' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
-        <label>{t.roleLabel}<select value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
+        <label>{t.roleLabel}<select autoFocus value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
           <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
         </select></label>
         <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
@@ -433,9 +434,6 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
       {apiEnabled && share?.result==='choose' && <ShareAccessControls listId={current.id} disabled={blocked || busy}/>}
-      <div className="decision-actions share-close-actions">
-        <button type="button" ref={shareClose} className="quiet" disabled={busy} onClick={() => shareDialog.current?.close()}>{t.close}</button>
-      </div>
     </dialog>}
   </section>;
 }

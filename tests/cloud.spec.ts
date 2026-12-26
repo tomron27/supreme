@@ -1,9 +1,28 @@
 import { test, expect } from '@playwright/test';
-import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
+import type { BrowserContext, Locator, Page, WebSocketRoute } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { project } from '../src/data/list';
 import { categoryKey } from '../src/categoryDictionary';
 import type { Operation, Snapshot } from '../src/data/list';
+
+async function popupBack(dialog: Locator, language: string = 'he') {
+  const back = dialog.getByRole('button', {name:language==='he'?'סגירה':'Close',exact:true});
+  await expect(back).toHaveClass(/popup-back/);
+  await expect(back.locator('svg path')).toHaveAttribute('d','M19 12H5m6-6-6 6 6 6');
+  const bounds = (await dialog.boundingBox())!;
+  const button = (await back.boundingBox())!;
+  expect(button.x-bounds.x).toBeGreaterThanOrEqual(0);
+  expect(button.x-bounds.x).toBeLessThanOrEqual(25);
+  expect(button.y-bounds.y).toBeGreaterThanOrEqual(0);
+  expect(button.y-bounds.y).toBeLessThanOrEqual(25);
+  expect(button.width).toBeGreaterThanOrEqual(44);
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  const heading = dialog.locator('.popup-header h2:visible');
+  await expect(heading).toHaveCSS('text-align','center');
+  const title = (await heading.boundingBox())!;
+  expect(Math.abs((title.x+title.width/2)-(bounds.x+bounds.width/2))).toBeLessThanOrEqual(9);
+  return back;
+}
 
 const site = 'http://localhost:4174';
 const api = 'https://supreme-test.invalid';
@@ -1305,7 +1324,8 @@ test('rename to exact bought name can be canceled or confirmed without keeping t
   await page.evaluate(() => document.fonts.ready);
   await dialog.screenshot({ path: testInfo.outputPath(isMobile ? 'replace-bought-mobile.png' : 'replace-bought-desktop.png') });
   const original = structuredClone(backend.snapshot);
-  await dialog.getByRole('button', { name: 'ביטול', exact: true }).click();
+  await expect(dialog.getByRole('button', {name:'ביטול',exact:true})).toBeFocused();
+  await (await popupBack(dialog)).click();
   await expect(dialog).toBeHidden();
   await expect(editor.getByLabel('שם הפריט', { exact: true })).toHaveValue('טחינה');
   expect(backend.snapshot).toEqual(original);
@@ -1429,7 +1449,7 @@ test('already saved rows classify without writes and a persisted override still 
     await dialog.getByLabel('קטגוריה אישית',{exact:true}).selectOption('unknown');
     await dialog.getByRole('button',{name:'שמירת שיוך אישי',exact:true}).click();
     await expect(dialog.locator('.category-result')).toHaveAttribute('data-source','personal');
-    await dialog.getByRole('button',{name:'סגירה',exact:true}).click();
+    await (await popupBack(dialog)).click();
     await check(page,true);
     const fresh=await second.newPage();await login(fresh,buyer);await check(fresh,true);
     await fresh.reload();await check(fresh,true);
@@ -1808,7 +1828,8 @@ test('New List opens in a popup without About or a user-facing error log', async
     await expect(create.getByText(about,{exact:true})).toHaveCount(0);
     await expect(create.getByText(log,{exact:true})).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath(`create-list-${locale}.png`),animations:'disabled'});
-    await create.getByRole('button',{name:back,exact:true}).click();
+    await expect(create.getByRole('button',{name:back,exact:true})).toBeVisible();
+    await (await popupBack(create,locale)).click();
     await expect(create).toHaveCount(0);
     await expect(trigger).toBeFocused();
     await trigger.click();
@@ -1820,7 +1841,8 @@ test('New List opens in a popup without About or a user-facing error log', async
     const aboutDialog=page.getByRole('dialog',{name:about,exact:true});
     await expect(aboutDialog.getByRole('img',{name:'Supreme',exact:true})).toBeVisible();
     await aboutDialog.screenshot({path:testInfo.outputPath(`menu-about-${locale}.png`),animations:'disabled'});
-    await aboutDialog.getByRole('button',{name:locale==='he'?'סגירה':'Close',exact:true}).click();
+    await (await popupBack(aboutDialog,locale)).click();
+    await expect(aboutDialog).toHaveCount(0);
   }
 });
 
@@ -1893,7 +1915,8 @@ for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup ac
   await expect(cancel).toHaveCSS('color','rgb(255, 255, 255)');
   await expect(remove).toHaveCSS('color','rgb(255, 255, 255)');
   await save('popup-delete','dialog[open]');
-  await cancel.click();
+  const deleteBack=await popupBack(page.locator('.list-delete-dialog'),locale);
+  if(isMobile) await deleteBack.tap(); else await deleteBack.click();
   await expect(page.locator('.list-delete-dialog')).not.toBeVisible();
   await expect(page.locator('.active-list .item-name').getByText(gone,{exact:true})).toBeVisible();
   await page.getByRole('button',{name:labels.delete,exact:true}).click();
@@ -1901,12 +1924,14 @@ for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup ac
   await expect(page.locator('.list-delete-dialog')).not.toBeVisible();
   await page.getByRole('button',{name:labels.share,exact:true}).click();
   await color('dialog[open] button.primary','rgb(21, 67, 55)');
-  const [shareCopy,shareClose]=await Promise.all([page.locator('dialog[open] button.primary').boundingBox(),page.locator('dialog[open] .share-close-actions button').boundingBox()]);
-  expect(shareCopy).not.toBeNull();expect(shareClose).not.toBeNull();
-  const inlineStartDifference=en ? Math.abs(shareCopy!.x-shareClose!.x) : Math.abs(shareCopy!.x+shareCopy!.width-shareClose!.x-shareClose!.width);
-  expect(inlineStartDifference).toBeLessThanOrEqual(1);
+  const sharePanel = page.getByRole('dialog',{name:labels.share,exact:true});
+  await expect(sharePanel.locator('.share-link-audience')).toHaveCSS('text-align','center');
+  const copyBox = (await sharePanel.getByRole('button',{name:labels.copy,exact:true}).boundingBox())!;
+  const shareBox = (await sharePanel.boundingBox())!;
+  expect(Math.abs((copyBox.x+copyBox.width/2)-(shareBox.x+shareBox.width/2))).toBeLessThanOrEqual(9);
+  const shareBack=await popupBack(page.getByRole('dialog',{name:labels.share,exact:true}),locale);
   await save('popup-share','dialog[open]');
-  await page.getByRole('dialog').getByRole('button',{name:labels.close,exact:true}).click();
+  if(isMobile) await shareBack.tap(); else await shareBack.click();
   await expect(page.locator('.compact-shell dialog[open]')).toHaveCount(0);
   await openSettings(page);
   const settings=page.locator('dialog.compact-settings');
@@ -1919,6 +1944,12 @@ for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup ac
   await invite.click();
   await expect(page.locator('dialog.friend-invite-dialog').getByRole('button',{name:labels.copy,exact:true})).toBeVisible();
   await save('popup-referral','dialog.friend-invite-dialog');
+  const referral = page.getByRole('dialog',{name:labels.invite,exact:true});
+  await (await popupBack(referral,locale)).click();
+  await expect(referral).toHaveCount(0);
+  await expect(invite).toBeFocused();
+  await (await popupBack(settings,locale)).click();
+  await expect(settings).not.toBeVisible();
 });
 
 test('Android keyboard blur does not dismiss a suggestion before the held finger is released', async ({ context, page, isMobile }, testInfo) => {
@@ -2011,7 +2042,7 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     const renameModal = page.getByRole('dialog',{name:labels[0],exact:true});
     await expect(renameModal.getByRole('textbox')).toBeFocused();
     await page.screenshot({path:testInfo.outputPath(`rename-toolbar-${rtl?'he':'en'}.png`)});
-    await page.keyboard.press('Escape');
+    await (await popupBack(renameModal,rtl?'he':'en')).click();
     await expect(rename).toBeFocused();
     if (isMobile) {
       await page.setViewportSize({width:320,height:790});
@@ -2041,7 +2072,7 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('textarea')).toHaveValue(/תפוחים לבדיקה/);
     await page.screenshot({path:testInfo.outputPath(`copy-pass-export-${rtl?'he':'en'}.png`)});
-    await page.keyboard.press('Escape');
+    await (await popupBack(dialog,rtl?'he':'en')).click();
     await expect(exportButton).toBeFocused();
     await topMenu(page).click();
     await expect(page.locator('.compact-top-menu .list-menu-panel button')).toHaveCount(4);

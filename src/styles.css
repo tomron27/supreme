@@ -139,6 +139,11 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 .decision-dialog{width:min(100% - 32px,480px);max-height:calc(100dvh - 32px);padding:19px 18px;border:1px solid var(--line);border-radius:17px;background:var(--paper);color:var(--ink);box-shadow:0 8px 32px rgb(25 49 36 / .28);overflow-wrap:anywhere}
 .decision-dialog::backdrop{background:rgb(15 37 29 / .45)}
 .decision-dialog h2{font-size:22px;margin-block-end:4px}
+.popup-header{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:start;gap:8px;direction:ltr;margin-block-end:7px}
+:is(.decision-dialog,.category-dialog) .popup-header h2{align-self:center;margin:0;text-align:center;overflow-wrap:anywhere}
+.popup-header:dir(rtl) h2{direction:rtl}
+.popup-header > .popup-back{inline-size:44px;min-block-size:44px;padding:0;display:grid;place-items:center;border:1px solid #d5dfd3;border-radius:10px;background:var(--paper);color:var(--green)}
+@media(hover:hover){.popup-header > .popup-back:hover:not(:disabled){background:#f0f5ed}}
 .decision-dialog p{font-size:15px;color:var(--muted)}
 .decision-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block-start:12px}
 .decision-actions .quiet{padding-inline:9px;font-weight:650}
@@ -213,7 +218,6 @@ footer{display:flex;gap:6px;align-items:center;justify-content:center;font-size:
 @media(max-width:360px){.decision-actions{gap:5px}.decision-actions .quiet,.decision-actions .primary{padding-inline:9px}.decision-options .decision-cancel{margin-inline-start:auto}}
 
 .share-dialog{max-inline-size:360px}
-.share-dialog .decision-actions{justify-content:flex-end}
 .share-manual input{display:block;inline-size:100%;min-block-size:44px;padding:6px 9px;border:1px solid #cbdacb;border-radius:9px;background:var(--paper);font-size:16px}
 
 .empty-directory{text-align:center;margin-block-start:clamp(18px,4vh,44px);padding:clamp(18px,5vw,34px)}
@@ -347,7 +351,7 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .list-menu-panel button svg{flex:none}
 .list-menu-panel button[aria-pressed='true'],.list-menu-panel button:hover:not(:disabled){background:#edf2e9}
 .compact-shell .compact-settings{max-block-size:85dvh;overflow:auto}
-.compact-settings .account{margin:5px 0 10px;justify-content:start}
+.compact-settings .account{margin:5px 0 10px;justify-content:center}
 @media(min-width:760px){
   .compact-shell{width:min(100% - 72px,760px)}
   .compact-top-menu{inset-block-start:27px}.compact-shell .compact-title,.compact-list-controls .list-control-row select{font-size:27px}
@@ -358,10 +362,8 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 /* Category preview: a shared baseline and private overrides, kept away from row actions. */
 .category-dialog{width:min(100% - 28px,472px);max-height:min(88dvh,660px);overflow:auto;border:1px solid #dce5db;border-radius:19px;padding:16px;background:#fff;color:var(--ink);box-shadow:0 20px 50px #13362938}
 .category-dialog::backdrop{background:#142d2380}
-.category-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.category-head h2{font-size:24px;line-height:1.15;font-weight:790;letter-spacing:-.03em}
+.category-dialog .popup-header h2{font-size:24px;line-height:1.15;font-weight:790;letter-spacing:-.03em}
 .category-kicker{font-size:11px;font-weight:700;color:#557566;margin-block:2px 5px}
-.category-close{flex:none;width:44px;padding:0}
 .category-hint{color:var(--muted);font-size:14px;line-height:1.45;margin-block:7px 14px}
 .category-form{display:grid;gap:6px}.category-form label{font-size:13px;font-weight:730;color:#315441}
 .category-form input,.category-form select{min-width:0;width:100%;height:44px;border:1px solid #cadbcf;border-radius:9px;padding-inline:10px;background:#f8faf7;color:var(--ink);font:inherit;font-size:16px}
@@ -415,51 +417,46 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .share-access :is(h3,p,ul){margin-block:4px 8px}
 .share-access h3{font-size:13px}
 .share-access ul{list-style:none;padding:0}
-.share-access li{display:flex;justify-content:space-between;align-items:center;gap:6px 10px;padding-block:3px;overflow-wrap:anywhere}
+.share-access li{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;padding-block:3px;overflow-wrap:anywhere}
 .share-access li span{display:block;color:var(--muted);font-size:12px}
 .share-access li .quiet{flex:none;white-space:nowrap}
 .share-access a{display:inline-flex;align-items:center;min-block-size:32px;color:var(--green)}
-
-.share-close-actions{position:sticky;inset-block-end:0;background:var(--paper);padding-block-start:3px}
 
 .about-section{margin-block:8px 5px;text-align:start;color:var(--muted);font-size:13px;flex-basis:100%}
 .about-section summary{cursor:pointer;padding:7px 3px;font-weight:700;color:var(--green)}
 .about-content{display:grid;justify-items:start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
 .about-banner{display:block;inline-size:100%;block-size:auto;border-radius:8px}
-.about-dialog .about-content{margin-block-start:12px;padding:0;border:0;background:transparent;gap:13px}
+.about-dialog .about-content{justify-items:center;margin-block-start:12px;padding:0;border:0;background:transparent;gap:13px}
 .about-content p{margin:0;color:var(--ink)}.about-content a{font-weight:670;color:var(--green)}
 .about-content .about-tagline{line-height:1.45;color:var(--muted)}
 
 /* Popup actions only. Menus, list tools, and inline editors use their own flat controls. */
-:is(.decision-dialog,.category-dialog){--dialog-button-edge:#d5dfd3;--dialog-button-hover:#f0f5ed;--dialog-button-red:#842d22}
-:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions){align-items:center;gap:8px}
+:is(.decision-dialog,.category-dialog){text-align:center;--dialog-button-edge:#d5dfd3;--dialog-button-hover:#f0f5ed;--dialog-button-red:#842d22}
+:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions){justify-content:center;align-items:center;gap:8px}
+:is(.decision-dialog,.category-dialog) :is(input:not([type="checkbox"]),select){text-align:center;text-align-last:center}
+.shopping-export .export-option{justify-content:center}
+.category-personal button{justify-content:center;text-align:center}
+.category-result{justify-content:center}
 .decision-dialog .decision-options .decision-cancel{margin-inline-start:0}
-:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.category-head,.share-access li) > button,
+:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-access li) > button,
 .compact-settings .account > .app-invite-action > button{
   min-block-size:44px;min-inline-size:44px;max-inline-size:100%;padding:8px 12px;border:1px solid transparent;border-radius:10px;
   font-size:14px;font-weight:700;line-height:1.25;white-space:normal;text-align:center;overflow-wrap:anywhere;
 }
-:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.category-head,.share-access li) > button.quiet,
+:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-access li) > button.quiet,
 .compact-settings .account > .app-invite-action > button.quiet{border-color:var(--dialog-button-edge);background:var(--paper);color:var(--green)}
 @media(hover:hover){
-  :is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.category-head,.share-access li) > button.quiet:hover:not(:disabled),
+  :is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-access li) > button.quiet:hover:not(:disabled),
   .compact-settings .account > .app-invite-action > button.quiet:hover:not(:disabled){background:var(--dialog-button-hover)}
 }
 .decision-dialog .decision-actions > button.danger{background:var(--dialog-button-red);color:var(--paper)}
 .decision-dialog .decision-actions > button.danger:hover:not(:disabled){background:#6b231b}
 .decision-dialog .share-access li > button.share-revoke{border-color:#e5d2ca;color:var(--dialog-button-red)}
 .decision-dialog .share-access li > button.share-revoke:hover:not(:disabled){background:#fbefea}
-.category-dialog .category-head{align-items:center}
-.category-dialog .category-head > .category-close{flex:0 0 44px;padding:0}
 .compact-settings .account{gap:8px;align-items:center;margin-block:7px 12px}
 .compact-settings .account > .app-invite-action{margin:0;display:flex}
 .share-dialog .share-access > summary{min-block-size:44px;align-content:center}
 .share-dialog .share-access > summary:focus-visible{outline:2px solid #497b62;outline-offset:2px}
-.share-dialog .decision-actions{justify-content:flex-start}
-@media(max-width:370px){
-  .friend-invite-dialog .decision-actions:has(> .primary){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
-  .friend-invite-dialog .decision-actions:has(> .primary) > :first-child{grid-column:1/-1}
-}
 
 /* A deletion confirmation should not make either choice look like the default. */
 .list-delete-dialog .decision-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}

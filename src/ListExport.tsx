@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { PopupHeader } from './PopupHeader';
 import { useLocale } from './i18n/locale';
 import { unitOf } from './model';
 import type { Item } from './model';
@@ -38,7 +39,7 @@ export function ListExport({ title, active, bought, onClose }: {
 
   return <>
     <dialog ref={dialog} className="decision-dialog shopping-export" aria-labelledby="export-title" onClose={onClose}>
-      <h2 id="export-title">{t.exportTitle}</h2>
+      <PopupHeader id="export-title">{t.exportTitle}</PopupHeader>
       {bought.length > 0 && <label className="export-option">
         <input type="checkbox" checked={includeBought} onChange={event => { setIncludeBought(event.target.checked); setMessage(null); }}/>{t.exportIncludeBought}
       </label>}
@@ -47,7 +48,6 @@ export function ListExport({ title, active, bought, onClose }: {
         <button className="primary" type="button" onClick={() => void copy()}>{t.exportCopy}</button>
         <button className="quiet" type="button" onClick={download}>{t.exportDownload}</button>
         <button className="quiet" type="button" onClick={() => window.print()}>{t.exportPrint}</button>
-        <button className="quiet" type="button" onClick={() => dialog.current?.close()}>{t.exportClose}</button>
       </div>
       <p className="export-feedback" role="status">{message === 'copy' ? t.exportCopied : message === 'select' ? t.exportCopyManually : ''}</p>
     </dialog>

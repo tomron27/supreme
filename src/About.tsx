@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import inlineBanner from '../docs/images/supreme-banner.svg?inline';
 import hostedBanner from '../docs/images/supreme-banner.svg?no-inline';
+import { PopupHeader } from './PopupHeader';
 import { useLocale } from './i18n/locale';
 
 // Share the exact artwork used at the top of the project's GitHub README.
@@ -24,8 +25,7 @@ export function About() {
 export function AboutDialog({dialog,onClose}:{dialog:Ref<HTMLDialogElement>;onClose:()=>void}) {
   const {messages:t}=useLocale();
   return <dialog className="decision-dialog about-dialog" ref={dialog} aria-labelledby="main-about-title" onClose={onClose}>
-    <h2 id="main-about-title">{t.about}</h2>
+    <PopupHeader id="main-about-title" autoFocus>{t.about}</PopupHeader>
     <AboutContent/>
-    <form method="dialog" className="decision-actions"><button className="quiet" autoFocus>{t.close}</button></form>
   </dialog>;
 }
