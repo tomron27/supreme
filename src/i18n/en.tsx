@@ -39,6 +39,7 @@ export const en = {
   apiSetupInstruction: "Connect to Supreme using this one-time link:",
   apiPairLimit: "Five agents are using this connection.",
   apiRevokeNamed: (name: string) => `Disconnect ${name}`,
+  appVersion: "Version",
   stagingBuild: "Staging",
   greeting: (name: ReactNode) => <>Hi, {name}</>,
   signedInEmail: (email: ReactNode) => <>Signed in as {email}</>,

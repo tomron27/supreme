@@ -1,6 +1,6 @@
 {
   "name": "supreme",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,8 +12,10 @@
     "preview": "vite preview",
     "test": "playwright test",
     "demo:html": "npm run build && node scripts/standalone.mjs",
-    "build:staging": "tsc --noEmit && vite build --mode staging --outDir dist-staging && node scripts/pwa.mjs dist-staging",
-    "test:db": "node --test tests-db/*.test.mjs"
+    "build:staging": "npm run release:check && tsc --noEmit && vite build --mode staging --outDir dist-staging && node scripts/pwa.mjs dist-staging",
+    "test:db": "node --test tests-db/*.test.mjs",
+    "release": "node scripts/release.mjs",
+    "release:check": "node scripts/release.mjs check"
   },
   "dependencies": {
     "@fontsource-variable/google-sans": "5.3.5",

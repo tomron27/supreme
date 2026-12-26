@@ -68,3 +68,14 @@ npm run build
 </ul>
 
 <p dir="rtl">המאגר פתוח לקריאה. אל תעלו אליו נתוני קנייה אמיתיים, קישורי הזמנה, פרטי חשבון, מפתחות או קובצי אבחון.</p>
+
+<h2 dir="rtl">גרסאות ועדכונים</h2>
+
+<p dir="rtl">מספר הגרסה מופיע בתפריט ⋯ ובמסך הכניסה. כל עדכון שמופץ מקבל מספר חדש ונרשם ב-<a href="CHANGELOG.md">יומן השינויים</a>. מעלים <code>major</code> לשינוי שובר תאימות או לתכונה גדולה, <code>minor</code> לתכונה חדשה ו-<code>patch</code> לתיקון.</p>
+
+<p dir="rtl">לפני פריסה מוסיפים תיאור תחת <code>Unreleased</code>, מריצים את הפקודות הבאות (מחליפים את סוג הגרסה לפי השינוי ואת התג בתג של הגרסה הקודמת), ובודקים את הבנייה. שומרים את השינויים ב-<code>package.json</code>, ב-<code>package-lock.json</code> וב-<code>CHANGELOG.md</code> באותו קומיט. אחרי אימות הפריסה מתייגים את הקומיט עם <code>vX.Y.Z</code>.</p>
+
+```sh
+npm run release -- minor
+npm run release:check -- vX.Y.Z
+```

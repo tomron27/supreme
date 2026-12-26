@@ -13,7 +13,7 @@ import type { ItemPatch } from './data/itemEdit';
 import { ListExport } from './ListExport';
 import { Icon } from './art';
 import { ListMenu } from './ListMenu';
-import { TopBar } from './TopBar';
+import { AppVersion, TopBar } from './TopBar';
 import { useLocale } from './i18n/locale';
 import type { Messages } from './i18n/en';
 import { MAX_NAME, MAX_NOTE, MAX_QUANTITY, nameKey, nameMatches, restoreItem, unitOf, validQuantity } from './model';
@@ -521,6 +521,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     {account && <button type="button" className="quiet" aria-haspopup="dialog" onClick={() => settings.current?.showModal()}>{t.accountSettings}</button>}
     <button type="button" className="quiet" lang={other.language} aria-label={other.messages.switchTo}
       onClick={toggle}><bdi dir={other.direction}>{other.messages.languageName}</bdi></button>
+    <AppVersion/>
   </>;
   return <main className="shell compact-shell" ref={shell}>
     <TopBar compact actions={!controls && <ListMenu className="compact-top-menu" label={t.listActions} icon={<Icon name="more" size={20}/>}>{exportAction}{actions}</ListMenu>}/>

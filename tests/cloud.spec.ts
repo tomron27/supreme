@@ -1980,3 +1980,30 @@ test('editor shares a reader link and exports, reader only views, and owner can 
     } finally { await ownerContext.close(); }
   } finally { await peerContext.close(); }
 });
+
+test('shows the release version on sign-in and in the actions menu in Hebrew and English', async ({page, context, isMobile}, testInfo) => {
+  const version=(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')) as {version:string}).version;
+  const backend=server();
+  await backend.connect(context);
+  if (isMobile) await page.setViewportSize({width:393,height:852});
+  await page.goto(site);
+  const signInVersion=page.locator('.shell > .app-version');
+  await expect(signInVersion).toHaveText(`גרסה ${version}`);
+  await expect(signInVersion.locator('bdi')).toHaveAttribute('dir','ltr');
+  await login(page,partner);
+  await expect(entry(page)).toBeVisible();
+  const menuVersion=page.locator('.compact-top-menu .app-version');
+  await expect(menuVersion).toBeHidden();
+  await topMenu(page).click();
+  await expect(menuVersion).toHaveText(`גרסה ${version}`);
+  await expect(menuVersion).toBeVisible();
+  await expect(menuVersion).toHaveCSS('font-size','11px');
+  const menu=page.locator('.compact-top-menu .list-menu-panel');
+  await expect(menu).toBeInViewport();
+  await page.screenshot({path:testInfo.outputPath('release-version-he.png')});
+  await page.getByRole('button',{name:'Switch to English',exact:true}).click();
+  await topMenu(page).click();
+  await expect(menuVersion).toHaveText(`Version ${version}`);
+  await expect(menuVersion).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('release-version-en.png')});
+});

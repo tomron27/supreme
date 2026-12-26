@@ -14,3 +14,8 @@ export function TopBar({ staging = false, compact = false, actions }: { staging?
     {actions}
   </header>;
 }
+
+export function AppVersion() {
+  const { messages } = useLocale();
+  return <p className="app-version">{messages.appVersion} <bdi dir="ltr">{__SUPREME_VERSION__}</bdi></p>;
+}

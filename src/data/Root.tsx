@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import App from '../App';
 import { ApiCredentials } from './ApiCredentials';
 import { Icon } from '../art';
-import { TopBar } from '../TopBar';
+import { AppVersion, TopBar } from '../TopBar';
 import { LocaleProvider, useLocale } from '../i18n/locale';
 import { clearCategoryCache } from './categories';
 import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
@@ -68,6 +68,7 @@ function Gate({ title, children, login = false, greeting, empty = false, userId 
       {empty && <div className="empty-directory-icon"><Icon name="basket" size={29}/></div>}
       <h1 id="signin-title">{title}</h1>{children}<Diagnostics userId={userId}/>
     </section>
+    <AppVersion/>
   </main>;
 }
 

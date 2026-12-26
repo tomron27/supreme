@@ -415,3 +415,5 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .list-role-status{margin:1px 0 0;color:var(--muted);font-size:12px;font-weight:650}
 .share-role-form>label{display:grid;gap:5px;font-weight:650}
 .share-role-form :is(select,input){box-sizing:border-box;inline-size:100%;appearance:auto;border:1px solid #cbdacb;border-radius:8px;min-block-size:44px;padding-inline:10px;font:inherit;background:var(--paper);color:var(--ink)}
+.app-version{margin:8px 0 0;color:var(--muted,#516358);font-size:11px;font-weight:550;text-align:end;font-variant-numeric:tabular-nums}
+.list-menu-panel .app-version{margin:3px 3px 0;padding:6px 7px 3px;border-block-start:1px solid #e0e7de}

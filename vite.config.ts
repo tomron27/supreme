@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
+import { version } from './package.json';
 
 export default defineConfig(({ mode }) => {
   if (mode === 'staging') {
@@ -12,5 +13,5 @@ export default defineConfig(({ mode }) => {
   }
   const env = loadEnv(mode, '.', '');
   const sha = env.VERCEL_GIT_COMMIT_SHA || env.SUPREME_BUILD_SHA;
-  return { base: './', define: { __SUPREME_BUILD__: JSON.stringify(sha && /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 12) : 'local') } };
+  return { base: './', define: { __SUPREME_VERSION__: JSON.stringify(version), __SUPREME_BUILD__: JSON.stringify(sha && /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 12) : 'local') } };
 });

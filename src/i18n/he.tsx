@@ -40,6 +40,7 @@ export const he: Messages = {
   apiSetupInstruction: "חבר את Supreme בעזרת הקישור החד-פעמי:",
   apiPairLimit: "החיבור בשימוש על ידי 5 סוכנים.",
   apiRevokeNamed: (name: string) => `ניתוק ${name}`,
+  appVersion: "גרסה",
   stagingBuild: "גרסת בדיקה",
   greeting: (name: ReactNode) => <>שלום, {name}</>,
   signedInEmail: (email: ReactNode) => <>מחובר עם {email}</>,
