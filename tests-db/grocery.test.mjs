@@ -932,3 +932,28 @@ test('invitation binding is available only through the restricted server gateway
   assert.deepEqual(await hook(appEmail,'google'), {});
   assert.deepEqual(await hook(listEmail,'google'), {});
 });
+
+test('revision-aware list sync avoids unchanged snapshots without weakening membership checks', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261226000200_revision_aware_sync.sql', import.meta.url), 'utf8'));
+  const isolated = await as(owner, () => create('Conditional sync isolation'));
+  const sync = (id, revision = null, ids = null) => scalar('select public.grocery_sync_for($1,$2,$3::uuid[]) data', [id,revision,ids]);
+  await as(null, async () => await assert.rejects(() => sync(isolated), { code: '42501' }));
+  await as(outsider, async () => assert.equal(await sync(isolated, 0, []), null));
+  await as(owner, async () => {
+    const start = await sync(isolated);
+    assert.deepEqual(start, { snapshot: await snapFor(isolated) });
+    const ids = (await db.query('select list_id from public.grocery_members order by list_id')).rows.map(r=>r.list_id);
+    assert.deepEqual(await sync(isolated, start.snapshot.revision, ids), { revision: 0 });
+    assert.deepEqual(await sync(isolated, 0, []), { revision: 0, directoryChanged: true });
+    await writeFor(isolated,'add','Conditional milk');
+    assert.deepEqual(await sync(isolated, 0), { snapshot: await snapFor(isolated) });
+  });
+  await db.query("insert into public.grocery_members(list_id,user_id,role) values ($1,$2,'editor')", [isolated,otherMember]);
+  await as(otherMember, async () => assert.deepEqual(await sync(isolated, 1), { revision: 1 }));
+  await db.query('delete from public.grocery_members where list_id=$1 and user_id=$2', [isolated,otherMember]);
+  await as(otherMember, async () => {
+    assert.equal(await sync(isolated, 1, [isolated,listId].sort()), null);
+    const remaining = await snapFor(listId);
+    assert.deepEqual(await sync(listId, remaining.revision, [isolated,listId].sort()), { revision: remaining.revision, directoryChanged: true });
+  });
+});

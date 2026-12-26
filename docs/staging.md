@@ -6,6 +6,8 @@ Deploy to a separate staging project. Do not repoint, import, or replace any exi
 
 - Use an owner-managed Supabase project. Back up the current database and apply the numbered files in `supabase/migrations/` once, in order. The multi-list migration will stop if the original list already has more than one member; agree on its owner and plan the migration before retrying. Do not assume which member should own it.
 - Keep public signup and anonymous sign-in off at this point. Keep the Email provider on, email confirmation on, and manual identity linking off. The default email link is a fallback for existing accounts, not a way to register. Keep the owner on a verified email address.
+For revision-aware cloud sync, apply `20261226000200_revision_aware_sync.sql` before releasing the matching browser build. It adds the membership-checked conditional RPC and retains `grocery_snapshot_for` for already-open older builds. Leave the RPC available if rolling back the frontend.
+
 - On a **fresh install**, create and confirm the initial owner's Auth user from the dashboard. Find its actual ID under Authentication > Users and the original list ID in SQL Editor. Then insert the owner membership. On an **upgrade** with a single existing member, the migration assigns them ownership; do not create a new owner account.
 
   ```sql

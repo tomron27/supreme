@@ -62,7 +62,9 @@ function server() {
   const receipts = new Map<string, boolean>();
   const apiTokens = new Map<string, { owner: string; id: string; listId: string; listName: string; label: string; canWrite: boolean; canShare: boolean; canManage?:boolean; canDeleteHistory?:boolean; expiresAt: string }>();
   const mockSetupCode=()=>`sup_setup_${(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','')}`;
-  const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string }>();
+  const sockets = new Map<WebSocketRoute, { topic: string; ref: string; list: string; user: string }>();
+  const missedEvents = new Set<string>();
+  let syncHold: { user: string; entered: () => void; resumed: Promise<void> } | undefined;
   let loseResponse = false;
   let rejectCategorySave = false;
   let verifyCount = 0;
@@ -71,9 +73,10 @@ function server() {
   const attempts = new Map<string, number>();
   let googleAccount = relative;
   const uploadedDiagnostics: { user: string | undefined; eventIds: string[] }[] = [];
+  const traffic: { user: string | undefined; rpc: string; requestBytes: number; responseBytes: number }[] = [];
   const member = (list: string, id: string | undefined) => !!id && (lists.get(list)?.owner === id || lists.get(list)?.editors.has(id));
   function emit(snapshot: Snapshot) {
-    for (const [socket, { topic, ref, list }] of sockets) if (list === snapshot.id) socket.send(JSON.stringify([ref, null, topic, 'postgres_changes', {
+    for (const [socket, { topic, ref, list, user }] of sockets) if (list === snapshot.id && member(list, user) && !missedEvents.has(user)) socket.send(JSON.stringify([ref, null, topic, 'postgres_changes', {
       ids: [123], data: { type: 'UPDATE', schema: 'public', table: 'grocery_lists', commit_timestamp: new Date().toISOString(),
         columns: [{ name: 'revision', type: 'int8' }], record: { revision: snapshot.revision } },
     }]));
@@ -114,7 +117,11 @@ function server() {
       const user = author ? (JSON.parse(Buffer.from(author, 'base64url').toString()) as { sub?: string }).sub : undefined;
       const cors = { 'access-control-allow-origin': site, 'access-control-allow-methods': 'POST, GET, OPTIONS', 'access-control-allow-headers': '*' };
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      const reply = (json: unknown, status = 200) => route.fulfill({ status, json, headers: cors });
+      const reply = (json: unknown, status = 200) => {
+        if (new URL(req.url()).pathname.includes('/rest/v1/rpc/')) traffic.push({ user, rpc: routePath!,
+          requestBytes: Buffer.byteLength(req.postData() ?? ''), responseBytes: Buffer.byteLength(JSON.stringify(json) ?? '') });
+        return route.fulfill({ status, json, headers: cors });
+      };
       switch (routePath) {
         case 'authorize': {
           const url = new URL(req.url());
@@ -275,6 +282,22 @@ function server() {
           const list = req.postDataJSON().p_list;
           return reply(member(list,user) ? snapshots.get(list) : null);
         }
+        case 'grocery_sync_for': {
+          const { p_list, p_known_revision, p_known_lists } = req.postDataJSON();
+          if (!member(p_list,user)) return reply(null);
+          const snapshot = snapshots.get(p_list)!;
+          const known = [...lists.keys()].filter(id => member(id,user)).sort();
+          const directoryChanged = p_known_lists && JSON.stringify(p_known_lists) !== JSON.stringify(known);
+          const response = { ...(snapshot.revision === p_known_revision ? { revision: snapshot.revision } : { snapshot }),
+            ...(directoryChanged ? { directoryChanged: true } : {}) };
+          if (syncHold && syncHold.user === user && p_known_lists === null) {
+            const hold = syncHold;
+            syncHold = undefined;
+            hold.entered();
+            await hold.resumed;
+          }
+          return reply(response);
+        }
         case 'grocery_patch_item_for':
         case 'grocery_replace_bought_for':
         case 'grocery_move_bought_for':
@@ -314,7 +337,7 @@ function server() {
           const user = access ? JSON.parse(Buffer.from(access, 'base64url').toString()).sub : undefined;
           const list = (topic as string).split(':').at(-1)!;
           expect(payload.config.postgres_changes[0].filter).toBe(`id=eq.${list}`);
-          if (member(list,user)) sockets.set(socket, { topic, ref, list });
+          if (user && member(list,user)) sockets.set(socket, { topic, ref, list, user });
           socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {
             postgres_changes: payload.config.postgres_changes.map((filter: object) => ({ ...filter, id: 123 })),
           } }]));
@@ -328,6 +351,31 @@ function server() {
   return { connect, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
     get diagnostics() { return uploadedDiagnostics; },
+    takeTraffic(user?: string) { return traffic.splice(0).filter(call => !user || call.user === user); },
+    revokePeer() { lists.get(legacy)!.editors.delete(partner); },
+    grantSibling(user: string) {
+      const id = 'synthetic-secondary-list';
+      lists.set(id, { name: 'רשימת בדיקה נוספת', owner: buyer, legacy: false, editors: new Set([user]) });
+      snapshots.set(id, { id, revision: 0, items: [] });
+      return () => lists.get(id)?.editors.delete(user);
+    },
+    missEventsFor(user: string) { missedEvents.add(user); },
+    holdNextSyncFor(user: string) {
+      let entered!: () => void, release!: () => void;
+      const held = new Promise<void>(resolve => { entered = resolve; });
+      const resumed = new Promise<void>(resolve => { release = resolve; });
+      syncHold = { user, entered, resumed };
+      return { held, release };
+    },
+    seedPurchases() {
+      const snapshot = snapshots.get(legacy)!;
+      snapshot.items = Array.from({ length: 80 }, (_, i) => ({
+        name: `פריט נסיוני ${i + 1}`, generation: `synthetic-${i}`, active: false, removed: false,
+        rank: i, quantity: 2, unit: 'each', note: 'הערת בדיקה', lastBought: i + 1,
+        purchases: Array.from({ length: 5 }, (_, j) => ({ quantity: j + 1, unit: 'each', note: 'הערת בדיקה' })),
+      }));
+      snapshot.revision = 80;
+    },
     breakNextResponse() { loseResponse = true; }, failNextCategorySave() { rejectCategorySave = true; },
     setCategoryFor(user: string, name: string, category: string) {
       const key = categoryKey(name), personal = categoryChoices.get(user) ?? new Map();
@@ -434,7 +482,7 @@ test('independent signed-in browsers sync quantity, notes and history over realt
     await add(page, 'חלב');
     await expect(row(teammate, 'חלב, כמות 1')).toBeVisible();
     await entry(teammate).fill('חלב');
-    await expect(teammate.getByRole('listbox').getByRole('option')).toContainText('כבר ברשימה');
+    await expect(teammate.getByRole('listbox').getByRole('option').first()).toContainText('כבר ברשימה');
     await entry(teammate).press('Enter');
     await expect(teammate.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(1);
     await edit(teammate, 'חלב', '4', 'רק במבצע');
@@ -1719,4 +1767,133 @@ test('autocomplete ranks Bought above catalog and keeps typed text as an explici
   await english.press('ArrowDown');
   await english.press('Shift+Enter');
   await expect(page.getByRole('form', { name: 'Edit Blueberries', exact: true })).toBeVisible();
+});
+
+test('sync benchmark: ten visible minutes, an echoed edit, offline replay, and revoked membership', async ({ browser, context, page }, testInfo) => {
+  const backend = server();
+  type Traffic = ReturnType<typeof backend.takeTraffic>;
+  const relevant = (rpc: string) => ['grocery_snapshot_for','grocery_sync_for','grocery_list_directory','grocery_apply_for','grocery_patch_item_for'].includes(rpc);
+  const summarize = (traffic: Traffic, user: string) => {
+    const calls = traffic.filter(row => row.user === user && relevant(row.rpc));
+    return { calls: calls.length, requestBytes: calls.reduce((n, r) => n + r.requestBytes, 0),
+      responseBytes: calls.reduce((n, r) => n + r.responseBytes, 0),
+      byRpc: Object.fromEntries([...new Set(calls.map(r => r.rpc))].map(rpc => [rpc, calls.filter(r => r.rpc === rpc).length])) };
+  };
+  backend.seedPurchases();
+  const peerContext = await browser.newContext();
+  try {
+    await backend.connect(context);
+    await backend.connect(peerContext);
+    const peer = await peerContext.newPage();
+    await page.clock.install();
+    await peer.clock.install();
+    await login(page, buyer);
+    await login(peer, partner);
+    await expect(entry(page)).toBeVisible();
+    await expect(entry(peer)).toBeVisible();
+    await expect.poll(() => backend.sockets).toBe(2);
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
+    backend.takeTraffic();
+
+    for (let i = 0; i < 10; i++) {
+      const check = page.waitForResponse(r => /\/rpc\/grocery_(snapshot|sync)_for$/.test(r.url()) && r.request().method() === 'POST');
+      await page.clock.fastForward(60_000);
+      await check;
+    }
+    const idle = summarize(backend.takeTraffic(), buyer);
+    expect(idle.byRpc).toEqual({ grocery_sync_for: 10, grocery_list_directory: 2 });
+    expect(idle.responseBytes).toBeLessThan(500);
+
+    await add(page, 'פריט סנכרון נסיוני');
+    await expect(row(peer, 'פריט סנכרון נסיוני, כמות 1')).toBeVisible();
+    await expect(page.locator('.sync-message')).toHaveCount(0);
+    const both = backend.takeTraffic();
+    const editRound = { writer: summarize(both, buyer), peer: summarize(both, partner) };
+    expect(editRound.writer.byRpc).toEqual({ grocery_apply_for: 1 });
+    expect(editRound.peer.byRpc).toEqual({ grocery_sync_for: 1 });
+    await page.screenshot({ path: testInfo.outputPath('sync-two-device-proof.png') });
+
+    await context.setOffline(true);
+    await add(page, 'פריט ללא חיבור');
+    await expect(row(page, 'פריט ללא חיבור, כמות 1')).toBeVisible();
+    expect(backend.snapshot.items.some(item => item.name === 'פריט ללא חיבור')).toBeFalsy();
+    await page.reload();
+    await expect(row(page, 'פריט ללא חיבור, כמות 1')).toBeVisible();
+    await context.setOffline(false);
+    await expect(row(peer, 'פריט ללא חיבור, כמות 1')).toBeVisible();
+    await expect(page.locator('.sync-message')).toHaveCount(0);
+    const replay = summarize(backend.takeTraffic(), buyer);
+    expect(replay.byRpc.grocery_apply_for).toBe(1);
+
+    backend.revokePeer();
+    await peer.bringToFront();
+    await peer.clock.fastForward(60_000);
+    await expect(entry(peer)).toHaveCount(0);
+    await expect(row(peer, 'פריט סנכרון נסיוני, כמות 1')).toHaveCount(0);
+    await expect.poll(() => peer.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('supreme:shared:') && k.endsWith(':snapshot')))).toEqual([]);
+    const measured = { project: testInfo.project.name, idle, editRound, replay,
+      revoked: summarize(backend.takeTraffic(), partner), responseMetric: 'UTF-8 uncompressed synthetic JSON bodies, excludes headers and WebSocket' };
+    await testInfo.attach('sync-traffic', { body: JSON.stringify(measured, null, 2), contentType: 'application/json' });
+    console.log('SUPREME_SYNC_MEASURE', JSON.stringify(measured));
+  } finally { await peerContext.close(); }
+});
+
+test('revision sync catches missed events and directory membership changes on the minute heartbeat', async ({ browser, context, page }, testInfo) => {
+  const backend = server();
+  const revokeExtra = backend.grantSibling(partner);
+  const teammateContext = await browser.newContext();
+  try {
+    await backend.connect(context);
+    await backend.connect(teammateContext);
+    const teammate = await teammateContext.newPage();
+    await teammate.clock.install();
+    await login(page, buyer);
+    await login(teammate, partner);
+    await expect(entry(page)).toBeVisible();
+    await expect(entry(teammate)).toBeVisible();
+    await expect(teammate.locator('.list-controls option').filter({ hasText: 'רשימת בדיקה נוספת' })).toHaveCount(1);
+    await expect.poll(() => backend.sockets).toBe(2);
+    await teammate.bringToFront();
+    await expect.poll(() => teammate.evaluate(() => document.visibilityState)).toBe('visible');
+    backend.missEventsFor(partner);
+    await add(page, 'עדכון בבדיקה');
+    await expect(row(page, 'עדכון בבדיקה, כמות 1')).toBeVisible();
+    await expect.poll(() => backend.snapshot.items.some(item => item.name === 'עדכון בבדיקה')).toBe(true);
+    await expect(row(teammate, 'עדכון בבדיקה, כמות 1')).toHaveCount(0);
+    revokeExtra();
+    await teammate.clock.fastForward(60_000);
+    await expect(row(teammate, 'עדכון בבדיקה, כמות 1')).toBeVisible();
+    await expect(teammate.locator('.list-controls option').filter({ hasText: 'רשימת בדיקה נוספת' })).toHaveCount(0);
+    await teammate.screenshot({ path: testInfo.outputPath('sync-live-heartbeat-proof.png') });
+  } finally { await teammateContext.close(); }
+});
+
+test('revision sync preserves newer notifications arriving during a stale inflight response', async ({ browser, context, page }) => {
+  const backend = server();
+  const teammateContext = await browser.newContext();
+  let pending: ReturnType<typeof backend.holdNextSyncFor> | undefined;
+  try {
+    await backend.connect(context);
+    await backend.connect(teammateContext);
+    const teammate = await teammateContext.newPage();
+    await login(page, buyer);
+    await login(teammate, partner);
+    await expect(entry(page)).toBeVisible();
+    await expect(entry(teammate)).toBeVisible();
+    await expect.poll(() => backend.sockets).toBe(2);
+    backend.takeTraffic();
+    pending = backend.holdNextSyncFor(partner);
+    await add(page, 'גרסה ראשונה לבדיקה');
+    await pending.held;
+    await add(page, 'גרסה שנייה לבדיקה');
+    await expect.poll(() => backend.snapshot.revision).toBe(2);
+    await expect(row(teammate, 'גרסה שנייה לבדיקה, כמות 1')).toHaveCount(0);
+    pending.release();
+    await expect(row(teammate, 'גרסה ראשונה לבדיקה, כמות 1')).toBeVisible();
+    await expect(row(teammate, 'גרסה שנייה לבדיקה, כמות 1')).toBeVisible();
+    const peerReads = backend.takeTraffic(partner).filter(r => r.rpc === 'grocery_sync_for');
+    expect(peerReads).toHaveLength(2);
+  } finally { pending?.release(); await teammateContext.close(); }
 });

@@ -25,7 +25,8 @@ export function clearCloudListCache(userId: string, listId: string, legacy: bool
   } catch { /* Optional local cache. */ }
 }
 
-function createStore(userId: string, listId: string, legacy: boolean) {
+type DirectorySync = { known: () => string[] | null; changed: () => void };
+function createStore(userId: string, listId: string, legacy: boolean, directory: DirectorySync) {
   const prefix = `${namespace(userId)}${listId}:`;
   const cacheKey = `${prefix}snapshot`;
   const queuePrefix = `${prefix}op:`;
@@ -41,7 +42,8 @@ function createStore(userId: string, listId: string, legacy: boolean) {
   let storageProblem = false;
   let notice: Notice | null = null;
   let running = false;
-  let rerun = false;
+  let checkRequested = false;
+  let remoteRevision = -1;
   let stopped = false;
   let lifetime = new AbortController();
   const diag = (event: Parameters<typeof recordDiagnostic>[0], fields: Parameters<typeof recordDiagnostic>[1]) => {
@@ -115,19 +117,26 @@ function createStore(userId: string, listId: string, legacy: boolean) {
     diag('list.snapshot', { outcome: 'denied' });
     base = projected = null;
     queue = [];
+    remoteRevision = -1;
+    checkRequested = false;
+    const wasDenied = status === 'denied';
     status = 'denied';
     // Keep unsent actions isolated to this account, but never show its old
     // snapshot after the API explicitly says it is no longer a member.
     try { localStorage.removeItem(cacheKey); } catch { storageFailed(); }
     publish();
+    if (!wasDenied) directory.changed();
   }
   let lastSnapshotRevision: number | undefined;
-  async function sync() {
+  const hasNewerRevision = () => remoteRevision > (base?.revision ?? -1);
+  async function sync(check = false) {
     if (stopped) return;
-    if (running) { rerun = true; return; }
+    checkRequested ||= check;
+    if (running) return;
     clearTimeout(retryTimer);
     if (!navigator.onLine) { if (status !== 'denied') status = 'offline'; publish(); return; }
     running = true;
+    let failed = false;
     try {
       if (status !== 'denied') refreshDisk();
       if (queue.length && status !== 'denied') { status = 'syncing'; publish(); }
@@ -153,13 +162,24 @@ function createStore(userId: string, listId: string, legacy: boolean) {
         refreshDisk();
         publish();
       }
-      const snapshot = await readCloud(listId);
-      if (stopped) return;
-      if (!snapshot) { deny(); return; }
-      accept(snapshot);
-      if (snapshot.revision !== lastSnapshotRevision || failures) {
-        diag('list.snapshot', { outcome: 'ok', revision: snapshot.revision, queueSize: queue.length });
-        lastSnapshotRevision = snapshot.revision;
+      // A write returns an authorized full snapshot already. Only read again
+      // for bootstrap, an independent health check, or a newer server revision.
+      if (!base || checkRequested || hasNewerRevision()) {
+        const knownLists = checkRequested ? directory.known() : null;
+        checkRequested = false;
+        const target = remoteRevision;
+        const known = base?.revision ?? null;
+        const result = await readCloud(listId, known, knownLists, lifetime.signal);
+        if (stopped) return;
+        if (!result) { deny(); return; }
+        if (result.directoryChanged) directory.changed();
+        if ('snapshot' in result) accept(result.snapshot);
+        else if (known === null || result.revision !== known) throw new Error('Unexpected list revision');
+        if (!base || base.revision < target) throw new Error('Waiting for the latest list revision');
+        if (base.revision !== lastSnapshotRevision || failures) {
+          diag('list.snapshot', { outcome: 'ok', revision: base.revision, queueSize: queue.length });
+          lastSnapshotRevision = base.revision;
+        }
       }
       const signal = lifetime.signal;
       void flushDiagnostics(userId, (events, build) => uploadDiagnostics(userId, events, build, signal));
@@ -167,17 +187,17 @@ function createStore(userId: string, listId: string, legacy: boolean) {
       status = queue.length ? 'syncing' : 'synced';
       failures = 0;
       publish();
-      if (queue.length) rerun = true;
     } catch (error) {
       if (stopped) return;
+      failed = true;
+      checkRequested = true;
       diag('sync.retry', { outcome: 'retry', attempt: failures + 1, queueSize: queue.length, errorCode: diagnosticCode(error) });
       status = navigator.onLine ? 'error' : 'offline';
       publish();
       retryTimer = setTimeout(() => void sync(), Math.min(15000, 1200 * 2 ** Math.min(failures++, 4)));
-      rerun = false;
     } finally {
       running = false;
-      if (rerun) { rerun = false; void sync(); }
+      if (!stopped && !failed && status !== 'denied' && (queue.length || checkRequested || hasNewerRevision())) void sync();
     }
   }
   function storageChanged(event: StorageEvent) {
@@ -186,10 +206,13 @@ function createStore(userId: string, listId: string, legacy: boolean) {
     if (status === 'denied') return;
     refreshDisk();
     publish();
-    void sync();
+    if (event.key === null || (event.key === cacheKey && event.newValue === null)) void sync(true);
+    else if (queue.length) void sync();
   }
-  const onVisible = () => { if (document.visibilityState === 'visible') void sync(); };
-  const onConnection = () => { diag('sync.connection', { outcome: navigator.onLine ? 'online' : 'offline', queueSize: queue.length }); void sync(); };
+  // A one-minute lightweight check preserves the old revocation window even
+  // when Realtime cannot deliver a change to someone who lost membership.
+  const onVisible = () => { if (document.visibilityState === 'visible') void sync(true); };
+  const onConnection = () => { diag('sync.connection', { outcome: navigator.onLine ? 'online' : 'offline', queueSize: queue.length }); void sync(true); };
   return {
     getSnapshot: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -221,11 +244,19 @@ function createStore(userId: string, listId: string, legacy: boolean) {
       lifetime = new AbortController();
       const channel = client!.channel(`grocery-list-revisions:${listId}`)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'grocery_lists', filter: `id=eq.${listId}` }, (payload) => {
-          diag('sync.realtime', { outcome: 'ok', revision: typeof payload.new.revision === 'number' ? payload.new.revision : undefined });
-          void sync();
+          const value = payload.new.revision;
+          const revision = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+          if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+            diag('sync.realtime', { outcome: 'ok' });
+            void sync(true);
+            return;
+          }
+          diag('sync.realtime', { outcome: 'ok', revision });
+          remoteRevision = Math.max(remoteRevision, revision);
+          if (hasNewerRevision()) void sync();
         })
         .subscribe(subscribeStatus => {
-          if (subscribeStatus === 'SUBSCRIBED') { diag('sync.realtime', { outcome: 'online' }); void sync(); }
+          if (subscribeStatus === 'SUBSCRIBED') { diag('sync.realtime', { outcome: 'online' }); void sync(true); }
           else if (subscribeStatus === 'CHANNEL_ERROR' || subscribeStatus === 'TIMED_OUT') diag('sync.realtime', { outcome: 'failed' });
           else if (subscribeStatus === 'CLOSED') diag('sync.realtime', { outcome: 'offline' });
         });
@@ -233,8 +264,8 @@ function createStore(userId: string, listId: string, legacy: boolean) {
       window.addEventListener('offline', onConnection);
       window.addEventListener('storage', storageChanged);
       document.addEventListener('visibilitychange', onVisible);
-      const timer = setInterval(onVisible, 60000);
-      void sync();
+      const timer = setInterval(onVisible, 60_000);
+      void sync(true);
       return () => {
         stopped = true;
         lifetime.abort();
@@ -250,8 +281,8 @@ function createStore(userId: string, listId: string, legacy: boolean) {
   };
 }
 
-export function useCloudList(userId: string, listId: string, legacy: boolean) {
-  const [store] = useState(() => createStore(userId, listId, legacy));
+export function useCloudList(userId: string, listId: string, legacy: boolean, directory: DirectorySync) {
+  const [store] = useState(() => createStore(userId, listId, legacy, directory));
   useEffect(() => store.start(), [store]);
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return { ...view, dispatch: store.dispatch, dismissNotice: store.dismissNotice };

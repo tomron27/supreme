@@ -163,10 +163,10 @@ async function signOutDevice(userId: string) {
   clearListDirectory(userId);
 }
 
-function SharedList({ userId, current, controls, greeting, credentials }: { userId: string; current: ListSummary; controls: (blocked: boolean, actions?: ReactNode, exportAction?: ReactNode) => ReactNode; greeting: ReactNode; credentials?: ReactNode }) {
+function SharedList({ userId, current, controls, greeting, credentials, directory }: { userId: string; current: ListSummary; controls: (blocked: boolean, actions?: ReactNode, exportAction?: ReactNode) => ReactNode; greeting: ReactNode; credentials?: ReactNode; directory: Parameters<typeof useCloudList>[3] }) {
   const { messages: t } = useLocale();
   const labels = { loading: t.connecting, synced: t.shoppingList, syncing: t.syncing, offline: t.offline, error: t.waitingToSync, denied: t.noAccess };
-  const data = useCloudList(userId, current.id, current.legacy);
+  const data = useCloudList(userId, current.id, current.legacy, directory);
   const [exitError, setExitError] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const canSignOut = !data.pending && !signingOut;
@@ -253,7 +253,14 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     window.addEventListener('storage', onDirectoryChanged);
     window.addEventListener('online', onVisible);
     document.addEventListener('visibilitychange', onVisible);
-    const timer = setInterval(onVisible, 60000);
+    // With a selected list, the minute heartbeat already detects membership
+    // changes anywhere in this directory. Keep the quick discovery loop for an
+    // empty workspace, and reconcile list metadata every five minutes otherwise.
+    let minutes = 0;
+    const timer = setInterval(() => {
+      minutes = (minutes + 1) % 5;
+      if (!directoryRef.current?.length || minutes === 0) onVisible();
+    }, 60_000);
     return () => { request.current++; clearInterval(timer); window.removeEventListener('storage', onDirectoryChanged); window.removeEventListener('online', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, [userId]);
   function select(id: string) {
@@ -295,7 +302,8 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
       updateDirectory(next); select(list.id); setCreating(false); setDeleted(false); void refresh();
     }}/>
   </Gate>;
-  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} credentials={apiEnabled && <ApiCredentials lists={lists} defaultList={current.id}/>} controls={(isBlocked, actions, exportAction) => {
+  if (current && lists) return <SharedList key={current.id} userId={userId} current={current} greeting={greeting} credentials={apiEnabled && <ApiCredentials lists={lists} defaultList={current.id}/>}
+    directory={{ known: () => directoryRef.current?.map(list => list.id).sort() ?? null, changed: () => void refresh() }} controls={(isBlocked, actions, exportAction) => {
     blocked.current = isBlocked;
     return <>{pendingInvite(isBlocked)}<ListsPanel lists={lists} current={current} actions={actions} exportAction={exportAction} blocked={isBlocked || joining} onSelect={select}
       onOpenCreate={() => { if (!blocked.current) setCreating(true); }} onDeleteUncertain={() => { void refresh(); }}

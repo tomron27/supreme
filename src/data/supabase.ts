@@ -68,8 +68,9 @@ export async function uploadDiagnostics(userId: string, events: unknown[], build
   return response.ok;
 }
 
-export async function readCloud(listId: string): Promise<Snapshot | null> {
-  const result = await client!.rpc('grocery_snapshot_for', { p_list: listId }).abortSignal(AbortSignal.timeout(12000));
+export async function readCloud(listId: string, knownRevision: number | null, knownLists: string[] | null, signal: AbortSignal): Promise<(({ snapshot: Snapshot } | { revision: number }) & { directoryChanged?: true }) | null> {
+  const result = await client!.rpc('grocery_sync_for', { p_list: listId, p_known_revision: knownRevision, p_known_lists: knownLists })
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(12000)]));
   if (result.error) throw result.error;
   return result.data;
 }
