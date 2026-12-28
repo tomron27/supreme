@@ -437,11 +437,11 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
           <button type="button" role="tab" aria-selected={shareMode==='person'} className={shareMode==='person'?'is-on':''} disabled={busy} onClick={()=>setShareMode('person')}>{t.sharePerson}</button>
           <button type="button" role="tab" aria-selected={shareMode==='agent'} className={shareMode==='agent'?'is-on':''} disabled={busy} onClick={()=>setShareMode('agent')}>{t.shareAgent}</button>
         </div>}
-        {shareMode==='person' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
-          <label>{t.roleLabel}<select autoFocus value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
+        {shareMode==='person' && <form className="share-role-form share-row" onSubmit={event => {event.preventDefault();void copyLink();}}>
+          <select aria-label={t.roleLabel} autoFocus value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
             <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
-          </select></label>
-          <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
+          </select>
+          <button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button>
         </form>}
         {apiEnabled && shareMode==='agent' && <div className="share-agent">
           <code dir="ltr">{mcpAddress}</code>

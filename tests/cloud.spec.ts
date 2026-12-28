@@ -2439,8 +2439,6 @@ test('a due habit rises in the bought list while a fresh purchase stays below', 
   if(await toggle.count() && await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
   const names=page.locator('#history-items .item-name');
   await expect(names).toHaveText(['חלב','לחם','דבש']);
-  await expect(page.locator('#history-items li', {hasText:'חלב'}).locator('.item-habit')).toHaveText('בדרך כלל כל שבוע');
-  await expect(page.locator('#history-items li', {hasText:'לחם'}).locator('.item-habit')).toHaveCount(0);
   await expect(page.locator('#history-items .item-name', {hasText:'ביצים'})).toHaveCount(0);
 });
 
@@ -2472,6 +2470,4 @@ test('past order cycles rank the bought list, damped by how long ago the last on
   // Three orders yesterday beat six weekly orders ten days overdue, which beat a
   // five-order item with no timestamps at all; a one-off stays at the bottom.
   await expect(names).toHaveText(['לחמניות','חלב','עוגה','קפה','לחם','שוקולד']);
-  await expect(page.locator('#history-items li', {hasText:'חלב'}).locator('.item-habit')).toHaveText('בדרך כלל כל שבוע');
-  await expect(page.locator('#history-items li', {hasText:'לחמניות'}).locator('.item-habit')).toHaveCount(0);
 });

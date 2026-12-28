@@ -52,7 +52,6 @@ export const en = {
   shareConnectedAgent: "AI agent",
   shareLegacyLimited: "limited",
   shareMemberRole: (name: string) => `Role for ${name}`,
-  habit: { week: "Usually weekly", biweek: "Usually every two weeks", month: "Usually monthly" },
   shareMemberRemove: (name: string) => `Remove ${name} from the list`,
   inviteCopyManually: "Copy manually",
   shareSignupTitle: "Register with Google",

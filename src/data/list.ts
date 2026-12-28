@@ -4,8 +4,7 @@ import { applyItemPatch } from './itemEdit';
 import type { ItemPatch } from './itemEdit';
 
 export type VisibleItem = Item & { generation?: string };
-export type HabitCadence = 'week' | 'biweek' | 'month';
-export type VisibleHistory = History & { generation?: string; habit?: HabitCadence | null };
+export type VisibleHistory = History & { generation?: string };
 export type VisibleList = { active: VisibleItem[]; history: VisibleHistory[] };
 export type Scope = 'active' | 'history';
 
@@ -109,8 +108,6 @@ const medianGap = (times: number[]) => {
   return sorted[Math.floor(sorted.length / 2)];
 };
 
-const cadenceOf = (median: number): HabitCadence => median <= 10 * DAY ? 'week' : median <= 21 * DAY ? 'biweek' : 'month';
-
 // How much an item deserves to rise in the bought list.
 //
 // First phase: two or more add-order cycles, damped by time so a seasonal item
@@ -118,25 +115,25 @@ const cadenceOf = (median: number): HabitCadence => median <= 10 * DAY ? 'week' 
 // timestamp: the median gap between orders is the rhythm, and an item rises only
 // when the time since its last order is longer than that rhythm. A one-off, and
 // something bought yesterday, stay where the plain date order puts them.
-export function historySignal(item: { purchases: Purchase[] }, now = Date.now()): { score: number; cadence: HabitCadence | null } {
+export function historySignal(item: { purchases: Purchase[] }, now = Date.now()): number {
   const cycles = item.purchases?.length ?? 0;
   const times = stampTimes(item);
   if (times.length >= 3) {
     const median = medianGap(times);
-    if (!(median > 0)) return { score: 0, cadence: null };
+    if (!(median > 0)) return 0;
     const maturity = (now - times[times.length - 1]) / median;
-    return maturity > 1 ? { score: 1 + maturity, cadence: cadenceOf(median) } : { score: 0, cadence: null };
+    return maturity > 1 ? 1 + maturity : 0;
   }
-  if (cycles < 2) return { score: 0, cadence: null };
+  if (cycles < 2) return 0;
   const since = times.length ? now - times[times.length - 1] : OLD;
   const days = Math.max(0, since) / DAY;
-  return { score: cycles * Math.pow(0.5, days / 30), cadence: null };
+  return cycles * Math.pow(0.5, days / 30);
 }
 
 const byHistoryOrder = (now: number) => (a: RecordItem, b: RecordItem) => {
   const signalA = historySignal(a, now);
   const signalB = historySignal(b, now);
-  if (signalA.score !== signalB.score) return signalB.score - signalA.score;
+  if (signalA !== signalB) return signalB - signalA;
   return b.lastBought! - a.lastBought!;
 };
 
@@ -252,8 +249,7 @@ export function toList(snapshot: Snapshot): VisibleList {
     history: (() => {
       const now = Date.now();
       return snapshot.items.filter(item => item.lastBought !== null).sort(byHistoryOrder(now))
-        .map(item => ({ name: item.name, purchases: item.purchases, latest: detailsOf(item), generation: item.generation,
-          habit: historySignal(item, now).cadence }));
+        .map(item => ({ name: item.name, purchases: item.purchases, latest: detailsOf(item), generation: item.generation }));
     })(),
   };
 }
