@@ -125,6 +125,18 @@
       return status('אין רשימה שאת/ה יכול/ה לשתף עם סוכן. צריך להיות בעלים או עורך של הרשימה.', true);
     }
 
+    // Come with the list the person was looking at when they copied the address:
+    // an explicit list parameter if a client forwarded one, otherwise the list
+    // the app itself has open in this browser.
+    const remembered = (() => {
+      try {
+        const userId = current.user && current.user.id;
+        return userId ? localStorage.getItem(`supreme:lists:v1:${userId}:selected`) || '' : '';
+      } catch { return ''; }
+    })();
+    const wanted = params.get('list') || remembered;
+    if (wanted && usable.some(list => list.id === wanted)) select.value = wanted;
+
     $('consent').hidden = false;
     $('consent').addEventListener('submit', async event => {
       event.preventDefault();
