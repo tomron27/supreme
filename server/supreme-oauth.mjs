@@ -135,3 +135,38 @@ export function makeTokenHandler({ dispatch = (body) => body.grant_type === 'ref
     return send(503, { error: 'temporarily_unavailable' });
   };
 }
+
+export function makeConfigHandler({ env = process.env } = {}) {
+  return async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); res.statusCode = 405; return res.end('{}'); }
+    const url = (env.VITE_SUPABASE_URL || '').trim();
+    const key = (env.VITE_SUPABASE_PUBLISHABLE_KEY || '').trim();
+    res.statusCode = url && key ? 200 : 503;
+    res.end(JSON.stringify(url && key ? { url, key } : { error: 'unavailable' }));
+  };
+}
+
+// Tells the consent page which app is asking. It refuses to describe a client
+// for a redirect URI that client never registered, so a crafted link cannot
+// borrow a familiar name.
+export function makeClientInfoHandler({ dispatch = (client, redirect) => query('select supreme_gateway.mcp_client_info($1,$2) as result', [client, redirect]) } = {}) {
+  return async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const send = (status, data) => { res.statusCode = status; res.end(JSON.stringify(data)); };
+    if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return send(405, { error: 'method_not_allowed' }); }
+    const params = new URL(req.url || '/', 'https://placeholder.invalid').searchParams;
+    const client = params.get('client_id') || '';
+    const redirect = params.get('redirect_uri') || '';
+    if (!uuid.test(client) || !redirect || redirect.length > 512) return send(400, { error: 'invalid_request' });
+    try {
+      const info = await dispatch(client, redirect);
+      if (!info) return send(404, { error: 'invalid_client' });
+      return send(200, info);
+    } catch { return send(503, { error: 'unavailable' }); }
+  };
+}
