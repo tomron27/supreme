@@ -891,13 +891,12 @@ test('one share popup links a person or an AI agent once and manages past access
   await expect(settings).toBeVisible();
   await page.keyboard.press('Escape');
   const listShare=page.getByRole('button',{name:'העתקת קישור לשיתוף',exact:true});
-  const popup=page.getByRole('dialog',{name:'העתקת קישור לשיתוף',exact:true});
+  const popup=page.getByRole('dialog',{name:'שיתוף',exact:true});
   const shareDone=page.getByRole('dialog',{name:'הקישור הועתק',exact:true});
   backend.seedLegacyAgent();
   backend.seedShareAgent();
   async function copy(role:'editor'|'reader') {
     await listShare.click();
-    await expect(popup.locator('.share-link-audience')).toHaveText('שיתוף הרשימה עם אדם.');
     const access=popup.getByRole('combobox',{name:'הרשאה',exact:true});
     await expect(access).toHaveValue('editor');
     await expect(access.locator('option')).toHaveCount(2);
@@ -928,12 +927,12 @@ test('one share popup links a person or an AI agent once and manages past access
   const unused=await copy('reader');
   await listShare.click();
   await page.screenshot({path:testInfo.outputPath('unified-share-popup-he.png')});
-  await popup.getByText('קישורים וסוכנים',{exact:true}).click();
-  await expect(popup.getByRole('region',{name:'חיבור סוכן'}).getByText('http://localhost:4174/api/mcp',{exact:true})).toBeVisible();
-  const active=popup.getByRole('region',{name:'סוכנים מחוברים'});
+  await popup.getByRole('tab',{name:'סוכן'}).click();
+  await expect(popup.getByText('http://localhost:4174/api/mcp',{exact:true})).toBeVisible();
+  await expect(popup.getByRole('link',{name:'עזרה לסוכני AI'})).toHaveAttribute('href','/agent.html');
+  const active=popup.locator('.share-list');
   await expect(active.getByText('Earlier helper',{exact:true})).toBeVisible();
   await expect(active.getByText('סוכן AI',{exact:true})).toBeVisible();
-  await expect(popup.getByRole('link',{name:'עזרה לסוכני AI'})).toHaveAttribute('href','/agent.html');
   await page.screenshot({path:testInfo.outputPath('unified-share-management-he.png')});
   await popup.getByRole('button',{name:'ביטול קישור קורא',exact:true}).click();
   await expect(popup.getByRole('status')).toContainText('הקישור בוטל');
@@ -1816,8 +1815,8 @@ test('New List opens in a popup without About or a user-facing error log', async
 
 for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup actions align in ${locale}`, async ({page,context,isMobile},testInfo)=>{
   const en=locale==='en';
-  const labels=en?{close:'Close',name:'Item name',delete:'Delete list',invite:'Invite a friend',out:'Sign out',share:'Copy share link',copy:'Copy link',sort:'Sort',byCategory:'By category'}:
-    {close:'סגירה',name:'שם פריט',delete:'מחיקת רשימה',invite:'להזמין חבר',out:'יציאה',share:'העתקת קישור לשיתוף',copy:'העתקת קישור',sort:'מיון',byCategory:'לפי קטגוריות'};
+  const labels=en?{close:'Close',name:'Item name',delete:'Delete list',invite:'Invite a friend',out:'Sign out',share:'Copy share link',shareDialog:'Share',copy:'Copy link',sort:'Sort',byCategory:'By category'}:
+    {close:'סגירה',name:'שם פריט',delete:'מחיקת רשימה',invite:'להזמין חבר',out:'יציאה',share:'העתקת קישור לשיתוף',shareDialog:'שיתוף',copy:'העתקת קישור',sort:'מיון',byCategory:'לפי קטגוריות'};
   const gone='Button sample';
   await server().connect(context);
   if(isMobile)await page.setViewportSize({width:320,height:790});
@@ -1892,12 +1891,11 @@ for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup ac
   await expect(page.locator('.list-delete-dialog')).not.toBeVisible();
   await page.getByRole('button',{name:labels.share,exact:true}).click();
   await color('dialog[open] button.primary','rgb(21, 67, 55)');
-  const sharePanel = page.getByRole('dialog',{name:labels.share,exact:true});
-  await expect(sharePanel.locator('.share-link-audience')).toHaveCSS('text-align','center');
+  const sharePanel = page.getByRole('dialog',{name:labels.shareDialog,exact:true});
   const copyBox = (await sharePanel.getByRole('button',{name:labels.copy,exact:true}).boundingBox())!;
   const shareBox = (await sharePanel.boundingBox())!;
   expect(Math.abs((copyBox.x+copyBox.width/2)-(shareBox.x+shareBox.width/2))).toBeLessThanOrEqual(9);
-  const shareBack=await popupBack(page.getByRole('dialog',{name:labels.share,exact:true}),locale);
+  const shareBack=await popupBack(page.getByRole('dialog',{name:labels.shareDialog,exact:true}),locale);
   await save('popup-share','dialog[open]');
   if(isMobile) await shareBack.tap(); else await shareBack.click();
   await expect(page.locator('.compact-shell dialog[open]')).toHaveCount(0);
@@ -2062,10 +2060,8 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     }
     const shareButton = toolbar.getByRole('button', {name:labels[1],exact:true});
     await shareButton.click();
-    const sharePopup = page.getByRole('dialog',{name:labels[1],exact:true});
-    await expect(sharePopup.locator('.share-link-audience')).toHaveText(rtl ? 'שיתוף הרשימה עם אדם.' : 'Share the list with a person.');
+    const sharePopup = page.getByRole('dialog',{name:rtl?'שיתוף':'Share',exact:true});
     await page.screenshot({path:testInfo.outputPath(`copy-pass-share-${rtl?'he':'en'}.png`)});
-    await sharePopup.locator('.share-link-audience').click();
     await expect(sharePopup).toBeVisible();
     const backdrop = (await sharePopup.boundingBox())!;
     expect(backdrop.y).toBeGreaterThan(12);
@@ -2294,7 +2290,7 @@ test('editor shares a reader link and exports, reader only views, and owner can 
     await expect(exportDialog.locator('textarea')).toHaveValue(/חלב לבדיקה/);
     await page.keyboard.press('Escape');
     await share.click();
-    const dialog=page.getByRole('dialog',{name:'העתקת קישור לשיתוף',exact:true});
+    const dialog=page.getByRole('dialog',{name:'שיתוף',exact:true});
     await expect(dialog.getByRole('combobox',{name:'הרשאה',exact:true})).toHaveValue('editor');
     await dialog.getByRole('combobox',{name:'הרשאה',exact:true}).selectOption('reader');
     await page.screenshot({path:testInfo.outputPath('roles-share-he.png')});

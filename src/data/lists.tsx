@@ -290,6 +290,14 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
   const manual = useRef<HTMLInputElement>(null);
   const shareClose = useRef<HTMLButtonElement>(null);
   const [shareRole, setShareRole] = useState<ShareRole>('editor');
+  const [shareMode, setShareMode] = useState<'person'|'agent'>('person');
+  const [addressCopied, setAddressCopied] = useState(false);
+  const mcpAddress = apiEnabled && typeof window !== 'undefined' ? new URL('/api/mcp', window.location.origin).href : '';
+  async function copyAddress() {
+    if (!mcpAddress) return;
+    try { await navigator.clipboard.writeText(mcpAddress); setAddressCopied(true); setTimeout(()=>setAddressCopied(false),2000); }
+    catch { setAddressCopied(false); }
+  }
   const [share, setShare] = useState<{ result: 'choose' | 'error' | 'offline' | 'copied' | 'manual'; url?: string } | null>(null);
   useEffect(() => {
     if (!share) return;
@@ -362,7 +370,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
     } catch { setDeleteError(true); onDeleteUncertain(); }
     finally { deletePending.current = false; setBusy(false); }
   }
-  const shareTitle = share ? {choose:t.manageInvite,copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
+  const shareTitle = share ? {choose:t.shareTitle,copied:t.inviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[share.result] : '';
   const listActions = <div className="list-quick-actions" role="group" aria-label={t.listActions}>
     {canManage && <button type="button" className="quiet list-icon-action" ref={renameButton} disabled={blocked || busy}
       aria-label={t.renameList} title={t.renameList} aria-haspopup="dialog" onClick={() => {
@@ -415,7 +423,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       </>}
     {blocked && lists.length > 1 && <p className="list-control-note">{t.invitePendingSync}</p>}
     {canShare && <dialog className="decision-dialog share-dialog" ref={shareDialog} aria-labelledby="share-dialog-title"
-      aria-describedby={apiEnabled && share?.result==='choose' ? 'share-link-audience' : undefined} onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}
+      onClose={endShare} onCancel={event=>{if(busy)event.preventDefault();}}
       onPointerDown={event => { shareBackdropPressed.current = !inShareAction.current && event.isPrimary && event.button === 0 && isShareBackdrop(event); }}
       onPointerCancel={() => { shareBackdropPressed.current = false; }}
       onClick={event => {
@@ -424,16 +432,26 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         if (backdropTap && !inShareAction.current) event.currentTarget.close();
       }}>
       <PopupHeader id="share-dialog-title" buttonRef={shareClose} disabled={busy} onDismiss={()=>{if(!inShareAction.current)shareDialog.current?.close();}}>{shareTitle}</PopupHeader>
-      {apiEnabled && share?.result==='choose' && <p id="share-link-audience" className="share-link-audience">{t.shareLinkAudience}</p>}
-      {share?.result === 'choose' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
-        <label>{t.roleLabel}<select autoFocus value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
-          <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
-        </select></label>
-        <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
-      </form>}
+      {share?.result === 'choose' && <>
+        {apiEnabled && <div className="share-tabs" role="tablist" aria-label={t.shareTitle}>
+          <button type="button" role="tab" aria-selected={shareMode==='person'} className={shareMode==='person'?'is-on':''} disabled={busy} onClick={()=>setShareMode('person')}>{t.sharePerson}</button>
+          <button type="button" role="tab" aria-selected={shareMode==='agent'} className={shareMode==='agent'?'is-on':''} disabled={busy} onClick={()=>setShareMode('agent')}>{t.shareAgent}</button>
+        </div>}
+        {shareMode==='person' && <form className="share-role-form" onSubmit={event => {event.preventDefault();void copyLink();}}>
+          <label>{t.roleLabel}<select autoFocus value={shareRole} disabled={busy} onChange={event => setShareRole(event.target.value === 'reader' ? 'reader' : 'editor')}>
+            <option value="editor">{t.roleEditor}</option><option value="reader">{t.roleReader}</option>
+          </select></label>
+          <div className="decision-actions"><button type="submit" className="primary" disabled={busy}>{t.copyRoleLink}</button></div>
+        </form>}
+        {apiEnabled && shareMode==='agent' && <div className="share-agent">
+          <code dir="ltr">{mcpAddress}</code>
+          <button type="button" className="primary" disabled={busy} onClick={()=>void copyAddress()}>{addressCopied ? t.agentConnectCopied : t.agentConnectCopy}</button>
+          <a className="share-agent-guide" href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiDocs}</a>
+        </div>}
+        {apiEnabled && <ShareAccessControls listId={current.id} disabled={blocked || busy}/>}
+      </>}
       {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
-      {apiEnabled && share?.result==='choose' && <ShareAccessControls listId={current.id} disabled={blocked || busy}/>}
     </dialog>}
   </section>;
 }

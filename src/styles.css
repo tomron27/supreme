@@ -411,20 +411,22 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .list-menu-panel .app-version{margin:3px 3px 0;padding:6px 7px 3px;border-block-start:1px solid #e0e7de}
 
 .share-dialog{max-block-size:min(85dvh,42rem);overflow:auto}
-.share-link-audience{margin-block:0 14px}
-.share-access{margin-block:9px 2px;border-block-start:1px solid var(--line);font-size:13px}
-.share-access summary{padding-block:9px;min-block-size:40px;align-content:center;font-weight:650;cursor:pointer}
-.share-access :is(h3,p,ul){margin-block:4px 8px}
-.share-access h3{font-size:13px}
-.share-connect{margin-block:8px 10px}
-.share-connect-address{display:grid;gap:6px;justify-items:start}
-.share-connect-address code{inline-size:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#f6f7f3;font-size:12px;overflow-wrap:anywhere;unicode-bidi:isolate}
-.share-connect-address .quiet{padding-inline:10px;border:1px solid var(--line);border-radius:8px;min-block-size:36px;font-weight:650}
-.share-access ul{list-style:none;padding:0}
-.share-access li{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;padding-block:3px;overflow-wrap:anywhere}
-.share-access li span{display:block;color:var(--muted);font-size:12px}
-.share-access li .quiet{flex:none;white-space:nowrap}
-.share-access a{display:inline-flex;align-items:center;min-block-size:32px;color:var(--green)}
+.share-tabs{display:flex;gap:4px;margin-block:2px 10px;padding:3px;border-radius:10px;background:#eef1e9}
+.share-tabs button{flex:1;min-block-size:36px;border:0;border-radius:8px;background:transparent;color:#40604f;font:inherit;font-size:14px;font-weight:650;cursor:pointer}
+.share-tabs button.is-on{background:#fff;color:#1d3327;box-shadow:0 1px 2px rgba(20,40,30,.12)}
+.share-agent{display:grid;gap:8px;margin-block-end:10px}
+.share-agent code{padding:8px;border:1px solid var(--line);border-radius:8px;background:#f6f7f3;font-size:12px;overflow-wrap:anywhere;unicode-bidi:isolate;text-align:center}
+.share-agent .primary{min-block-size:40px}
+.share-agent-guide{justify-self:center;font-size:12px;color:var(--green)}
+.share-people{margin-block-start:4px;font-size:13px}
+.share-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.share-list li{display:flex;align-items:center;gap:8px;min-block-size:40px;border-block-start:1px solid var(--line);padding-block:4px}
+.share-list li span{flex:1;min-inline-size:0;overflow-wrap:anywhere}
+.share-list .share-revoke{inline-size:34px;min-block-size:34px;border:1px solid var(--line);border-radius:8px;padding:0;font-size:15px;line-height:1}
+.share-empty{margin-block:6px;color:#5d6b60}
+.share-list li{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;padding-block:3px;overflow-wrap:anywhere}
+.share-list li span{display:block;color:var(--muted);font-size:12px}
+.share-list li .quiet{flex:none;white-space:nowrap}
 
 .about-section{margin-block:8px 5px;text-align:start;color:var(--muted);font-size:13px;flex-basis:100%}
 .about-section summary{cursor:pointer;padding:7px 3px;font-weight:700;color:var(--green)}
@@ -442,25 +444,23 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .category-personal button{justify-content:center;text-align:center}
 .category-result{justify-content:center}
 .decision-dialog .decision-options .decision-cancel{margin-inline-start:0}
-:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-access li) > button,
+:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-list li) > button,
 .compact-settings .account > .app-invite-action > button{
   min-block-size:44px;min-inline-size:44px;max-inline-size:100%;padding:8px 12px;border:1px solid transparent;border-radius:10px;
   font-size:14px;font-weight:700;line-height:1.25;white-space:normal;text-align:center;overflow-wrap:anywhere;
 }
-:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-access li) > button.quiet,
+:is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-list li) > button.quiet,
 .compact-settings .account > .app-invite-action > button.quiet{border-color:var(--dialog-button-edge);background:var(--paper);color:var(--green)}
 @media(hover:hover){
-  :is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-access li) > button.quiet:hover:not(:disabled),
+  :is(.decision-dialog,.category-dialog) :is(.decision-actions,.category-actions,.compact-settings .account,.share-list li) > button.quiet:hover:not(:disabled),
   .compact-settings .account > .app-invite-action > button.quiet:hover:not(:disabled){background:var(--dialog-button-hover)}
 }
 .decision-dialog .decision-actions > button.danger{background:var(--dialog-button-red);color:var(--paper)}
 .decision-dialog .decision-actions > button.danger:hover:not(:disabled){background:#6b231b}
-.decision-dialog .share-access li > button.share-revoke{border-color:#e5d2ca;color:var(--dialog-button-red)}
-.decision-dialog .share-access li > button.share-revoke:hover:not(:disabled){background:#fbefea}
+.decision-dialog .share-list li > button.share-revoke{border-color:#e5d2ca;color:var(--dialog-button-red)}
+.decision-dialog .share-list li > button.share-revoke:hover:not(:disabled){background:#fbefea}
 .compact-settings .account{gap:8px;align-items:center;margin-block:7px 12px}
 .compact-settings .account > .app-invite-action{margin:0;display:flex}
-.share-dialog .share-access > summary{min-block-size:44px;align-content:center}
-.share-dialog .share-access > summary:focus-visible{outline:2px solid #497b62;outline-offset:2px}
 
 /* A deletion confirmation should not make either choice look like the default. */
 .list-delete-dialog .decision-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
