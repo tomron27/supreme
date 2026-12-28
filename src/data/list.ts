@@ -94,38 +94,52 @@ function reorderSlots<T extends {name:string}>(ordered:T[], move:SlotMove, activ
   return ordered.map(row=>names.has(row.name)?next[i++]:row);
 }
 const DAY = 86400000;
+// A record without stamps is treated as old rather than fresh.
+const OLD = 365 * DAY;
 
-// A habit is at least three purchases with timestamps: the median gap between
-// them is the rhythm, and the time since the last one says whether the item is
-// due. Fewer than three purchases is not a habit, and a record without stamps
-// is simply old.
-export function habitOf(item: { purchases: Purchase[] }, now = Date.now()): { cadence: HabitCadence; maturity: number } | null {
-  const times = item.purchases
-    .map(purchase => (purchase.boughtAt ? Date.parse(purchase.boughtAt) : NaN))
-    .filter(time => Number.isFinite(time))
-    .sort((a, b) => a - b);
-  if (times.length < 3) return null;
+const stampTimes = (item: { purchases: Purchase[] }) => (item.purchases ?? [])
+  .map(purchase => (purchase.boughtAt ? Date.parse(purchase.boughtAt) : NaN))
+  .filter(time => Number.isFinite(time))
+  .sort((a, b) => a - b);
+
+const medianGap = (times: number[]) => {
   const gaps = times.slice(1).map((time, index) => time - times[index]).filter(gap => gap > 0);
-  if (!gaps.length) return null;
+  if (!gaps.length) return 0;
   const sorted = [...gaps].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  if (!(median > 0)) return null;
-  const maturity = (now - times[times.length - 1]) / median;
-  const cadence: HabitCadence = median <= 10 * DAY ? 'week' : median <= 21 * DAY ? 'biweek' : 'month';
-  return { cadence, maturity };
+  return sorted[Math.floor(sorted.length / 2)];
+};
+
+const cadenceOf = (median: number): HabitCadence => median <= 10 * DAY ? 'week' : median <= 21 * DAY ? 'biweek' : 'month';
+
+// How much an item deserves to rise in the bought list.
+//
+// First phase: two or more add-order cycles, damped by time so a seasonal item
+// does not sit on top all year. Second phase, once three purchases carry a
+// timestamp: the median gap between orders is the rhythm, and an item rises only
+// when the time since its last order is longer than that rhythm. A one-off, and
+// something bought yesterday, stay where the plain date order puts them.
+export function historySignal(item: { purchases: Purchase[] }, now = Date.now()): { score: number; cadence: HabitCadence | null } {
+  const cycles = item.purchases?.length ?? 0;
+  const times = stampTimes(item);
+  if (times.length >= 3) {
+    const median = medianGap(times);
+    if (!(median > 0)) return { score: 0, cadence: null };
+    const maturity = (now - times[times.length - 1]) / median;
+    return maturity > 1 ? { score: 1 + maturity, cadence: cadenceOf(median) } : { score: 0, cadence: null };
+  }
+  if (cycles < 2) return { score: 0, cadence: null };
+  const since = times.length ? now - times[times.length - 1] : OLD;
+  const days = Math.max(0, since) / DAY;
+  return { score: cycles * Math.pow(0.5, days / 30), cadence: null };
 }
 
-// Due items rise; everything else keeps the plain newest-first order, so a
-// one-off purchase never outranks a weekly staple and yesterday's shopping
-// stays at the bottom.
 const byHistoryOrder = (now: number) => (a: RecordItem, b: RecordItem) => {
-  const habitA = habitOf(a, now);
-  const habitB = habitOf(b, now);
-  const dueA = habitA && habitA.maturity > 1 ? habitA.maturity : 0;
-  const dueB = habitB && habitB.maturity > 1 ? habitB.maturity : 0;
-  if (dueA !== dueB) return dueB - dueA;
+  const signalA = historySignal(a, now);
+  const signalB = historySignal(b, now);
+  if (signalA.score !== signalB.score) return signalB.score - signalA.score;
   return b.lastBought! - a.lastBought!;
 };
+
 const byRank = (a: RecordItem, b: RecordItem) => b.rank - a.rank;
 
 export type RecordItem = Item & {
@@ -238,11 +252,8 @@ export function toList(snapshot: Snapshot): VisibleList {
     history: (() => {
       const now = Date.now();
       return snapshot.items.filter(item => item.lastBought !== null).sort(byHistoryOrder(now))
-        .map(item => {
-          const habit = habitOf(item, now);
-          return { name: item.name, purchases: item.purchases, latest: detailsOf(item), generation: item.generation,
-            habit: habit && habit.maturity > 1 ? habit.cadence : null };
-        });
+        .map(item => ({ name: item.name, purchases: item.purchases, latest: detailsOf(item), generation: item.generation,
+          habit: historySignal(item, now).cadence }));
     })(),
   };
 }

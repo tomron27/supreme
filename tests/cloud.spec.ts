@@ -2435,11 +2435,43 @@ test('a due habit rises in the bought list while a fresh purchase stays below', 
   await backend.connect(context);
   if(isMobile) await page.setViewportSize({width:390,height:850});
   await login(page,buyer);
-  const toggle=page.getByRole('button',{name:/נקנה/}).first();
-  if(await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
+  const toggle=page.locator('button[aria-controls="history-items"]').first();
+  if(await toggle.count() && await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
   const names=page.locator('#history-items .item-name');
   await expect(names).toHaveText(['חלב','לחם','דבש']);
   await expect(page.locator('#history-items li', {hasText:'חלב'}).locator('.item-habit')).toHaveText('בדרך כלל כל שבוע');
   await expect(page.locator('#history-items li', {hasText:'לחם'}).locator('.item-habit')).toHaveCount(0);
   await expect(page.locator('#history-items .item-name', {hasText:'ביצים'})).toHaveCount(0);
+});
+
+test('past order cycles rank the bought list, damped by how long ago the last one was', async ({context,page,isMobile}) => {
+  const backend=server();
+  const DAY=86400000, now=Date.now(), iso=(days:number)=>new Date(now-days*DAY).toISOString();
+  const plain={quantity:1,note:'',unit:'each'};
+  const stamped=(days:number)=>({quantity:1,note:'',unit:'each',boughtAt:iso(days)});
+  const row=(name:string,generation:string,rank:number,lastBought:number,purchases:object[])=>
+    ({name,quantity:1,unit:'each',active:false,removed:false,generation,rank,lastBought,purchases});
+  backend.snapshot.revision=41;
+  backend.snapshot.items=[
+    row('חלב','h-milk',1,40,[45,38,31,24,17,10].map(stamped)),
+    row('לחמניות','h-buns',2,39,[plain,plain,stamped(1)]),
+    row('עוגה','h-cake',3,38,[plain,plain,stamped(300)]),
+    row('קפה','h-coffee',4,37,[plain,plain,plain,plain,plain]),
+    row('שוקולד','h-choc',5,36,[plain]),
+    row('לחם','h-bread',6,41,[38,31,24,17,10,1].map(stamped)),
+    row('ביצים','a-eggs',7,0,[],),
+  ];
+  backend.snapshot.items[6].active=true;
+  backend.snapshot.items[6].lastBought=null;
+  await backend.connect(context);
+  if(isMobile) await page.setViewportSize({width:390,height:850});
+  await login(page,buyer);
+  const toggle=page.locator('button[aria-controls="history-items"]').first();
+  if(await toggle.count() && await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
+  const names=page.locator('#history-items .item-name');
+  // Three orders yesterday beat six weekly orders ten days overdue, which beat a
+  // five-order item with no timestamps at all; a one-off stays at the bottom.
+  await expect(names).toHaveText(['לחמניות','חלב','עוגה','קפה','לחם','שוקולד']);
+  await expect(page.locator('#history-items li', {hasText:'חלב'}).locator('.item-habit')).toHaveText('בדרך כלל כל שבוע');
+  await expect(page.locator('#history-items li', {hasText:'לחמניות'}).locator('.item-habit')).toHaveCount(0);
 });
