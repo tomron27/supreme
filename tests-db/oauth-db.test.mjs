@@ -154,11 +154,19 @@ test('refresh rotates the credential and revokes the previous one, and the old r
   assert.equal(rotated.status, 200);
   assert.notEqual(rotated.data.access_token, first.access_token);
   assert.notEqual(rotated.data.refresh_token, first.refresh_token);
-  // Rotation revokes the previous key and the housekeeping drops the dead row.
-  assert.equal(await credential(first.access_token), undefined);
+  // Rotation revokes the previous key; housekeeping removes the dead row later.
+  assert.notEqual((await credential(first.access_token)).revoked_at, null);
   assert.equal((await credential(rotated.data.access_token)).revoked_at, null);
   assert.deepEqual(await refresh(first.refresh_token, clientId), { status: 400, error: 'invalid_grant' });
   assert.deepEqual(await refresh(rotated.data.refresh_token, randomUUID()), { status: 400, error: 'invalid_grant' });
+  // The rotated refresh token has to keep working: rotation revokes the key, not the connection.
+  const again = await refresh(rotated.data.refresh_token, clientId);
+  assert.equal(again.status, 200);
+  assert.notEqual(again.data.access_token, rotated.data.access_token);
+  assert.notEqual((await credential(rotated.data.access_token)).revoked_at, null);
+  // The connection row follows the newest key, so the next rotation still finds it.
+  const tracked = await db.query('select count(*)::int as n from supreme_private.mcp_tokens where refresh_hash=$1', [createHash('sha256').update(again.data.refresh_token).digest()]);
+  assert.equal(tracked.rows[0].n, 1);
   assert.deepEqual(await refresh('not-a-token', clientId), { status: 400, error: 'invalid_grant' });
 });
 

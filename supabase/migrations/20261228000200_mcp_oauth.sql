@@ -145,7 +145,6 @@ begin
   end if;
   perform set_config('request.jwt.claim.sub',row_token.user_id::text,true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',row_token.user_id)::text,true);
-  update supreme_private.api_credentials c set revoked_at=now() where c.id=row_token.credential_id and c.revoked_at is null;
   begin
     minted:=public.supreme_create_scoped_api_token(row_token.list_id,left('MCP '||(select c.client_name from supreme_private.mcp_clients c where c.client_id=row_token.client_id),60),
       row_token.access_role='editor',false,row_token.access_role='editor',false);
@@ -157,6 +156,10 @@ begin
   update supreme_private.mcp_tokens t set token_hash=sha256(convert_to(token,'UTF8')),refresh_hash=sha256(convert_to(refresh,'UTF8')),
     credential_id=(minted->>'id')::uuid,expires_at=(minted->>'expiresAt')::timestamptz,refresh_expires_at=now()+interval '30 days'
     where t.refresh_hash=row_token.refresh_hash;
+  -- Revoke the previous key only after the connection row points at its
+  -- replacement: deleting the old credential cascades, and doing it first would
+  -- take the rotated refresh token down with it.
+  update supreme_private.api_credentials c set revoked_at=now() where c.id=row_token.credential_id and c.revoked_at is null;
   return jsonb_build_object('status',200,'data',jsonb_build_object('access_token',token,'token_type','Bearer',
     'refresh_token',refresh,'list_id',row_token.list_id,'role',row_token.access_role) || case
       when (minted->>'expiresAt')::timestamptz='infinity' then '{}'::jsonb
