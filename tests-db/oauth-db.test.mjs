@@ -41,6 +41,7 @@ const migrations = [
   '20261228000400_oauth_rate_and_replay.sql',
   '20261228000500_review_fixes.sql',
   '20261228000600_hardening.sql',
+  '20261228000700_connection_year.sql',
 ];
 let listId, clientId;
 const verifier = randomBytes(32).toString('base64url');
@@ -280,4 +281,16 @@ test('only the owner manages members, and a removed member loses the list and th
   assert.notEqual((await credential(key.token)).revoked_at, null);
   // A removed member gets nothing at all: the snapshot is empty, not an error.
   assert.equal((await as(third, () => db.query('select public.grocery_snapshot_for($1) as d', [listId]))).rows[0].d, null);
+});
+
+test('a connection lives for a year, then has to be approved again', async () => {
+  const code = (await as(owner, () => approve(clientId, redirect, listId, 'editor', challenge))).rows[0].code;
+  const granted = (await exchange(code, verifier, clientId, redirect)).data;
+  const age = async (days, token) => db.query('update supreme_private.mcp_tokens set first_issued_at = now() - ($1 || \' days\')::interval where refresh_hash=$2',
+    [String(days), createHash('sha256').update(token).digest()]);
+  await age(300, granted.refresh_token);
+  const late = await refresh(granted.refresh_token, clientId);
+  assert.equal(late.status, 200);
+  await age(370, late.data.refresh_token);
+  assert.deepEqual(await refresh(late.data.refresh_token, clientId), { status: 400, error: 'invalid_grant' });
 });
