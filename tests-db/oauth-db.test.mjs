@@ -38,6 +38,7 @@ const migrations = [
   '20261228000100_agent_note_edits.sql',
   '20261228000200_mcp_oauth.sql',
   '20261228000300_close_agent_rest_keys.sql',
+  '20261228000400_oauth_rate_and_replay.sql',
 ];
 let listId, clientId;
 const verifier = randomBytes(32).toString('base64url');
@@ -196,4 +197,27 @@ test('the gateway role cannot read the OAuth tables or call the owner-facing app
   const info = (await db.query('select supreme_gateway.mcp_client_info($1,$2) as r', [clientId, redirect])).rows[0].r;
   assert.equal(info.client_name, 'Claude');
   assert.equal((await db.query('select supreme_gateway.mcp_client_info($1,$2) as r', [clientId, 'https://evil.example/cb'])).rows[0].r, null);
+});
+
+test('replaying an exchanged code revokes the connection it created', async () => {
+  const code = (await as(owner, () => approve(clientId, redirect, listId, 'editor', challenge))).rows[0].code;
+  const granted = (await exchange(code, verifier, clientId, redirect)).data;
+  assert.equal((await credential(granted.access_token)).revoked_at, null);
+  assert.deepEqual(await exchange(code, verifier, clientId, redirect), { status: 400, error: 'invalid_grant' });
+  // The key from the first exchange is dead and the refresh token with it.
+  assert.notEqual((await credential(granted.access_token)).revoked_at, null);
+  assert.deepEqual(await refresh(granted.refresh_token, clientId), { status: 400, error: 'invalid_grant' });
+});
+
+test('the per-caller budget allows up to the limit and refuses after it', async () => {
+  const caller = createHash('sha256').update('caller-one').digest();
+  const other = createHash('sha256').update('caller-two').digest();
+  const hit = async (key, limit) => (await db.query('select supreme_gateway.oauth_rate_hit($1,$2) as ok', [key, limit])).rows[0].ok;
+  for (let i = 0; i < 3; i += 1) assert.equal(await hit(caller, 3), true);
+  assert.equal(await hit(caller, 3), false);
+  // One caller exhausting its budget does not touch another.
+  assert.equal(await hit(other, 3), true);
+  // Bad input is refused rather than counted.
+  assert.equal(await hit(Buffer.alloc(8), 3), false);
+  assert.equal(await hit(caller, 0), false);
 });
