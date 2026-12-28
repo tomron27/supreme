@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>החיבור אושר</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="stylesheet" href="/oauth.css">
+</head>
+<body>
+<main>
+<a class="brand" href="/"><img src="/icon.svg" width="32" height="32" alt="">סוּפְּרִים</a>
+<h1>החיבור אושר</h1>
+<p id="intro">שולח את הקוד לסוכן…</p>
+<div id="code-box" hidden>
+  <p>אם הסוכן לא התחבר לבד, שלחו לו את הקוד הזה. הוא חד-פעמי ופג תוקף בעוד עשר דקות.</p>
+  <div class="share-connect-address">
+    <code id="code" dir="ltr"></code>
+    <button type="button" class="quiet" id="copy">העתקת הקוד</button>
+  </div>
+</div>
+<p id="status" class="status" role="status"></p>
+</main>
+<script src="/oauth-code.js"></script>
+</body>
+</html>
