@@ -99,6 +99,29 @@ test('ordered item batch accepts a single operation or 16, with an exact shape p
   }
 });
 
+test('a note travels with a new item and an edit may name only what changes',async()=>{
+  const url=`${root}/${id}/operations?listId=${id}`;
+  const headers={authorization,'content-type':'application/json'};
+  const add={kind:'add',name:'Cottage cheese',operationId:randomUUID(),note:'5% fat, 500 g'};
+  const noteOnly={kind:'edit',name:add.name,operationId:randomUUID(),generation:add.operationId,note:'5% fat, 500 g, blue lid'};
+  const quantityOnly={kind:'edit',name:add.name,operationId:randomUUID(),generation:noteOnly.operationId,quantity:2,unit:'each'};
+  const renameOnly={kind:'edit',name:add.name,operationId:randomUUID(),generation:quantityOnly.operationId,newName:'Cottage cheese 5%'};
+  const full={kind:'edit',name:add.name,operationId:randomUUID(),generation:renameOnly.operationId,quantity:0.5,unit:'kg',note:'Family size'};
+  const emptyNote={kind:'edit',name:add.name,operationId:randomUUID(),generation:full.operationId,note:''};
+  const operations=[add,noteOnly,quantityOnly,renameOnly,full,emptyNote];
+  const result=await request((hash,route,value)=>{
+    assert.deepEqual(route,{action:'operations',id}); assert.deepEqual(value,{operations});
+    return {status:200,data:{revision:44,results:operations.map(op=>({operationId:op.operationId,applied:true}))}};
+  },{method:'POST',url,headers,body:{operations}});
+  assert.equal(result.status,200); assert.equal(result.body.results.length,operations.length);
+  for (const operations of [[{...add,note:'x'.repeat(161)}],[{...add,note:'bad\u0007'}],
+    [{...noteOnly,quantity:2}],[{...noteOnly,unit:'each'}],[{...noteOnly,note:'x'.repeat(161)}],
+    [{kind:'edit',name:add.name,operationId:randomUUID(),generation:add.operationId}]]) {
+    const rejected=await request(()=>assert.fail('invalid note shapes must be rejected before the broker'),{method:'POST',url,headers,body:{operations}});
+    assert.equal(rejected.status,400);
+  }
+});
+
 test('setup exchange only uses a typed POST and passes only the digest to the broker',async()=>{
   const code=`sup_setup_${randomBytes(32).toString('hex')}`;
   const url='/api/v1/agent-setup', headers={'content-type':'application/json'};

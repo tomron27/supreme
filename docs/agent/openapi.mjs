@@ -24,9 +24,14 @@ const configuration=(kind,extra={},optional=[])=>{
   return object(props,Object.keys(props).filter(k=>!optional.includes(k)));
 };
 const editFields={quantity,unit,note,newName:itemName};
+// An edit names only what changes. quantity and unit travel together, note and
+// newName stand alone, and at least one field must be present.
+const editConfig=(kind)=>({...configuration(kind,editFields,['quantity','unit','note','newName']),
+  dependentRequired:{quantity:['unit'],unit:['quantity']},
+  anyOf:[{required:['quantity']},{required:['note']},{required:['newName']}]});
 const moveFields={before:{type:['string','null'],minLength:1,maxLength:80},beforeGeneration:{type:['string','null'],format:'uuid'}};
-const itemOperation={oneOf:[configuration('add',{},['generation']),configuration('buy'),
-  configuration('edit',editFields,['newName']),configuration('edit_history',editFields,['newName']),
+const itemOperation={oneOf:[configuration('add',{note},['generation','note']),configuration('buy'),
+  editConfig('edit'),editConfig('edit_history'),
   {...configuration('move',moveFields,['before','beforeGeneration']),
     dependentRequired:{before:['beforeGeneration'],beforeGeneration:['before']},
     allOf:[{anyOf:[{not:{required:['before','beforeGeneration']}},...orderAnchor.oneOf.map(x=>({properties:x.properties,required:x.required}))]}]},

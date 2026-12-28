@@ -33,24 +33,27 @@ Every operation includes `kind`, `name`, and a unique UUID `operationId`. Every 
 
 | `kind` | Other fields and UI equivalent | Key permission |
 | --- | --- | --- |
-| `add`, `buy` | Add/restore, or mark bought. Legacy routes above still work. | Add and mark bought |
-| `edit`, `edit_history` | Provide `quantity`, `unit` (`each` for whole numbers, `kg` for increments of .001), and `note` (empty to clear, max 160 characters). `newName` is optional. `edit` works on active items, `edit_history` on bought items not currently active. | Edit and organize |
+| `add`, `buy` | Add/restore, or mark bought. `add` takes an optional `note` for the new item. Legacy routes above still work. | Add and mark bought |
+| `edit`, `edit_history` | Change only what you name: `note` alone (empty to clear, max 160 characters), `quantity` with `unit` (`each` for whole numbers, `kg` for increments of .001), both, or `newName` alone. At least one field is required, and `quantity` and `unit` must be sent together. `edit` works on active items, `edit_history` on bought items not currently active. | Edit and organize |
 | `move` | Put an active item before `before`, with that item's `beforeGeneration`. Omit both or set both to `null` to move to the end. | Edit and organize |
 | `remove`, `undo` | Remove an active item from the list, or undo that removal. Undo uses the removal's `operationId` as the generation. | Edit and organize |
 | `delete_history` | Permanently delete a bought item not currently active and its stored purchases. There is no permanent-delete operation for an active item. | Delete bought history |
 
 The array runs in order within one list transaction. On success the response is `{results:[{operationId,applied}],revision}` in the same order. A stale or inapplicable item is a no-op (`applied:false`); it does not block other valid changes. Invalid requests, missing permissions, exceeding the item cap, and rate rejection apply no changes. Retry the same request with the exact same operation IDs and payload; don't reuse IDs for changed operations. For a no-op, fetch current state before making a new attempt. Newly added, renamed, bought, restored, removed or undone items use that operation's ID as their new generation, so later entries in a batch can depend on it.
 
-Example, two operations in one call:
+The note is the item's free-text description, and it is the right place to record the exact product: brand, variety and size. A shopper reading the list and an agent planning a purchase both see it, and it is returned by the snapshot and kept with each purchase.
+
+Example, three operations in one call: add with a note, change only the note, then change only the quantity.
 
 ```json
 {"operations":[
-  {"kind":"add","name":"Apples","operationId":"9aa3151e-b093-4721-a9e1-59aafc8ceaac"},
-  {"kind":"edit","name":"Apples","generation":"9aa3151e-b093-4721-a9e1-59aafc8ceaac","operationId":"548afa40-8665-4477-8a57-1053b6d00732","quantity":0.75,"unit":"kg","note":"Green"}
+  {"kind":"add","name":"Cottage cheese","operationId":"9aa3151e-b093-4721-a9e1-59aafc8ceaac","note":"5% fat, 500 g"},
+  {"kind":"edit","name":"Cottage cheese","generation":"9aa3151e-b093-4721-a9e1-59aafc8ceaac","operationId":"548afa40-8665-4477-8a57-1053b6d00732","note":"5% fat, 500 g, the blue lid"},
+  {"kind":"edit","name":"Cottage cheese","generation":"548afa40-8665-4477-8a57-1053b6d00732","operationId":"0e2a3c4d-5b6f-4a8e-9c1d-2f3a4b5c6d7e","quantity":2,"unit":"each"}
 ]}
 ```
 
-The key must have both **Add and mark bought** and **Edit and organize** for this example.
+A note-only edit leaves the quantity and unit as they are, and a quantity-only edit leaves the note as it is. The key must have both **Add and mark bought** and **Edit and organize** for this example.
 
 ## Import a grocery export
 

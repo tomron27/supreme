@@ -4,6 +4,10 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ## [Unreleased]
 
+### Added
+
+- The agent API accepts a note when it adds an item, and an edit may change only the note, only the quantity and unit, or only the name instead of restating all three. The 160-character limit and every existing permission scope are unchanged.
+
 ### Changed
 
 - Mirror the list header layout between Hebrew and English without flipping the wordmark or icon artwork.

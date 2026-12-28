@@ -1010,6 +1010,57 @@ test('human roles enforce sharing, export, list management and all item write ga
   await as(null,async()=>await assert.rejects(mayExport,{code:'42501'}));
 });
 
+test('agent notes: create with a note and change the note without restating quantity', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261228000100_agent_note_edits.sql', import.meta.url), 'utf8'));
+  await db.exec('delete from supreme_private.api_credentials; delete from supreme_private.api_owner_rate');
+  const list = await as(owner, () => create('Synthetic notes'));
+  const minted = await as(owner, () => scalar('select public.supreme_create_scoped_api_token($1,$2,true,true,true,false) data',[list,'Notes check']));
+  const digest = createHash('sha256').update(minted.token).digest();
+  const batch = async (ops) => {
+    try { await db.exec('set role supreme_api_gateway'); return await scalar('select supreme_gateway.request_items($1,$2,$3::jsonb) data',[digest,list,JSON.stringify(ops)]); }
+    finally { await db.exec('reset role'); }
+  };
+  const item = async (name) => (await snapFor(list)).items.find(x => x.name === name);
+  const generation = async (name) => (await item(name)).generation;
+  const add = {kind:'add',name:'Synthetic cottage',operationId:randomUUID(),note:'5% fat, 500 g'};
+  let result = await batch([add]);
+  assert.equal(result.status,200); assert.equal(result.data.results[0].applied,true);
+  let row = await item('Synthetic cottage');
+  assert.equal(row.note,'5% fat, 500 g'); assert.equal(row.quantity,1); assert.equal(row.unit,'each');
+  const quantity = {kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),quantity:0.75,unit:'kg'};
+  result = await batch([quantity]); assert.equal(result.data.results[0].applied,true);
+  row = await item('Synthetic cottage');
+  assert.equal(row.quantity,0.75); assert.equal(row.unit,'kg'); assert.equal(row.note,'5% fat, 500 g');
+  const noteOnly = {kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),note:'5% fat, 500 g, blue lid'};
+  result = await batch([noteOnly]); assert.equal(result.data.results[0].applied,true);
+  row = await item('Synthetic cottage');
+  assert.equal(row.note,'5% fat, 500 g, blue lid'); assert.equal(row.quantity,0.75); assert.equal(row.unit,'kg');
+  const cleared = {kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),note:''};
+  result = await batch([cleared]); assert.equal(result.data.results[0].applied,true);
+  assert.equal((await item('Synthetic cottage')).note,'');
+  const full = {kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),quantity:2,unit:'each',note:'Two packs'};
+  result = await batch([full]); assert.equal(result.data.results[0].applied,true);
+  row = await item('Synthetic cottage');
+  assert.equal(row.quantity,2); assert.equal(row.unit,'each'); assert.equal(row.note,'Two packs');
+  const plain = {kind:'add',name:'Synthetic plain',operationId:randomUUID()};
+  result = await batch([plain]); assert.equal(result.data.results[0].applied,true);
+  assert.equal((await item('Synthetic plain')).note,'');
+  assert.equal((await batch([{kind:'add',name:'Synthetic long',operationId:randomUUID(),note:'x'.repeat(161)}])).status,400);
+  assert.equal((await batch([{kind:'add',name:'Synthetic control',operationId:randomUUID(),note:'bad\u0007'}])).status,400);
+  assert.equal((await batch([{kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),quantity:3}])).status,400);
+  assert.equal((await batch([{kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID()}])).status,400);
+  assert.equal((await batch([{kind:'edit',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),note:'x'.repeat(161)}])).status,400);
+  const buy = {kind:'buy',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID()};
+  result = await batch([buy]); assert.equal(result.data.results[0].applied,true);
+  const historyNote = {kind:'edit_history',name:'Synthetic cottage',generation:await generation('Synthetic cottage'),operationId:randomUUID(),note:'Two packs, last time'};
+  result = await batch([historyNote]); assert.equal(result.data.results[0].applied,true);
+  row = await item('Synthetic cottage');
+  assert.equal(row.note,'Two packs, last time'); assert.equal(row.quantity,2); assert.equal(row.unit,'each');
+  const untouched = {kind:'add',name:'Synthetic untouched',operationId:randomUUID()};
+  assert.equal((await batch([untouched,{kind:'add',name:'Synthetic bad',operationId:randomUUID(),note:'x'.repeat(161)}])).status,400);
+  assert.equal(await item('Synthetic untouched'),undefined);
+});
+
 test('agent role is bounded by its credential and human membership, not human ownership', async () => {
   await db.exec('delete from supreme_private.api_credentials; delete from supreme_private.api_owner_rate; delete from supreme_private.api_import_rate');
   const list=await as(owner,()=>create('Synthetic agent roles'));

@@ -58,8 +58,17 @@ function validateOperations(value) {
     if (op.kind==='edit' || op.kind==='edit_history') {
       keys.push('quantity','unit','note','newName');
       const {quantity:q,unit,note,newName}=op;
-      if (!text(note,160) || (newName!==undefined && !name(newName)) || typeof q!=='number' || !Number.isFinite(q) || q>999
-        || (unit==='each' ? q<1 || !Number.isInteger(q) : unit!=='kg' || q<.001 || Number(q.toFixed(3))!==q)) return false;
+      const hasQuantity=Object.hasOwn(op,'quantity'), hasUnit=Object.hasOwn(op,'unit');
+      // quantity and unit travel together, note and newName stand alone, and an
+      // edit must name at least one field to change.
+      if (hasQuantity!==hasUnit || (!hasQuantity && !Object.hasOwn(op,'note') && !Object.hasOwn(op,'newName'))) return false;
+      if (Object.hasOwn(op,'note') && !text(note,160)) return false;
+      if (Object.hasOwn(op,'newName') && !name(newName)) return false;
+      if (hasQuantity && (typeof q!=='number' || !Number.isFinite(q) || q>999
+        || (unit==='each' ? q<1 || !Number.isInteger(q) : unit!=='kg' || q<.001 || Number(q.toFixed(3))!==q))) return false;
+    } else if (op.kind==='add') {
+      keys.push('note');
+      if (Object.hasOwn(op,'note') && !text(op.note,160)) return false;
     } else if (op.kind==='move') {
       keys.push('before','beforeGeneration');
       if (!(op.before===undefined && op.beforeGeneration===undefined || op.before===null && op.beforeGeneration===null
