@@ -471,3 +471,9 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .create-list-dialog .new-list-form{display:grid;gap:6px}
 .create-list-dialog .new-list-form input{inline-size:100%;min-block-size:44px;padding-inline:10px;border:1px solid #cbdacb;border-radius:8px;background:var(--paper);font-size:16px}
 .create-list-dialog .decision-actions{margin-block-start:9px}
+
+/* A member's role is one plain selector, not a label plus a contradicting button. */
+.share-list .share-member-actions{display:flex;align-items:center;gap:6px;flex:none;color:inherit;font-size:inherit}
+.share-list select.share-role{font:inherit;font-size:12px;padding:5px 6px;border:1px solid var(--line);border-radius:8px;
+  background:transparent;color:inherit;min-block-size:34px;max-inline-size:9em}
+.share-list select.share-role:disabled{opacity:1;border-color:transparent;padding-inline:0}

@@ -22,7 +22,7 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
   const { messages:t,language }=useLocale();
   const [access,setAccess]=useState<Access|null>(null);
   const [busy,setBusy]=useState(false);
-  const [status,setStatus]=useState<'error'|'cancelled'|'disconnected'|'notPending'|'memberChanged'|'memberRemoved'|null>(null);
+  const [status,setStatus]=useState<'error'|'cancelled'|'disconnected'|'notPending'|null>(null);
   const operation=useRef(false);
   const roleLabel={owner:t.roleOwner,editor:t.roleEditor,reader:t.roleReader};
   const day=new Intl.DateTimeFormat(language==='he'?'he-IL':'en',{dateStyle:'medium',timeStyle:'short'});
@@ -71,10 +71,8 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
       if (!data) { setStatus('error'); await refresh(); return; }
       if (next==='remove') {
         setAccess(previous=>previous ? {...previous,members:previous.members.filter(entry=>entry.id!==memberId)} : null);
-        setStatus('memberRemoved');
       } else {
         setAccess(previous=>previous ? {...previous,members:previous.members.map(entry=>entry.id===memberId?{...entry,role:next}:entry)} : null);
-        setStatus('memberChanged');
       }
     } catch {setStatus('error');}
     finally {operation.current=false;setBusy(false);}
@@ -85,23 +83,26 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
   }
 
   return <div className="share-people" aria-busy={busy}>
-    {status && <p role={status==='error'?'alert':'status'}>{{error:t.apiError,cancelled:t.shareCancelled,disconnected:t.apiRevoked,notPending:t.shareNoLongerActive,memberChanged:t.shareMemberChanged,memberRemoved:t.shareMemberRemoved}[status]}</p>}
+    {status && <p role={status==='error'?'alert':'status'}>{{error:t.apiError,cancelled:t.shareCancelled,disconnected:t.apiRevoked,notPending:t.shareNoLongerActive}[status]}</p>}
     {!access && busy && <p role="status">{t.shareAccessLoading}</p>}
     {status==='error' && <button type="button" className="quiet" disabled={busy || disabled} onClick={updateAccess}>{t.shareRetry}</button>}
     {access && access.members.length+access.pending.length+access.agents.length>0 && <ul className="share-list">
       {access.members.map(entry=>{
         const name=label(entry);
+        const fixed=!access.canManageMembers || entry.role==='owner';
         return <li key={entry.id}>
-          <span><bdi>{name}</bdi> · {roleLabel[entry.role]}</span>
-          {access.canManageMembers && entry.role!=='owner' && <span className="share-member-actions">
-            <button type="button" className="quiet share-role" disabled={busy||disabled}
-              aria-label={entry.role==='editor'?t.shareMemberMakeReader(name):t.shareMemberMakeEditor(name)}
-              onClick={()=>void member(entry.id,entry.role==='editor'?'reader':'editor')}>
-              {entry.role==='editor'?roleLabel.reader:roleLabel.editor}
-            </button>
-            <button type="button" className="quiet share-revoke" disabled={busy||disabled}
-              aria-label={t.shareMemberRemove(name)} onClick={()=>void member(entry.id,'remove')}>✕</button>
-          </span>}
+          <span><bdi>{name}</bdi></span>
+          <span className="share-member-actions">
+            <select className="share-role" value={entry.role} disabled={busy||disabled||fixed}
+              aria-label={t.shareMemberRole(name)}
+              onChange={event=>void member(entry.id,event.target.value==='reader'?'reader':'editor')}>
+              {entry.role==='owner' && <option value="owner">{roleLabel.owner}</option>}
+              <option value="editor">{roleLabel.editor}</option>
+              <option value="reader">{roleLabel.reader}</option>
+            </select>
+            {!fixed && <button type="button" className="quiet share-revoke" disabled={busy||disabled}
+              aria-label={t.shareMemberRemove(name)} onClick={()=>void member(entry.id,'remove')}>✕</button>}
+          </span>
         </li>;
       })}
       {access.pending.map(invite=><li key={invite.id}>
