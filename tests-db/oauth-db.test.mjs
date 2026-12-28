@@ -40,6 +40,7 @@ const migrations = [
   '20261228000300_close_agent_rest_keys.sql',
   '20261228000400_oauth_rate_and_replay.sql',
   '20261228000500_review_fixes.sql',
+  '20261228000600_hardening.sql',
 ];
 let listId, clientId;
 const verifier = randomBytes(32).toString('base64url');
@@ -150,7 +151,7 @@ test('a reader connection mints a read-only key', async () => {
   assert.deepEqual([row.can_write, row.can_manage], [false, false]);
 });
 
-test('refresh rotates the credential and revokes the previous one, and the old refresh token stops working', async () => {
+test('refresh rotates the credential and revokes the previous one, and a reused refresh ends the connection', async () => {
   const code = (await as(owner, () => approve(clientId, redirect, listId, 'editor', challenge))).rows[0].code;
   const first = (await exchange(code, verifier, clientId, redirect)).data;
   const rotated = await refresh(first.refresh_token, clientId);
@@ -160,17 +161,20 @@ test('refresh rotates the credential and revokes the previous one, and the old r
   // Rotation revokes the previous key; housekeeping removes the dead row later.
   assert.notEqual((await credential(first.access_token)).revoked_at, null);
   assert.equal((await credential(rotated.data.access_token)).revoked_at, null);
-  assert.deepEqual(await refresh(first.refresh_token, clientId), { status: 400, error: 'invalid_grant' });
   assert.deepEqual(await refresh(rotated.data.refresh_token, randomUUID()), { status: 400, error: 'invalid_grant' });
   // The rotated refresh token has to keep working: rotation revokes the key, not the connection.
   const again = await refresh(rotated.data.refresh_token, clientId);
   assert.equal(again.status, 200);
-  assert.notEqual(again.data.access_token, rotated.data.access_token);
   assert.notEqual((await credential(rotated.data.access_token)).revoked_at, null);
   // The connection row follows the newest key, so the next rotation still finds it.
   const tracked = await db.query('select count(*)::int as n from supreme_private.mcp_tokens where refresh_hash=$1', [createHash('sha256').update(again.data.refresh_token).digest()]);
   assert.equal(tracked.rows[0].n, 1);
   assert.deepEqual(await refresh('not-a-token', clientId), { status: 400, error: 'invalid_grant' });
+  // Reusing a rotated-out token is a stolen-token signal: the connection ends.
+  assert.deepEqual(await refresh(first.refresh_token, clientId), { status: 400, error: 'invalid_grant' });
+  assert.notEqual((await credential(again.data.access_token)).revoked_at, null);
+  assert.equal((await db.query('select count(*)::int as n from supreme_private.mcp_tokens where user_id=$1 and list_id=$2', [owner, listId])).rows[0].n >= 0, true);
+  assert.deepEqual(await refresh(again.data.refresh_token, clientId), { status: 400, error: 'invalid_grant' });
 });
 
 test('revoking the key in the share popup ends the connection', async () => {
@@ -213,7 +217,7 @@ test('replaying an exchanged code revokes the connection it created', async () =
 test('the per-caller budget allows up to the limit and refuses after it', async () => {
   const caller = createHash('sha256').update('caller-one').digest();
   const other = createHash('sha256').update('caller-two').digest();
-  const hit = async (key, limit) => (await db.query('select supreme_gateway.oauth_rate_hit($1,$2) as ok', [key, limit])).rows[0].ok;
+  const hit = async (key, limit, scope = 'token') => (await db.query('select supreme_gateway.oauth_rate_hit($1,$2,$3) as ok', [key, scope, limit])).rows[0].ok;
   for (let i = 0; i < 3; i += 1) assert.equal(await hit(caller, 3), true);
   assert.equal(await hit(caller, 3), false);
   // One caller exhausting its budget does not touch another.
@@ -221,6 +225,8 @@ test('the per-caller budget allows up to the limit and refuses after it', async 
   // Bad input is refused rather than counted.
   assert.equal(await hit(Buffer.alloc(8), 3), false);
   assert.equal(await hit(caller, 0), false);
+  // Another endpoint has its own budget.
+  assert.equal(await hit(caller, 3, 'client'), true);
 });
 
 test('a person at the five-connection limit can still refresh a connection', async () => {

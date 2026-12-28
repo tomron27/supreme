@@ -237,3 +237,16 @@ test('add_item sends the add and its details as one batch', async () => {
   assert.equal(seen[0][1].generation, seen[0][0].operationId);
   assert.equal(JSON.parse(result.body.result.content[0].text).applied, true);
 });
+
+test('a caller over its budget is refused before any key is examined', async () => {
+  const result = await call(gateway(), { headers: { authorization }, body: { jsonrpc: '2.0', id: 7, method: 'tools/list' } });
+  assert.equal(result.status, 200);
+  const handler = makeMcpHandler({ dispatch: gateway(), limit: async () => false });
+  const res = { headers: {} };
+  const req = Object.assign(Readable.from([JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'tools/list' })]), {
+    method: 'POST', url: '/api/mcp', headers: { 'content-type': 'application/json', authorization },
+  });
+  await handler(req, { setHeader: (k, v) => { res.headers[k.toLowerCase()] = v; }, set statusCode(v) { res.status = v; }, end(v) { res.body = v; } });
+  assert.equal(res.status, 429);
+  assert.equal(res.headers['retry-after'], '60');
+});

@@ -51,9 +51,9 @@ function callerOf(req) {
   return createHash('sha256').update(address).digest();
 }
 
-async function withinBudget(req, limit) {
-  try { return (await query('select supreme_gateway.oauth_rate_hit($1,$2) as result', [callerOf(req), limit])) === true; }
-  catch { return true; } // A database that cannot count is already failing the request it protects.
+async function withinBudget(req, limit, scope = 'default') {
+  try { return (await query('select supreme_gateway.oauth_rate_hit($1,$2,$3) as result', [callerOf(req), scope, limit])) === true; }
+  catch { return false; } // Fail closed: a budget that cannot be counted is not a budget.
 }
 
 function tooMany(res, send) {
@@ -95,7 +95,7 @@ export function makeMetadataHandler({ kind: fixedKind, origin = originOf } = {})
   };
 }
 
-export function makeRegisterHandler({ dispatch = (name, uris) => query('select supreme_gateway.mcp_register_client($1,$2::jsonb) as result', [name, JSON.stringify(uris)]), allow = withinBudget, limit = 10 } = {}) {
+export function makeRegisterHandler({ dispatch = (name, uris) => query('select supreme_gateway.mcp_register_client($1,$2::jsonb) as result', [name, JSON.stringify(uris)]), allow = withinBudget, limit = 10, scope = 'register' } = {}) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -103,7 +103,7 @@ export function makeRegisterHandler({ dispatch = (name, uris) => query('select s
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (status, data) => { res.statusCode = status; res.end(JSON.stringify(data)); };
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(405, { error: 'method_not_allowed' }); }
-    if (!(await allow(req, limit))) return tooMany(res, send);
+    if (!(await allow(req, limit, scope))) return tooMany(res, send);
     let value;
     try { value = await readBody(req); } catch { return send(400, { error: 'invalid_client_metadata' }); }
     if (!value || typeof value !== 'object' || Array.isArray(value)) return send(400, { error: 'invalid_client_metadata' });
@@ -122,7 +122,7 @@ export function makeRegisterHandler({ dispatch = (name, uris) => query('select s
   };
 }
 
-export function makeTokenHandler({ allow = withinBudget, limit = 30, dispatch = (body) => body.grant_type === 'refresh_token'
+export function makeTokenHandler({ allow = withinBudget, limit = 30, scope = 'token', dispatch = (body) => body.grant_type === 'refresh_token'
   ? query('select supreme_gateway.mcp_refresh($1,$2) as result', [body.refresh_token, body.client_id])
   : query('select supreme_gateway.mcp_exchange($1,$2,$3,$4) as result', [body.code, body.code_verifier, body.client_id, body.redirect_uri]) } = {}) {
   return async (req, res) => {
@@ -132,7 +132,7 @@ export function makeTokenHandler({ allow = withinBudget, limit = 30, dispatch = 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (status, data) => { res.statusCode = status; res.end(JSON.stringify(data)); };
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(405, { error: 'invalid_request' }); }
-    if (!(await allow(req, limit))) return tooMany(res, send);
+    if (!(await allow(req, limit, scope))) return tooMany(res, send);
     let body;
     try { body = await readBody(req); } catch { return send(400, { error: 'invalid_request' }); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'invalid_request' });
@@ -173,14 +173,14 @@ export function makeConfigHandler({ env = process.env } = {}) {
 // Tells the consent page which app is asking. It refuses to describe a client
 // for a redirect URI that client never registered, so a crafted link cannot
 // borrow a familiar name.
-export function makeClientInfoHandler({ dispatch = (client, redirect) => query('select supreme_gateway.mcp_client_info($1,$2) as result', [client, redirect]), allow = withinBudget, limit = 60 } = {}) {
+export function makeClientInfoHandler({ dispatch = (client, redirect) => query('select supreme_gateway.mcp_client_info($1,$2) as result', [client, redirect]), allow = withinBudget, limit = 60, scope = 'client' } = {}) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (status, data) => { res.statusCode = status; res.end(JSON.stringify(data)); };
     if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return send(405, { error: 'method_not_allowed' }); }
-    if (!(await allow(req, limit))) return tooMany(res, send);
+    if (!(await allow(req, limit, scope))) return tooMany(res, send);
     const params = new URL(req.url || '/', 'https://placeholder.invalid').searchParams;
     const client = params.get('client_id') || '';
     const redirect = params.get('redirect_uri') || '';

@@ -16,3 +16,14 @@ export async function run(verifier,route,value) {
     await c.query('commit'); ok=true; return r.rows[0]?.result;
   } finally { if(!ok)try{await c.query('rollback');}catch{} c.release(ok?undefined:true); }
 }
+
+// A caller budget for the MCP endpoint itself, before any key is examined, so a
+// forged token cannot make the database work on every request.
+export async function limitCaller(caller, scope, limit) {
+  const c = await gatewayPool().connect(); let ok = false;
+  try {
+    const r = await c.query('select supreme_gateway.oauth_rate_hit($1,$2,$3) as result', [caller, scope, limit]);
+    ok = r.rows[0]?.result === true;
+    return ok;
+  } catch { return false; } finally { c.release(); }
+}

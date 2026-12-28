@@ -219,7 +219,13 @@ function headerOrigin(req) {
   return host ? `${proto}://${host}` : '';
 }
 
-export function makeMcpHandler({ dispatch = run, origin = (req) => process.env.SUPREME_MCP_ORIGIN || headerOrigin(req) } = {}) {
+function callerOf(req) {
+  const forwarded = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '';
+  const address = forwarded || (typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'] : '') || 'unknown';
+  return createHash('sha256').update(address).digest();
+}
+
+export function makeMcpHandler({ dispatch = run, limit = async () => true, origin = (req) => process.env.SUPREME_MCP_ORIGIN || headerOrigin(req) } = {}) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -237,6 +243,14 @@ export function makeMcpHandler({ dispatch = run, origin = (req) => process.env.S
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
       return send(405, rpcError(null, -32000, 'This server accepts POST only.'));
+    }
+    // A forged key still costs a database round trip, so the caller pays a small
+    // budget before the key is looked at. Failures here deny rather than allow.
+    let withinBudget = true;
+    try { withinBudget = await limit(callerOf(req), 'mcp', 120); } catch { withinBudget = false; }
+    if (!withinBudget) {
+      res.setHeader('Retry-After', '60');
+      return send(429, rpcError(null, -32000, 'Too many requests. Try again in a minute.'));
     }
     const match = typeof req.headers.authorization === 'string' && token.exec(req.headers.authorization);
     // Advertising the protected-resource metadata is what tells an MCP client

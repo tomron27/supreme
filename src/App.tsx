@@ -495,7 +495,9 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
       return;
     }
     const position = list.active.findIndex(row => row.name === item.name);
-    const removal = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+    const removal = globalThis.crypto?.randomUUID?.() ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
+      (byte, index) => ([4, 10].includes(index) ? (byte & 0x3f) | (index === 4 ? 0x40 : 0x80) : byte).toString(16).padStart(2, '0'))
+      .join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
     dispatch({ kind: 'remove', name: item.name, id: removal, expected: item.generation });
     setAnnouncement(() => (messages: Messages) => messages.itemRemoved(item.name));
     setUndo({ kind: 'undo', name: item.name, removal, position, item });
