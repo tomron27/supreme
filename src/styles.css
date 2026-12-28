@@ -417,8 +417,8 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 .share-access :is(h3,p,ul){margin-block:4px 8px}
 .share-access h3{font-size:13px}
 .share-connect{margin-block:8px 10px}
-.share-connect-address{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.share-connect-address code{flex:1 1 12ch;min-inline-size:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#f6f7f3;font-size:12px;overflow-wrap:anywhere;unicode-bidi:isolate}
+.share-connect-address{display:grid;gap:6px;justify-items:start}
+.share-connect-address code{inline-size:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#f6f7f3;font-size:12px;overflow-wrap:anywhere;unicode-bidi:isolate}
 .share-connect-address .quiet{padding-inline:10px;border:1px solid var(--line);border-radius:8px;min-block-size:36px;font-weight:650}
 .share-access ul{list-style:none;padding:0}
 .share-access li{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px;padding-block:3px;overflow-wrap:anywhere}
