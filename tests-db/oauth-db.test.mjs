@@ -39,6 +39,7 @@ const migrations = [
   '20261228000200_mcp_oauth.sql',
   '20261228000300_close_agent_rest_keys.sql',
   '20261228000400_oauth_rate_and_replay.sql',
+  '20261228000500_review_fixes.sql',
 ];
 let listId, clientId;
 const verifier = randomBytes(32).toString('base64url');
@@ -220,4 +221,57 @@ test('the per-caller budget allows up to the limit and refuses after it', async 
   // Bad input is refused rather than counted.
   assert.equal(await hit(Buffer.alloc(8), 3), false);
   assert.equal(await hit(caller, 0), false);
+});
+
+test('a person at the five-connection limit can still refresh a connection', async () => {
+  const code = (await as(owner, () => approve(clientId, redirect, listId, 'editor', challenge))).rows[0].code;
+  const granted = (await exchange(code, verifier, clientId, redirect)).data;
+  // Fill the user's remaining connection slots with ordinary keys.
+  const live = async () => (await db.query('select count(*)::int as n from supreme_private.api_credentials where user_id=$1 and revoked_at is null and expires_at>now()', [owner])).rows[0].n;
+  while ((await live()) < 5) await as(owner, () => db.query("select public.supreme_create_api_token($1,'filler',true,false) as r", [listId]));
+  assert.equal(await live(), 5);
+  const rotated = await refresh(granted.refresh_token, clientId);
+  assert.equal(rotated.status, 200);
+  assert.equal(await live(), 5);
+  assert.equal((await refresh(rotated.data.refresh_token, clientId)).status, 200);
+  await db.query("update supreme_private.api_credentials set revoked_at=now() where user_id=$1 and label='filler'", [owner]);
+});
+
+test('replaying a code leaves another connection of the same person alone', async () => {
+  const other = (await exchange((await as(owner, () => approve(clientId, redirect, listId, 'editor', challenge))).rows[0].code, verifier, clientId, redirect)).data;
+  const code = (await as(owner, () => approve(clientId, redirect, listId, 'editor', challenge))).rows[0].code;
+  const granted = (await exchange(code, verifier, clientId, redirect)).data;
+  assert.deepEqual(await exchange(code, verifier, clientId, redirect), { status: 400, error: 'invalid_grant' });
+  assert.notEqual((await credential(granted.access_token)).revoked_at, null);
+  assert.equal((await credential(other.access_token)).revoked_at, null);
+});
+
+test('only the owner manages members, and a removed member loses the list and their keys', async () => {
+  const third = randomUUID();
+  await db.query('insert into auth.users values ($1,$2,$3)', [third, `${third}@example.invalid`, new Date()]);
+  await db.query("insert into public.grocery_members(list_id,user_id,role) values ($1,$2,'editor')", [listId, third]);
+  const controls = user => as(user, () => db.query('select public.grocery_share_controls($1) as d', [listId]).then(r => r.rows[0].d));
+  const ownerView = await controls(owner);
+  assert.equal(ownerView.canManageMembers, true);
+  assert.ok(ownerView.members.some(member => member.id === third && member.role === 'editor'));
+  assert.ok(ownerView.members.some(member => member.id === owner && member.role === 'owner'));
+  const editorView = await controls(third);
+  assert.equal(editorView.canManageMembers, false);
+  assert.deepEqual(editorView.members, []);
+  await as(third, async () => {
+    await assert.rejects(() => db.query("select public.grocery_set_member_role($1,$2,'reader')", [listId, third]), /Owner required/);
+    await assert.rejects(() => db.query('select public.grocery_remove_member($1,$2)', [listId, third]), /Owner required/);
+  });
+  await as(owner, async () => {
+    assert.equal((await db.query("select public.grocery_set_member_role($1,$2,'reader') as ok", [listId, third])).rows[0].ok, true);
+    await assert.rejects(() => db.query("select public.grocery_set_member_role($1,$2,'reader')", [listId, owner]), /Owner role is fixed/);
+    await assert.rejects(() => db.query('select public.grocery_remove_member($1,$2)', [listId, owner]), /Owner cannot be removed/);
+  });
+  assert.equal((await controls(owner)).members.find(member => member.id === third).role, 'reader');
+  const key = await as(third, () => db.query("select public.supreme_create_api_token($1,'third key',true,false) as r", [listId]).then(r => r.rows[0].r));
+  await as(owner, () => db.query('select public.grocery_remove_member($1,$2)', [listId, third]));
+  assert.equal((await db.query('select count(*)::int as n from public.grocery_members where list_id=$1 and user_id=$2', [listId, third])).rows[0].n, 0);
+  assert.notEqual((await credential(key.token)).revoked_at, null);
+  // A removed member gets nothing at all: the snapshot is empty, not an error.
+  assert.equal((await as(third, () => db.query('select public.grocery_snapshot_for($1) as d', [listId]))).rows[0].d, null);
 });

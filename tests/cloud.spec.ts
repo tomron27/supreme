@@ -223,7 +223,9 @@ function server() {
           return reply({pending:[...invites.values()].filter(i=>i.list===p_list && i.issuer===user && i.handle && !i.accepted)
             .map(i=>({id:i.handle,role:i.role,expiresAt:i.expiresAt,reserved:Boolean(i.email)})),
           agents:[...apiTokens.values()].filter(agent=>agent.owner===user && agent.listId===p_list)
-            .map(({id,label,role,createdAt,fromShare,limited})=>({id,label,role,createdAt,fromShare,limited}))});
+            .map(({id,label,role,createdAt,fromShare,limited})=>({id,label,role,createdAt,fromShare,limited})),
+          canManageMembers:roleOf(p_list,user)==='owner',
+          members:[]});
         }
         case 'grocery_cancel_share_link': {
           const {p_list,p_handle}=req.postDataJSON();
@@ -2096,7 +2098,7 @@ test('autocomplete ranks Bought above catalog and keeps typed text as an explici
   await entry(page).fill('שמן');
   const options = page.locator('.choices [role="option"]');
   await expect(options.first()).toHaveAccessibleName(/שמן זית נקנה בעבר/);
-  await expect(options.nth(1)).toHaveAccessibleName(/שמן שומשום כבר ברשימה/);
+  await expect(options.nth(1)).toHaveAccessibleName(/שמן שומשום.*ברשימה/);
   await expect(options.getByText('מהקטלוג').first()).toBeVisible();
   await expect(options.last().locator('bdi').first()).toHaveText('שמן');
   await expect(options.last()).toContainText('פריט חדש');
@@ -2107,7 +2109,7 @@ test('autocomplete ranks Bought above catalog and keeps typed text as an explici
   await entry(page).press('Enter');
   await expect(row(page, 'שמן זית, כמות 3')).toContainText('לבדיקה');
   await entry(page).fill('עגבנ');
-  const tomato = page.getByRole('option', { name: /עגבניות שרי הצעה מהקטלוג/ });
+  const tomato = page.getByRole('option', { name: /עגבניות שרי .*מהקטלוג/ });
   await expect(tomato).toBeVisible();
   if (isMobile) await tomato.tap(); else await tomato.click();
   await expect(row(page, 'עגבניות שרי, כמות 1')).toBeVisible();
@@ -2120,7 +2122,7 @@ test('autocomplete ranks Bought above catalog and keeps typed text as an explici
   await page.getByRole('button', { name: 'Switch to English', exact: true }).click();
   const english = page.getByRole('combobox', { name: 'Item name', exact: true });
   await english.fill('blue');
-  await expect(options.first()).toHaveAccessibleName(/Blueberries Catalog suggestion/);
+  await expect(options.first()).toHaveAccessibleName(/Blueberries From the catalog/);
   await page.screenshot({ path: testInfo.outputPath('catalog-autocomplete-en.png') });
   await english.press('ArrowDown');
   await english.press('Shift+Enter');

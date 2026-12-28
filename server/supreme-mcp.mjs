@@ -68,20 +68,25 @@ const tools = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     call: async (ctx, args) => {
-      const added = await ctx.operations([{ kind: 'add', name: args.name, operationId: randomUUID(), ...(args.note === undefined ? {} : { note: args.note }) }]);
-      const applied = added.results?.[0]?.applied === true;
-      if (!applied) return { applied: false, reason: 'The item is already on the list. Read the list and edit it instead.' };
-      if (args.quantity !== undefined || args.note !== undefined) {
-        const snapshot = await ctx.read();
-        const item = snapshot.items.find(entry => entry.name === args.name);
-        if (item) {
-          const edit = { kind: item.active ? 'edit' : 'edit_history', name: item.name, generation: item.generation, operationId: randomUUID() };
-          if (args.quantity !== undefined) Object.assign(edit, { quantity: args.quantity, unit: args.unit ?? item.unit });
-          if (args.note !== undefined) edit.note = args.note;
-          await ctx.operations([edit]);
-        }
+      // One call, one transaction: the add and the details that follow it land
+      // together or not at all. A new item's generation is its add operation id,
+      // so the edit can be built before the add runs.
+      const addId = randomUUID();
+      const operations = [{ kind: 'add', name: args.name, operationId: addId, ...(args.note === undefined ? {} : { note: args.note }) }];
+      const detailed = args.quantity !== undefined || args.note !== undefined;
+      if (detailed) {
+        operations.push({ kind: 'edit', name: args.name, generation: addId, operationId: randomUUID(),
+          quantity: args.quantity ?? 1, unit: args.unit ?? 'each', note: args.note ?? '' });
       }
-      return { applied: true, revision: added.revision, name: args.name };
+      const result = await ctx.operations(operations);
+      if (result.results?.[0]?.applied !== true) {
+        return { applied: false, reason: 'The item is already on the list. Read the list and edit it instead.' };
+      }
+      if (detailed && result.results?.[1]?.applied !== true) {
+        return { applied: true, name: args.name, revision: result.revision,
+          detailStored: false, reason: 'The item was added, but its quantity or note was not stored. Edit it again to set them.' };
+      }
+      return { applied: true, revision: result.revision, name: args.name };
     },
   },
   {
@@ -132,6 +137,20 @@ const tools = [
     },
   },
   {
+    name: 'remove_item',
+    title: 'Remove an item',
+    description: 'Use this when the user wants an item taken off the list entirely, for example because it was added by mistake. Marking bought is for things actually purchased.',
+    inputSchema: { type: 'object', properties: { name: itemSchema.properties.name }, required: ['name'], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    call: async (ctx, args) => {
+      const snapshot = await ctx.read();
+      const item = snapshot.items.find(entry => entry.name === args.name && entry.active);
+      if (!item) return { applied: false, reason: 'No active item with that name is on the list.' };
+      const result = await ctx.operations([{ kind: 'remove', name: item.name, generation: item.generation, operationId: randomUUID() }]);
+      return { applied: result.results?.[0]?.applied === true, revision: result.revision };
+    },
+  },
+  {
     name: 'import_items',
     title: 'Import several items',
     description: 'Use this when several items arrive at once, for example a pasted message or a recipe. Preview with dry_run first, then commit.',
@@ -155,7 +174,12 @@ const tools = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    call: async (ctx, args) => ctx.import({ batchId: randomUUID(), dryRun: args.dry_run === true, items: args.items }),
+    call: async (ctx, args) => {
+      if (args.dry_run !== undefined && typeof args.dry_run !== 'boolean') {
+        return { applied: false, reason: 'dry_run must be true or false, not text.' };
+      }
+      return ctx.import({ batchId: randomUUID(), dryRun: args.dry_run === true, items: args.items });
+    },
   },
 ];
 
@@ -185,7 +209,7 @@ async function readBody(req) {
 
 function outcome(result, action) {
   if (result?.status === 200) return { ok: true, data: result.data };
-  const code = result?.status === 403 ? 'permission_denied' : result?.status === 429 ? 'rate_limited' : result?.status === 409 ? 'limit_reached' : 'unavailable';
+  const code = result?.status === 401 ? 'invalid_token' : result?.status === 403 ? 'permission_denied' : result?.status === 429 ? 'rate_limited' : result?.status === 409 ? 'limit_reached' : 'unavailable';
   return { ok: false, code, status: result?.status ?? 503, error: result?.error ?? 'unavailable' };
 }
 
@@ -215,15 +239,18 @@ export function makeMcpHandler({ dispatch = run, origin = (req) => process.env.S
       return send(405, rpcError(null, -32000, 'This server accepts POST only.'));
     }
     const match = typeof req.headers.authorization === 'string' && token.exec(req.headers.authorization);
-    if (!match) {
-      // Advertising the protected-resource metadata is what tells an MCP client
-      // that it can sign in with OAuth instead of asking for a pasted key.
+    // Advertising the protected-resource metadata is what tells an MCP client
+    // that it can sign in with OAuth instead of asking for a pasted key. Every
+    // unusable key answers this way, so a client re-authenticates instead of
+    // reporting a tool error forever.
+    const unauthorized = (message) => {
       const base = origin(req);
       res.setHeader('WWW-Authenticate', base
         ? `Bearer realm="supreme", resource_metadata="${base}/.well-known/oauth-protected-resource"`
         : 'Bearer realm="supreme"');
-      return send(401, rpcError(null, -32001, 'Authentication required.'));
-    }
+      return send(401, rpcError(null, -32001, message));
+    };
+    if (!match) return unauthorized('Authentication required.');
     const verifier = createHash('sha256').update(match[1]).digest();
     let payload;
     try { payload = await readBody(req); } catch { return send(400, rpcError(null, -32700, 'Parse error.')); }
@@ -235,13 +262,16 @@ export function makeMcpHandler({ dispatch = run, origin = (req) => process.env.S
     const params = payload.params && typeof payload.params === 'object' && !Array.isArray(payload.params) ? payload.params : {};
     try {
       switch (payload.method) {
-        case 'initialize':
+        case 'initialize': {
+          const usable = outcome(await dispatch(verifier, { action: 'lists' }, {}), 'lists');
+          if (!usable.ok && usable.code === 'invalid_token') return unauthorized('This connection was disconnected. Sign in again to reconnect.');
           return send(200, { jsonrpc: '2.0', id, result: {
             protocolVersion,
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: 'supreme', title: 'Supreme shopping list', version: '1.0.0' },
             instructions,
           } });
+        }
         case 'notifications/initialized':
         case 'notifications/cancelled':
           return send(202);
@@ -255,7 +285,10 @@ export function makeMcpHandler({ dispatch = run, origin = (req) => process.env.S
           const tool = typeof name === 'string' ? byName.get(name) : undefined;
           if (!tool) return send(200, rpcError(id, -32602, 'Unknown tool.'));
           const lists = outcome(await dispatch(verifier, { action: 'lists' }, {}), 'lists');
-          if (!lists.ok) return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `The key is not usable: ${lists.error}` }], isError: true } });
+          if (!lists.ok) {
+            if (lists.code === 'invalid_token') return unauthorized('This connection was disconnected. Sign in again to reconnect.');
+            return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `The key is not usable: ${lists.error}` }], isError: true } });
+          }
           const listId = lists.data?.lists?.[0]?.id;
           if (!listId) return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'The key is not attached to a list.' }], isError: true } });
           const ctx = {

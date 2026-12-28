@@ -72,7 +72,7 @@ test('MCP initializes with tools only, and acknowledges the initialized notifica
 test('MCP lists a small tool surface and marks the read tool as read-only', async () => {
   const listed = await call(gateway(), { headers: { authorization }, body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } });
   const names = listed.body.result.tools.map(tool => tool.name);
-  assert.deepEqual(names, ['read_shopping_list', 'add_item', 'edit_item', 'mark_bought', 'import_items']);
+  assert.deepEqual(names, ['read_shopping_list', 'add_item', 'edit_item', 'mark_bought', 'remove_item', 'import_items']);
   for (const tool of listed.body.result.tools) {
     assert.equal(tool.inputSchema.type, 'object');
     assert.equal(tool.inputSchema.additionalProperties, false);
@@ -80,6 +80,7 @@ test('MCP lists a small tool surface and marks the read tool as read-only', asyn
   }
   assert.equal(listed.body.result.tools[0].annotations.readOnlyHint, true);
   assert.ok(listed.body.result.tools.slice(1).every(tool => tool.annotations.readOnlyHint === false));
+  assert.equal(listed.body.result.tools.find(tool => tool.name === 'remove_item').annotations.destructiveHint, true);
 });
 
 test('MCP never accepts a list identifier from the model', async () => {
@@ -186,4 +187,53 @@ test('MCP rejects malformed envelopes, unknown tools and unknown methods', async
   assert.equal(unknownMethod.body.error.code, -32601);
   const notification = await call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', method: 'resources/list' } });
   assert.equal(notification.status, 202);
+});
+
+test('A disconnected key answers 401 so the client signs in again', async () => {
+  const revoked = async (hash, route) => {
+    if (route.action === 'lists') return { status: 401, error: 'invalid_token' };
+    assert.fail('nothing else should be called for a dead key');
+  };
+  const init = await call(revoked, { headers: { authorization, host: 'supreme.example' }, body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } });
+  assert.equal(init.status, 401);
+  assert.match(init.headers['www-authenticate'], /resource_metadata/);
+  const tool = await call(revoked, { headers: { authorization }, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'read_shopping_list', arguments: {} } } });
+  assert.equal(tool.status, 401);
+});
+
+test('dry_run must be a boolean, so a preview never writes by accident', async () => {
+  let imported = 0;
+  const dispatch = gateway({ onCall: (route) => { if (route.action === 'import') imported += 1; } });
+  const body = { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'import_items', arguments: { items: [{ name: 'Milk', status: 'to_buy' }], dry_run: 'true' } } };
+  const result = await call(dispatch, { headers: { authorization }, body });
+  assert.equal(imported, 0);
+  assert.equal(result.status, 200);
+  const text = JSON.parse(result.body.result.content[0].text);
+  assert.equal(text.applied, false);
+  assert.match(text.reason, /true or false/);
+});
+
+test('remove_item removes an active item and refuses one that is not there', async () => {
+  const seen = [];
+  const dispatch = gateway({ onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } });
+  const gone = await call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'remove_item', arguments: { name: 'Cottage cheese' } } } });
+  assert.equal(JSON.parse(gone.body.result.content[0].text).applied, true);
+  assert.equal(seen[0][0].kind, 'remove');
+  assert.equal(seen[0][0].name, 'Cottage cheese');
+  assert.equal(seen[0][0].generation, snapshot.items[0].generation);
+  const missing = await call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'remove_item', arguments: { name: 'Nothing here' } } } });
+  assert.equal(JSON.parse(missing.body.result.content[0].text).applied, false);
+});
+
+test('add_item sends the add and its details as one batch', async () => {
+  const seen = [];
+  const dispatch = gateway({ onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } });
+  const body = { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Bread', note: 'Sourdough', quantity: 2, unit: 'each' } } };
+  const result = await call(dispatch, { headers: { authorization }, body });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].length, 2);
+  assert.equal(seen[0][0].kind, 'add');
+  assert.equal(seen[0][1].kind, 'edit');
+  assert.equal(seen[0][1].generation, seen[0][0].operationId);
+  assert.equal(JSON.parse(result.body.result.content[0].text).applied, true);
 });
