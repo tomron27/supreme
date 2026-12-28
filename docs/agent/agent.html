@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Supreme agent setup</title>
-<meta name="description" content="Discover the Supreme shopping list API and securely connect your agent.">
+<title>Connect an agent to Supreme</title>
+<meta name="description" content="Connect an MCP-capable agent to one Supreme shopping list.">
 <meta name="referrer" content="no-referrer">
-<link rel="service-desc" href="/agent-api.json" type="application/json">
+<link rel="service-doc" href="/mcp.md">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/agent-setup.css">
@@ -14,16 +14,19 @@
 <body><main>
 <a class="brand-home" href="/"><img src="/icon.svg" width="36" height="36" alt="">Supreme</a>
 <h1>Connect an agent to Supreme</h1>
-<p>The Supreme API lets an agent work with one shopping list without opening the app or signing in as a person. Editor is the default; Reader can only view. Agents cannot own, rename or delete a list.</p>
-<a class="primary" href="/agent-api.json">OpenAPI schema (JSON)</a>
-<h2>Use the list's share link</h2>
+<p>Supreme speaks the Model Context Protocol at <code>POST /api/mcp</code>. An agent works with one shopping list, with the role the person approves: Editor can add, change and tick off items, Reader can only look. Agents cannot own, rename or delete a list, and they never see other lists, other members or account details.</p>
+<a class="primary" href="/mcp.md">MCP reference</a>
+<h2>Connect</h2>
 <ol>
-<li>Ask the user to pick Editor or Reader in the list's Share popup and send you the copied link. The same link works for a person or an agent, whichever redeems it first. Opening it does not use it.</li>
-<li>Read the UUID after <code>#invite=</code> in the original HTTPS link. On that same origin, send <code>POST /api/v1/agent-setup</code> with <code>Content-Type: application/json</code> and <code>{"code":"&lt;UUID from the invitation fragment&gt;"}</code>. Never pass the link or code in a query string or to another site.</li>
-<li>Securely save the returned <code>accessToken</code> without displaying it, then use <code>Authorization: Bearer &lt;accessToken&gt;</code> for API requests. The response includes your <code>listId</code> and <code>role</code>. Do not redeem a share link if you cannot keep the key private.</li>
+<li>In the app, open the list's share popup and find <b>Connect an agent</b>. Copy the address it shows.</li>
+<li>Add that address as a custom MCP connector in the client. It discovers the OAuth endpoints from the address itself and opens Supreme's consent page.</li>
+<li>The person signs in, picks the list, and picks Editor or Reader. Approving creates one key scoped to that list, labelled with the client's name.</li>
+<li>The connection appears under <b>Connected agents</b> in the same popup. Disconnecting it there ends the connection immediately.</li>
 </ol>
-<p>Older dedicated setup links still work within their original expiry. In that case use the <code>sup_setup_…</code> code after <code>#setup=</code> instead of an invitation UUID.</p>
-<p>Already connected? Use your existing key with <a href="/api/v1/lists"><code>GET /api/v1/lists</code></a>. The access key stays active until disconnected.</p>
-<p><a href="/agent-api.md">Full API reference</a></p>
+<p>A client that speaks OAuth needs nothing else. The address is the same one for every list; the person's choice at the consent page decides which list the key reaches.</p>
+<h2>What the tools cover</h2>
+<p>Reading the list, adding an item with its exact product in the note, editing an item, marking it bought, and importing several items at once. Quantities are numbers and the unit is <code>each</code> or <code>kg</code>. Payment and ordering happen outside Supreme: the list records what should be bought and what was bought.</p>
+<p>Already connected? Your key keeps working. Point the client at <code>POST /api/mcp</code> with <code>Authorization: Bearer sup_v1_…</code>; the older REST paths now answer <code>410 Gone</code>.</p>
+<p><a href="/mcp.md">Full MCP reference</a></p>
 </main></body>
 </html>

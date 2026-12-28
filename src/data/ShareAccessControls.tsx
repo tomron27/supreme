@@ -96,8 +96,8 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
           <code dir="ltr">{mcpAddress}</code>
           <button type="button" className="quiet" onClick={()=>void copyAddress()}>{copied ? t.agentConnectCopied : t.agentConnectCopy}</button>
         </div>
+        <p className="share-connect-fallback">{t.agentConnectFallback} <a href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiDocs}</a></p>
       </section>}
-      <a href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiDocs}</a>
     </div>
   </details>;
 }

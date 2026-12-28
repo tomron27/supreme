@@ -1,6 +1,6 @@
 # Supreme MCP server
 
-Supreme speaks the Model Context Protocol (MCP) at `POST /api/mcp`, so any MCP-capable agent can read and edit a shopping list without writing custom REST code. The server is a thin layer over the same [Agent API](agent-api.md): the same per-list key, the same permission checks, the same rate limits, and the same item rules. Nothing about access changes when an agent connects this way.
+Supreme speaks the Model Context Protocol (MCP) at `POST /api/mcp`. This is the only way an agent connects: the older agent REST API is closed and answers `410 Gone`. The server is a thin layer over the gateway the app itself uses, so a key keeps the same per-list scope, the same permission checks, the same rate limits and the same item rules it always had.
 
 ## What it exposes
 
@@ -16,20 +16,14 @@ One key reaches one list, so no tool takes a list identifier. The key decides wh
 
 There is deliberately no tool for accounts, lists, invitations or keys. Those stay in the app, where the owner manages them.
 
-## Connect with a key
+## Connect
 
-1. In the app, open the list's share popup, choose **Editor** or **Reader**, and copy the link.
-2. Give the link to the agent and let it redeem it through `POST /api/v1/agent-setup`. The result is a key of the form `sup_v1_...`.
-3. Point the MCP client at `https://<your-deployment>/api/mcp` and send the key as `Authorization: Bearer sup_v1_...`.
+1. In the app, open the list's share popup and find **Connect an agent**.
+2. Copy the address it shows, `https://<your-deployment>/api/mcp`.
+3. Add that address as a custom MCP connector in the client. The client registers itself, opens Supreme's consent page, and asks the person to pick the list and Editor or Reader.
+4. Approving mints one ordinary per-list key. It appears under **Connected agents** in the same popup and is revoked there.
 
-Example for a client that takes a static header (Claude custom connector, or any MCP client with header support):
-
-```
-URL:    https://supreme-list-staging.vercel.app/api/mcp
-Header: Authorization: Bearer sup_v1_...
-```
-
-The key is per list and per role. Disconnecting the agent in the share popup stops the key working for MCP exactly as it does for REST.
+A key is per list and per role, so no tool takes a list identifier. Disconnecting the agent in the share popup stops it working immediately, and the connection's refresh token cannot bring it back.
 
 ## Connect with OAuth
 

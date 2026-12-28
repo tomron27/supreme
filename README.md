@@ -27,11 +27,11 @@
 
 <h2 dir="rtl">רשימה אחת, גם לכם וגם לעוזרים דיגיטליים</h2>
 
-<p dir="rtl">אפשר לתת את אותו קישור השיתוף לשותף אנושי או לעוזר דיגיטלי. קישור אחד מיועד לשימוש חד-פעמי, וההרשאה שנבחרה קובעת מה אפשר לעשות ברשימה. העוזר יכול לראות מה חסר, ולפי ההרשאות שנתתם לו גם להוסיף פריטים, לעדכן כמויות והערות ולסמן מה נקנה. בקנייה אונליין הוא יכול להיעזר ברשימה כדי למלא סל באתר הסופר. ההזמנה עצמה לא מתבצעת בסוּפְּרִים. <a href="docs/agent-api.md">איך מחברים עוזר לרשימה?</a></p>
+<p dir="rtl">אפשר לתת את אותו קישור השיתוף לשותף אנושי או לעוזר דיגיטלי. קישור אחד מיועד לשימוש חד-פעמי, וההרשאה שנבחרה קובעת מה אפשר לעשות ברשימה. העוזר יכול לראות מה חסר, ולפי ההרשאות שנתתם לו גם להוסיף פריטים, לעדכן כמויות והערות ולסמן מה נקנה. בקנייה אונליין הוא יכול להיעזר ברשימה כדי למלא סל באתר הסופר. ההזמנה עצמה לא מתבצעת בסוּפְּרִים. <a href="docs/mcp.md">איך מחברים עוזר לרשימה?</a></p>
 
 <h2>MCP server</h2>
 
-<p>Supreme also speaks the Model Context Protocol at <code>POST /api/mcp</code>, so any MCP-capable agent can connect with a per-list key instead of writing custom REST code. The tools cover reading the list, adding an item with its exact product in the note, editing it, marking it bought and importing several items at once. Accounts, lists, invitations and keys stay in the app, and every call goes through the same permission checks as the REST API. See <a href="docs/mcp.md">docs/mcp.md</a>.</p>
+<p>Agents work only through the Model Context Protocol, at <code>POST /api/mcp</code>. A person copies the address from the list's share popup under "Connect an agent" and the client signs in with OAuth; the tools cover reading the list, adding an item with its exact product in the note, editing it, marking it bought and importing several items at once. Accounts, lists, invitations and keys stay in the app, every call is scoped to the one list the key belongs to, and disconnecting an agent in the share popup ends it. The older agent REST API is closed and answers <code>410 Gone</code>. See <a href="docs/mcp.md">docs/mcp.md</a>.</p>
 
 <h2 dir="rtl">אותו ממשק, במכולת ועל המחשב</h2>
 
@@ -71,7 +71,7 @@ npm run build
   <li><a href="src/">הממשק</a>: React, TypeScript ו-Vite. כאן נמצאים מסך הקניות, הסידור לפי קטגוריות, התמיכה בעברית ובאנגלית והתור המקומי לסנכרון.</li>
   <li><a href="supabase/migrations/">מסד הנתונים</a>: מיגרציות PostgreSQL לרשימות, הרשאות, הזמנות ופעולות סנכרון. <a href="scripts/pwa.mjs">ה-service worker</a> שומר את קובצי הממשק לשימוש חוזר בלי קליטה.</li>
   <li><a href="docs/staging.md">מדריך פריסה</a>: הגדרת Supabase ו-Vercel, כניסה באמצעות Google, הרשאות הזמנה ובדיקות לפני פתיחת הגישה.</li>
-  <li><a href="docs/agent-api.md">Supreme Agent API</a>: שילוב אופציונלי עם הרשאות קריאה וכתיבה נפרדות לרשימה שנבחרה, פעולות על פריטים ותצוגה מקדימה של ייבוא לפני שמירה.</li>
+  <li><a href="docs/mcp.md">חיבור סוכנים דרך MCP</a>: נקודת קצה אחת עם התחברות OAuth, הרשאה לרשימה אחת, וניתוק מחלון השיתוף.</li>
 </ul>
 
 <p dir="rtl">המאגר פתוח לקריאה. אל תעלו אליו נתוני קנייה אמיתיים, קישורי הזמנה, פרטי חשבון, מפתחות או קובצי אבחון.</p>

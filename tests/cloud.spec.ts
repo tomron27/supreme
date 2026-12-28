@@ -910,7 +910,7 @@ test('one share popup links a person or an AI agent once and manages past access
   const shareDone=page.getByRole('dialog',{name:'הקישור הועתק',exact:true});
   async function copy(role:'editor'|'reader') {
     await listShare.click();
-    await expect(popup.locator('.share-link-audience')).toHaveText('ניתן לשתף את הרשימה עם האדם או סוכן הAI האהוב עליך.');
+    await expect(popup.locator('.share-link-audience')).toHaveText('שיתוף הרשימה עם אדם.');
     const access=popup.getByRole('combobox',{name:'הרשאה',exact:true});
     await expect(access).toHaveValue('editor');
     await expect(access.locator('option')).toHaveCount(2);
@@ -959,6 +959,7 @@ test('one share popup links a person or an AI agent once and manages past access
   await listShare.click();
   await page.screenshot({path:testInfo.outputPath('unified-share-popup-he.png')});
   await popup.getByText('קישורים וסוכנים',{exact:true}).click();
+  await expect(popup.getByRole('region',{name:'חיבור סוכן'}).getByText('http://localhost:4174/api/mcp',{exact:true})).toBeVisible();
   const active=popup.getByRole('region',{name:'סוכנים מחוברים'});
   await expect(active.getByText('Earlier helper',{exact:true})).toBeVisible();
   await expect(active.getByText('סוכן AI',{exact:true})).toBeVisible();
@@ -2095,7 +2096,7 @@ test('list quick actions are next to the picker in Hebrew and English', async ({
     const shareButton = toolbar.getByRole('button', {name:labels[1],exact:true});
     await shareButton.click();
     const sharePopup = page.getByRole('dialog',{name:labels[1],exact:true});
-    await expect(sharePopup.locator('.share-link-audience')).toHaveText(rtl ? 'ניתן לשתף את הרשימה עם האדם או סוכן הAI האהוב עליך.' : 'One link for a person or an AI agent.');
+    await expect(sharePopup.locator('.share-link-audience')).toHaveText(rtl ? 'שיתוף הרשימה עם אדם.' : 'Share the list with a person.');
     await page.screenshot({path:testInfo.outputPath(`copy-pass-share-${rtl?'he':'en'}.png`)});
     await sharePopup.locator('.share-link-audience').click();
     await expect(sharePopup).toBeVisible();

@@ -10,7 +10,7 @@
       "headers": [
         {
           "key": "Link",
-          "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc"
+          "value": "</mcp.md>; rel=service-doc"
         }
       ]
     },
@@ -19,7 +19,7 @@
       "headers": [
         {
           "key": "Link",
-          "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc"
+          "value": "</mcp.md>; rel=service-doc"
         }
       ]
     },

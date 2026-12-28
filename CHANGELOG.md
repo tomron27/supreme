@@ -12,12 +12,16 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ### Changed
 
+- The share popup has one place to connect an agent: the "Connect an agent" section with the MCP address, and the link it copies is for sharing the list with a person. Clients without OAuth support still connect with a share link, as the guide describes.
+
 - Mirror the list header layout between Hebrew and English without flipping the wordmark or icon artwork.
 - Center text and actions in popup dialogs and add a top-left back arrow without changing the confirmation choices.
 - Open New List in a modal without leaving the current list or empty-list view.
 - Update the Hebrew subtitle in the share popup and let users close it by tapping or clicking outside.
 
 ### Removed
+
+- The agent REST API. Every `/api/v1` agent route, including the share-link key exchange, answers `410 Gone` and points at `/api/mcp`. Agents connect and work only through the Model Context Protocol now; existing keys are not revoked and keep working at the MCP endpoint. The OpenAPI document and the REST guide are gone with it.
 
 - Remove the inline About section from the New List form without changing the main-menu About dialog.
 - Remove the user-facing error log and its download/clear controls. Existing server diagnostics are unchanged.
