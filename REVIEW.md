@@ -39,7 +39,7 @@ npm run build
 | --- | --- |
 | Schema, permissions, policies | `supabase/migrations/`, in order. `20261224000400_invite_only_lists.sql` and `20261226000300_human_list_roles.sql` set the permission model; `20261228000200_mcp_oauth.sql` and `20261228000400_oauth_rate_and_replay.sql` cover agent access. |
 | App logic and sync | `src/data/`, `src/model.ts`, `src/App.tsx` |
-| Agent surface | `server/supreme-agent-api.mjs` (gateway), `server/supreme-oauth.mjs`, `api/mcp/`, `api/oauth/` |
+| Agent surface | `server/supreme-agent-api.mjs` (gateway), `server/supreme-oauth.mjs`, `api/mcp.mjs`, `api/oauth/`, `api/v1/` |
 | Agent documentation | `docs/mcp.md`, `docs/agent/` |
 | Browser tests | `tests/` |
 | Database tests | `tests-db/` |
