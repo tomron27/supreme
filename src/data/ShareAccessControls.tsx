@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useLocale } from '../i18n/locale';
-import { client } from './supabase';
+import { apiEnabled, client } from './supabase';
 import { isAgentRole } from './roles';
 import type { AgentRole } from './roles';
 
@@ -16,10 +16,17 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
   const [access,setAccess]=useState<Access|null>(null);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState<'error'|'cancelled'|'disconnected'|'notPending'|null>(null);
+  const [copied,setCopied]=useState(false);
   const details=useRef<HTMLDetailsElement>(null);
   const operation=useRef(false);
   const roleLabel={editor:t.roleEditor,reader:t.roleReader};
   const day=new Intl.DateTimeFormat(language==='he'?'he-IL':'en',{dateStyle:'medium',timeStyle:'short'});
+  const mcpAddress = apiEnabled && typeof window!=='undefined' ? new URL('/api/mcp', window.location.origin).href : '';
+  async function copyAddress() {
+    if (!mcpAddress) return;
+    try { await navigator.clipboard.writeText(mcpAddress); setCopied(true); setTimeout(()=>setCopied(false),2000); }
+    catch { setCopied(false); }
+  }
 
   async function refresh() {
     const {data,error}=await client!.rpc('grocery_share_controls',{p_list:listId}).abortSignal(AbortSignal.timeout(8000));
@@ -82,6 +89,14 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
         </section>}
         {!access.pending.length && !access.agents.length && <p>{t.shareAccessEmpty}</p>}
       </>}
+      {mcpAddress && <section className="share-connect" aria-labelledby="share-connect-title">
+        <h3 id="share-connect-title">{t.agentConnectTitle}</h3>
+        <p>{t.agentConnectHint}</p>
+        <div className="share-connect-address">
+          <code dir="ltr">{mcpAddress}</code>
+          <button type="button" className="quiet" onClick={()=>void copyAddress()}>{copied ? t.agentConnectCopied : t.agentConnectCopy}</button>
+        </div>
+      </section>}
       <a href="/agent.html" target="_blank" rel="noopener noreferrer">{t.apiDocs}</a>
     </div>
   </details>;
