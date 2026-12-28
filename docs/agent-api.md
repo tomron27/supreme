@@ -12,6 +12,8 @@ Open the list's **Share** popup, choose **Editor** or **Reader**, then copy the 
 
 `401 invalid_setup` means the link is unavailable; ask the user for a fresh one if needed. `409 connection_limit` means the inviter has five active agent connections and must disconnect one; the link is not used up by that response. If the setup response is lost, ask the inviter to disconnect the unused connection from **Manage links and agents** and copy a new link. Never retry in a way that exposes the original link or key.
 
+The same key also works over the Model Context Protocol at `POST /api/mcp`; see [mcp.md](mcp.md).
+
 An unexpired older `agent.html#setup=sup_setup_…` link continues to work with the same endpoint and its original five-minute window. POST requires `Content-Type: application/json`. IDs are UUIDs. Responses are JSON with `Cache-Control: no-store`.
 
 | Method and path | Input and effect |

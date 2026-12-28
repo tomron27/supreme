@@ -6,6 +6,7 @@ Notable changes to Supreme are documented here. Releases use [Semantic Versionin
 
 ### Added
 
+- A Model Context Protocol endpoint at `POST /api/mcp` so any MCP-capable agent can read and change a list with the same per-list key, permission checks and limits as the REST API. Documented in `docs/mcp.md`.
 - The agent API accepts a note when it adds an item, and an edit may change only the note, only the quantity and unit, or only the name instead of restating all three. The 160-character limit and every existing permission scope are unchanged.
 
 ### Changed

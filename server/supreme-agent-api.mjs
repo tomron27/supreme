@@ -92,7 +92,7 @@ function validate(action,value) {
     (value.generation===undefined && action==='add' || typeof value.generation==='string' && uuid.test(value.generation));
 }
 
-async function run(verifier,route,value) {
+export async function run(verifier,route,value) {
   const c=await gatewayPool().connect(); let ok=false;
   try {
     await c.query('begin');

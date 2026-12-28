@@ -1,0 +1,289 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { run } from './supreme-agent-api.mjs';
+
+// The Model Context Protocol endpoint. It is a thin layer over the same
+// gateway calls the REST API uses, so every permission check, rate limit and
+// item rule stays in one place. A key is still per list, so no tool takes a
+// list identifier: the key decides which list the agent can reach.
+const token = /^Bearer (sup_v1_[0-9a-f]{64})$/;
+const protocolVersion = '2025-06-18';
+const maxBytes = 32768;
+
+const instructions = [
+  'This server exposes one Supreme shopping list, the list the presented key belongs to.',
+  'Read the list before changing it, and keep item names exactly as the user wrote them.',
+  'Quantities are numbers; unit is "each" for whole items or "kg" for weight.',
+  'The note is the place for the exact product: brand, variety and size.',
+  'Never invent items the user did not ask for, and never rename an item to merge two names.',
+  'Payment and ordering happen outside this server; it only records what should be bought and what was bought.',
+].join(' ');
+
+const itemSchema = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', minLength: 1, maxLength: 80, description: 'Exact item name as it appears on the list.' },
+    note: { type: 'string', maxLength: 160, description: 'Exact product: brand, variety and size. An empty string clears the note.' },
+    quantity: { type: 'number', minimum: 0.001, maximum: 999, description: 'Amount to buy. Send together with unit.' },
+    unit: { type: 'string', enum: ['each', 'kg'], description: 'Whole items or kilograms. Send together with quantity.' },
+  },
+  required: ['name'],
+  additionalProperties: false,
+};
+
+const tools = [
+  {
+    name: 'read_shopping_list',
+    title: 'Read the shopping list',
+    description: 'Use this when you need to know what to buy, with quantities, units, notes and recent purchases. It returns every item on the list and the last purchases, newest first.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    call: async (ctx) => {
+      const snapshot = await ctx.read();
+      return {
+        revision: snapshot.revision,
+        toBuy: snapshot.items.filter(item => item.active).map(item => ({
+          name: item.name, quantity: item.quantity, unit: item.unit, note: item.note, category: item.category ?? null,
+        })),
+        bought: snapshot.items.filter(item => !item.active && item.lastBought !== null).map(item => ({
+          name: item.name, lastBought: item.lastBought, lastQuantity: item.purchases?.[0]?.quantity ?? null,
+          lastNote: item.purchases?.[0]?.note ?? '', purchases: item.purchases?.length ?? 0,
+        })),
+      };
+    },
+  },
+  {
+    name: 'add_item',
+    title: 'Add an item',
+    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 80, description: 'Item name as the user wrote it.' },
+        note: { type: 'string', maxLength: 160, description: 'Exact product: brand, variety and size.' },
+        quantity: { type: 'number', minimum: 0.001, maximum: 999, description: 'Amount to buy. Send together with unit.' },
+        unit: { type: 'string', enum: ['each', 'kg'], description: 'Whole items or kilograms. Send together with quantity.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    call: async (ctx, args) => {
+      const added = await ctx.operations([{ kind: 'add', name: args.name, operationId: randomUUID(), ...(args.note === undefined ? {} : { note: args.note }) }]);
+      const applied = added.results?.[0]?.applied === true;
+      if (!applied) return { applied: false, reason: 'The item is already on the list. Read the list and edit it instead.' };
+      if (args.quantity !== undefined || args.note !== undefined) {
+        const snapshot = await ctx.read();
+        const item = snapshot.items.find(entry => entry.name === args.name);
+        if (item) {
+          const edit = { kind: item.active ? 'edit' : 'edit_history', name: item.name, generation: item.generation, operationId: randomUUID() };
+          if (args.quantity !== undefined) Object.assign(edit, { quantity: args.quantity, unit: args.unit ?? item.unit });
+          if (args.note !== undefined) edit.note = args.note;
+          await ctx.operations([edit]);
+        }
+      }
+      return { applied: true, revision: added.revision, name: args.name };
+    },
+  },
+  {
+    name: 'edit_item',
+    title: 'Edit an item',
+    description: 'Use this when the user wants to change the quantity, unit, note or name of an item already on the list. Send only the fields that change.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...itemSchema.properties,
+        new_name: { type: 'string', minLength: 1, maxLength: 80, description: 'Rename the item. Only when the user asked for a rename.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    call: async (ctx, args) => {
+      const snapshot = await ctx.read();
+      const item = snapshot.items.find(entry => entry.name === args.name);
+      if (!item) return { applied: false, reason: 'No item with that name is on the list.' };
+      if (args.quantity !== undefined && args.unit === undefined && item.unit !== undefined) {
+        // Keep the stored unit when the caller only changes the amount.
+        args.unit = item.unit;
+      }
+      const operation = { kind: item.active ? 'edit' : 'edit_history', name: item.name, generation: item.generation, operationId: randomUUID() };
+      if (args.quantity !== undefined) Object.assign(operation, { quantity: args.quantity, unit: args.unit });
+      if (args.note !== undefined) operation.note = args.note;
+      if (args.new_name !== undefined) operation.newName = args.new_name;
+      if (operation.quantity === undefined && operation.note === undefined && operation.newName === undefined) {
+        return { applied: false, reason: 'Nothing to change. Send quantity with unit, note, or new_name.' };
+      }
+      const result = await ctx.operations([operation]);
+      return { applied: result.results?.[0]?.applied === true, revision: result.revision };
+    },
+  },
+  {
+    name: 'mark_bought',
+    title: 'Mark an item bought',
+    description: 'Use this when the item has actually been purchased. It moves the item to the bought history with the quantity and note it had.',
+    inputSchema: { type: 'object', properties: { name: itemSchema.properties.name }, required: ['name'], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    call: async (ctx, args) => {
+      const snapshot = await ctx.read();
+      const item = snapshot.items.find(entry => entry.name === args.name && entry.active);
+      if (!item) return { applied: false, reason: 'No active item with that name is on the list.' };
+      const result = await ctx.operations([{ kind: 'buy', name: item.name, generation: item.generation, operationId: randomUUID() }]);
+      return { applied: result.results?.[0]?.applied === true, revision: result.revision };
+    },
+  },
+  {
+    name: 'import_items',
+    title: 'Import several items',
+    description: 'Use this when several items arrive at once, for example a pasted message or a recipe. Preview with dry_run first, then commit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array', minItems: 1, maxItems: 80,
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', minLength: 1, maxLength: 80 },
+              status: { type: 'string', enum: ['to_buy', 'bought', 'both'] },
+            },
+            required: ['name', 'status'], additionalProperties: false,
+          },
+        },
+        dry_run: { type: 'boolean', description: 'Preview the plan without writing anything.' },
+      },
+      required: ['items'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    call: async (ctx, args) => ctx.import({ batchId: randomUUID(), dryRun: args.dry_run === true, items: args.items }),
+  },
+];
+
+const byName = new Map(tools.map(tool => [tool.name, tool]));
+
+function publicTools() {
+  return tools.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations }));
+}
+
+function rpcError(id, code, message) {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+async function readBody(req) {
+  const length = req.headers['content-length'];
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return null;
+  const chunks = []; let total = 0;
+  for await (const part of req) {
+    const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+    total += chunk.length;
+    if (total > maxBytes) return null;
+    chunks.push(chunk);
+  }
+  if (length !== undefined && total !== Number(length)) return null;
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total)));
+}
+
+function outcome(result, action) {
+  if (result?.status === 200) return { ok: true, data: result.data };
+  const code = result?.status === 403 ? 'permission_denied' : result?.status === 429 ? 'rate_limited' : result?.status === 409 ? 'limit_reached' : 'unavailable';
+  return { ok: false, code, status: result?.status ?? 503, error: result?.error ?? 'unavailable' };
+}
+
+export function makeMcpHandler({ dispatch = run, origin = () => process.env.SUPREME_MCP_ORIGIN } = {}) {
+  return async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const send = (status, data) => {
+      res.statusCode = status;
+      if (data === undefined) return res.end();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify(data));
+    };
+    if (req.method === 'GET' || req.method === 'DELETE') {
+      // No server-initiated stream and no session to delete in this stateless server.
+      res.setHeader('Allow', 'POST');
+      return send(405, rpcError(null, -32000, 'This server accepts POST only.'));
+    }
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(405, rpcError(null, -32000, 'This server accepts POST only.'));
+    }
+    const match = typeof req.headers.authorization === 'string' && token.exec(req.headers.authorization);
+    if (!match) {
+      res.setHeader('WWW-Authenticate', 'Bearer realm="supreme"');
+      return send(401, rpcError(null, -32001, 'Authentication required.'));
+    }
+    const verifier = createHash('sha256').update(match[1]).digest();
+    let payload;
+    try { payload = await readBody(req); } catch { return send(400, rpcError(null, -32700, 'Parse error.')); }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.jsonrpc !== '2.0' || typeof payload.method !== 'string') {
+      return send(400, rpcError(null, -32600, 'Invalid request.'));
+    }
+    const id = payload.id ?? null;
+    const isNotification = payload.id === undefined;
+    const params = payload.params && typeof payload.params === 'object' && !Array.isArray(payload.params) ? payload.params : {};
+    try {
+      switch (payload.method) {
+        case 'initialize':
+          return send(200, { jsonrpc: '2.0', id, result: {
+            protocolVersion,
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: 'supreme', title: 'Supreme shopping list', version: '1.0.0' },
+            instructions,
+          } });
+        case 'notifications/initialized':
+        case 'notifications/cancelled':
+          return send(202);
+        case 'ping':
+          return send(200, { jsonrpc: '2.0', id, result: {} });
+        case 'tools/list':
+          return send(200, { jsonrpc: '2.0', id, result: { tools: publicTools() } });
+        case 'tools/call': {
+          const name = params.name;
+          const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {};
+          const tool = typeof name === 'string' ? byName.get(name) : undefined;
+          if (!tool) return send(200, rpcError(id, -32602, 'Unknown tool.'));
+          const lists = outcome(await dispatch(verifier, { action: 'lists' }, {}), 'lists');
+          if (!lists.ok) return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `The key is not usable: ${lists.error}` }], isError: true } });
+          const listId = lists.data?.lists?.[0]?.id;
+          if (!listId) return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'The key is not attached to a list.' }], isError: true } });
+          const ctx = {
+            read: async () => {
+              const result = outcome(await dispatch(verifier, { action: 'read', id: listId }, {}), 'read');
+              if (!result.ok) throw Object.assign(Error(result.error), { code: result.code, status: result.status });
+              return result.data;
+            },
+            operations: async (operations) => {
+              const result = outcome(await dispatch(verifier, { action: 'operations', id: listId }, { operations }), 'operations');
+              if (!result.ok) throw Object.assign(Error(result.error), { code: result.code, status: result.status });
+              return result.data;
+            },
+            import: async (value) => {
+              const result = outcome(await dispatch(verifier, { action: 'import', id: listId }, value), 'import');
+              if (!result.ok) throw Object.assign(Error(result.error), { code: result.code, status: result.status });
+              return result.data;
+            },
+          };
+          try {
+            const data = await tool.call(ctx, args);
+            return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(data) }] } });
+          } catch (error) {
+            const text = error?.code === 'rate_limited'
+              ? 'A quick pause: too many requests in a short time. Try again in a minute.'
+              : error?.code === 'permission_denied'
+                ? 'This key does not allow that action. Ask the list owner for a key with edit permission.'
+                : `The list could not complete that action (${error?.message || 'unavailable'}).`;
+            return send(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], isError: true } });
+          }
+        }
+        default:
+          if (isNotification) return send(202);
+          return send(200, rpcError(id, -32601, 'Method not found.'));
+      }
+    } catch {
+      return send(500, rpcError(id, -32603, 'Internal error.'));
+    }
+  };
+}
+
+export default makeMcpHandler();

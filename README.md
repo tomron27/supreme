@@ -29,6 +29,10 @@
 
 <p dir="rtl">אפשר לתת את אותו קישור השיתוף לשותף אנושי או לעוזר דיגיטלי. קישור אחד מיועד לשימוש חד-פעמי, וההרשאה שנבחרה קובעת מה אפשר לעשות ברשימה. העוזר יכול לראות מה חסר, ולפי ההרשאות שנתתם לו גם להוסיף פריטים, לעדכן כמויות והערות ולסמן מה נקנה. בקנייה אונליין הוא יכול להיעזר ברשימה כדי למלא סל באתר הסופר. ההזמנה עצמה לא מתבצעת בסוּפְּרִים. <a href="docs/agent-api.md">איך מחברים עוזר לרשימה?</a></p>
 
+<h2>MCP server</h2>
+
+<p>Supreme also speaks the Model Context Protocol at <code>POST /api/mcp</code>, so any MCP-capable agent can connect with a per-list key instead of writing custom REST code. The tools cover reading the list, adding an item with its exact product in the note, editing it, marking it bought and importing several items at once. Accounts, lists, invitations and keys stay in the app, and every call goes through the same permission checks as the REST API. See <a href="docs/mcp.md">docs/mcp.md</a>.</p>
+
 <h2 dir="rtl">אותו ממשק, במכולת ועל המחשב</h2>
 
 <p dir="rtl">המסך הראשי שם את הרשימה במרכז: שורות קומפקטיות, כפתורי סימון נפרדים מעריכה ואייקונים שאפשר לסרוק במבט. עריכת פריט נשארת בתוך הרשימה. בעברית הממשק מימין לשמאל; באנגלית הוא משמאל לימין. המעבר בין השפות לא משנה את שמות הפריטים.</p>
