@@ -142,24 +142,6 @@ function server() {
       invite.email=googleAccount;
       return route.fulfill({json:{ok:true,newAccount:true}});
     });
-    await context.route(`${site}/api/v1/agent-setup`, async route => {
-      if (route.request().method()!=='POST') return route.fulfill({status:405,json:{error:'method_not_allowed'}});
-      const {code,...other}=route.request().postDataJSON();
-      if (Object.keys(other).length) return route.fulfill({status:400,json:{error:'invalid_request'}});
-      const link=invites.get(code);
-      if (!link?.handle || link.accepted || link.email || !link.issuer || !link.role || !writable(link.list,link.issuer))
-        return route.fulfill({status:401,json:{error:'invalid_setup'}});
-      const id=crypto.randomUUID(), token=legacyToken();
-      link.accepted='agent';
-      apiTokens.set(id,{owner:link.issuer,id,listId:link.list,label:'Supreme share link',role:link.role,createdAt:new Date().toISOString(),fromShare:true,limited:false,token});
-      return route.fulfill({json:{accessToken:token,tokenType:'Bearer',listId:link.list,role:link.role}});
-    });
-    await context.route(`${site}/api/v1/lists`, async route=>{
-      const token=route.request().headers().authorization?.slice(7);
-      const connection=[...apiTokens.values()].find(agent=>agent.token && agent.token===token);
-      if (!connection) return route.fulfill({status:401,json:{error:'invalid_token'}});
-      return route.fulfill({json:{lists:[{id:connection.listId,name:lists.get(connection.listId)?.name,role:connection.role}]}});
-    });
     await context.route(`${api}/**`, async route => {
       const req = route.request();
       const routePath = new URL(req.url()).pathname.split('/').at(-1);
@@ -436,6 +418,10 @@ function server() {
   }, setGoogleFull(value:boolean){googleFull=value;},setGooglePause(value:boolean){googlePause=value;}, seedLegacyAgent() {
     const id=crypto.randomUUID(),token=legacyToken();
     apiTokens.set(id,{owner:buyer,id,listId:legacy,label:'Earlier helper',role:'editor',createdAt:new Date().toISOString(),fromShare:false,limited:true,token});
+    return token;
+  }, seedShareAgent() {
+    const id=crypto.randomUUID(),token=legacyToken();
+    apiTokens.set(id,{owner:buyer,id,listId:legacy,label:'Supreme share link',role:'editor',createdAt:new Date().toISOString(),fromShare:true,limited:false,token});
     return token;
   }, refuseExport(value: boolean) { refuseExport=value; }, get snapshot() { return snapshots.get(legacy)!; }, get deleteCalls() { return deleteCalls; }, setGoogleUser(email: string) { googleAccount = email; }, get sockets() { return sockets.size; },
     get verifyCount() { return verifyCount; }, get maxAttempts() { return Math.max(0, ...attempts.values()); },
@@ -895,7 +881,6 @@ test('owner creates and switches lists, shares with one verified Google account,
 
 test('one share popup links a person or an AI agent once and manages past access', async ({browser,context,page,isMobile}, testInfo) => {
   const backend=server();
-  const existingKey=backend.seedLegacyAgent();
   await backend.connect(context);
   await login(page,buyer);
   if(isMobile)await page.setViewportSize({width:320,height:790});
@@ -908,6 +893,8 @@ test('one share popup links a person or an AI agent once and manages past access
   const listShare=page.getByRole('button',{name:'העתקת קישור לשיתוף',exact:true});
   const popup=page.getByRole('dialog',{name:'העתקת קישור לשיתוף',exact:true});
   const shareDone=page.getByRole('dialog',{name:'הקישור הועתק',exact:true});
+  backend.seedLegacyAgent();
+  backend.seedShareAgent();
   async function copy(role:'editor'|'reader') {
     await listShare.click();
     await expect(popup.locator('.share-link-audience')).toHaveText('שיתוף הרשימה עם אדם.');
@@ -925,36 +912,19 @@ test('one share popup links a person or an AI agent once and manages past access
     await shareDone.getByRole('button',{name:'סגירה',exact:true}).click();
     return new URL(clipboard);
   }
-  async function exchange(link:URL) {
-    return page.evaluate(async code=>{
-      const response=await fetch('/api/v1/agent-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
-      return {status:response.status,body:await response.json()};
-    },link.hash.slice('#invite='.length));
-  }
-  async function inspectKey(token:string) {
-    return page.evaluate(async bearer=>fetch('/api/v1/lists',{headers:{Authorization:`Bearer ${bearer}`}}).then(response=>response.status),token);
-  }
-  const agentLink=await copy('reader');
-  const agent=await exchange(agentLink);
-  expect(agent.status).toBe(200);expect(agent.body.role).toBe('reader');
-  expect((await exchange(agentLink)).status).toBe(401);
-  expect(await inspectKey(agent.body.accessToken)).toBe(200);
-  expect(await inspectKey(existingKey)).toBe(200);
+  const readerLink=await copy('reader');
   const humanLink=await copy('editor');
   const peerContext=await browser.newContext();
   try {
     await backend.connect(peerContext);
     const peer=await peerContext.newPage();
     await login(peer,outsider);
-    await peer.goto(agentLink.href);
-    await peer.getByRole('button',{name:'הצטרפות לרשימה',exact:true}).click();
-    await expect(peer.getByRole('alert')).toContainText('ההזמנה לא זמינה');
     await peer.goto(humanLink.href);
     await peer.getByRole('button',{name:'הצטרפות לרשימה',exact:true}).click();
     await expect(entry(peer)).toBeVisible();
     await expect(peer.getByText('רמת הרשאה: עורך',{exact:true})).toHaveCount(0);
-    expect((await exchange(humanLink)).status).toBe(401);
   } finally { await peerContext.close(); }
+  expect(readerLink.hash).toMatch(/^#invite=/);
   const unused=await copy('reader');
   await listShare.click();
   await page.screenshot({path:testInfo.outputPath('unified-share-popup-he.png')});
@@ -967,11 +937,8 @@ test('one share popup links a person or an AI agent once and manages past access
   await page.screenshot({path:testInfo.outputPath('unified-share-management-he.png')});
   await popup.getByRole('button',{name:'ביטול קישור קורא',exact:true}).click();
   await expect(popup.getByRole('status')).toContainText('הקישור בוטל');
-  expect((await exchange(unused)).status).toBe(401);
   await active.getByRole('button',{name:'ניתוק סוכן AI',exact:true}).click();
   await expect(popup.getByRole('status')).toContainText('החיבור נותק');
-  expect(await inspectKey(agent.body.accessToken)).toBe(401);
-  expect(await inspectKey(existingKey)).toBe(200);
 });
 
 test('purchase uses the app logo check without changing the unchecked or bought states', async ({context,page,isMobile},testInfo) => {

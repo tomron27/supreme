@@ -37,6 +37,7 @@ const migrations = [
   '20261226000600_friend_invitation_pilot.sql',
   '20261228000100_agent_note_edits.sql',
   '20261228000200_mcp_oauth.sql',
+  '20261228000300_close_agent_rest_keys.sql',
 ];
 let listId, clientId;
 const verifier = randomBytes(32).toString('base64url');
