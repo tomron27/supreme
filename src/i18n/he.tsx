@@ -53,6 +53,7 @@ export const he: Messages = {
   shareConnectedAgent: "סוכן AI",
   shareLegacyLimited: "גישה מוגבלת",
   shareMemberRole: (name: string) => `הרשאה של ${name}`,
+  habit: { week: "בדרך כלל כל שבוע", biweek: "בדרך כלל כל שבועיים", month: "בדרך כלל כל חודש" },
   shareMemberRemove: (name: string) => `הסרת ${name} מהרשימה`,
   inviteCopyManually: "העתקה ידנית",
   shareSignupTitle: "הרשמה עם Google",

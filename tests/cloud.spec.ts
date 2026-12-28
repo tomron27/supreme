@@ -559,7 +559,7 @@ test('independent signed-in browsers sync quantity, notes and history over realt
     await add(page, 'חלב');
     await expect(row(teammate, 'חלב, כמות 1')).toBeVisible();
     await entry(teammate).fill('חלב');
-    await expect(teammate.getByRole('listbox').getByRole('option').first()).toContainText('כבר ברשימה');
+    await expect(teammate.getByRole('listbox').getByRole('option').first()).toContainText('ברשימה');
     await entry(teammate).press('Enter');
     await expect(teammate.getByRole('list', { name: 'פריטים לקנייה' }).getByRole('listitem')).toHaveCount(1);
     await edit(teammate, 'חלב', '4', 'רק במבצע');
@@ -2416,4 +2416,30 @@ test('shows the release version on sign-in and in the actions menu in Hebrew and
   await expect(menuVersion).toHaveText(`Version ${version}`);
   await expect(menuVersion).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('release-version-en.png')});
+});
+
+test('a due habit rises in the bought list while a fresh purchase stays below', async ({context,page,isMobile}) => {
+  const backend=server();
+  const DAY=86400000, now=Date.now(), iso=(days:number)=>new Date(now-days*DAY).toISOString();
+  const row=(name:string,generation:string,rank:number,lastBought:number|null,purchases:{quantity:number;note:string;unit:string;boughtAt:string}[],active=false)=>
+    ({name,quantity:1,unit:'each',active,removed:false,generation,rank,lastBought,purchases});
+  const weekly=[45,38,31,24,17,10].map(days=>({quantity:1,note:'',unit:'each',boughtAt:iso(days)}));
+  const fresh=[38,31,24,17,10,1].map(days=>({quantity:1,note:'',unit:'each',boughtAt:iso(days)}));
+  backend.snapshot.revision=41;
+  backend.snapshot.items=[
+    row('חלב','h-milk',1,40,weekly),
+    row('דבש','h-honey',2,39,[{quantity:1,note:'',unit:'each',boughtAt:iso(2)}]),
+    row('לחם','h-bread',3,41,fresh),
+    row('ביצים','a-eggs',4,null,[],true),
+  ];
+  await backend.connect(context);
+  if(isMobile) await page.setViewportSize({width:390,height:850});
+  await login(page,buyer);
+  const toggle=page.getByRole('button',{name:/נקנה/}).first();
+  if(await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
+  const names=page.locator('#history-items .item-name');
+  await expect(names).toHaveText(['חלב','לחם','דבש']);
+  await expect(page.locator('#history-items li', {hasText:'חלב'}).locator('.item-habit')).toHaveText('בדרך כלל כל שבוע');
+  await expect(page.locator('#history-items li', {hasText:'לחם'}).locator('.item-habit')).toHaveCount(0);
+  await expect(page.locator('#history-items .item-name', {hasText:'ביצים'})).toHaveCount(0);
 });

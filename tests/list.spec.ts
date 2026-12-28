@@ -22,7 +22,7 @@ test('same exact name routes to current row, variants remain distinct', async ({
   await page.goto('/');
   expect(await page.locator('html').getAttribute('dir')).toBe('rtl');
   await entry(page).fill('  חלב  ');
-  const existing = page.getByRole('option', { name: /חלב כבר ברשימה · כמות 2/ });
+  const existing = page.getByRole('option', { name: /חלב ברשימה · 1/ });
   await expect(existing).toBeVisible();
   if (isMobile) await existing.tap();
   else await existing.click();

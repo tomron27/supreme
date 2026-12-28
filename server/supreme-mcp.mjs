@@ -54,7 +54,7 @@ const tools = [
   {
     name: 'add_item',
     title: 'Add an item',
-    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call.',
+    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call. Before adding, look for a similar name in the active list and in the bought history, and decide: skip it, edit the existing item with edit_item, or add it only if it is genuinely a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -139,7 +139,7 @@ const tools = [
   {
     name: 'remove_item',
     title: 'Remove an item',
-    description: 'Use this when the user wants an item taken off the list entirely, for example because it was added by mistake. Marking bought is for things actually purchased.',
+    description: 'Use this when an item was added by mistake or is no longer needed, and the user does not want it marked as bought. Do not use it for something that was actually purchased: mark_bought is for that.',
     inputSchema: { type: 'object', properties: { name: itemSchema.properties.name }, required: ['name'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     call: async (ctx, args) => {
@@ -153,7 +153,7 @@ const tools = [
   {
     name: 'import_items',
     title: 'Import several items',
-    description: 'Use this when several items arrive at once, for example a pasted message or a recipe. Preview with dry_run first, then commit.',
+    description: 'Use this when several items arrive at once, for example a pasted message or a recipe. Preview with dry_run first, then commit. Check each name against the active list and the bought history before writing: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -222,7 +222,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
   const historyMatch = list.history.find(item => item.name === queryName);
   const activeNames = new Set(list.active.map(item => item.name));
   const reusable = list.history.filter(entry => !activeNames.has(entry.name));
-  const bought = reusable.map(record => ({ ...restoreItem(record.name, record), generation: record.generation }));
+  const bought = reusable.map(record => ({ ...restoreItem(record.name, record), generation: record.generation, habit: record.habit ?? null }));
   const scopedReorder = sortMode === 'category' || filter !== null;
   const peersOf = (item: VisibleItem) => list.active.filter(row => activeCategories.get(row.name) === activeCategories.get(item.name));
   const canMove = (item: VisibleItem) => canEdit && !editing && sortMode !== 'alphabetical' && displayedItems.length > 1 && (!scopedReorder || peersOf(item).length > 1);
@@ -453,9 +453,11 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     const { category } = categorize(item.name, dictionary.entries);
     const label = categoryLabel(category, language);
     const keyboardReorder=scope === 'active' && canMove(item);
+    const habitOf = (entry: typeof item) => (scope === 'history' && 'habit' in entry ? (entry as { habit?: 'week' | 'biweek' | 'month' | null }).habit ?? null : null);
     const content = <>
       <span className="item-identity"><span className="item-category-icon" aria-hidden="true" title={label}><CategoryIcon category={category}/></span>
       <span className="item-text"><span><bdi className="item-name" dir="auto">{item.name}</bdi></span>
+        {scope === 'history' && habitOf(item) && <span><small className="item-habit">{t.habit[habitOf(item)!]}</small></span>}
         {(scope === 'active' || !canEdit) && item.note && <span><bdi className="item-note" dir="auto">{item.note}</bdi></span>}
       </span></span>
       {(scope === 'active' || !canEdit) && (unitOf(item) === 'kg' ? <span className="quantity weight" aria-label={t.quantityLabel(item.quantity, true)}><bdi dir="ltr">{item.quantity}</bdi> {t.kg}</span> :

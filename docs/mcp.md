@@ -12,7 +12,10 @@ One key reaches one list, so no tool takes a list identifier. The key decides wh
 | `add_item` | Adds an item, with an optional note, quantity and unit in the same call. | Editor |
 | `edit_item` | Changes quantity, unit, note or name. Send only the fields that change. | Editor |
 | `mark_bought` | Moves a purchased item to the bought history with its quantity and note. | Editor |
+| `remove_item` | Takes an item off the list, for one added by mistake or no longer needed. Not for something that was bought. | Editor |
 | `import_items` | Adds several items at once, with a preview when `dry_run` is true. | Editor |
+
+Before adding an item, the agent checks the active list and the bought history for a similar name and decides whether to skip it, edit the existing item, or add it as a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.
 
 There is deliberately no tool for accounts, lists, invitations or keys. Those stay in the app, where the owner manages them.
 

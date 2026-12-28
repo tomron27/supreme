@@ -5,7 +5,7 @@ export const MAX_QUANTITY = 999;
 export const STORAGE_KEY = 'sofrim:list:v1';
 
 export type Unit = 'each' | 'kg';
-export type Purchase = { quantity: number; note: string; unit?: Unit };
+export type Purchase = { quantity: number; note: string; unit?: Unit; boughtAt?: string | null };
 export const unitOf = (item: Purchase): Unit => item.unit ?? 'each';
 export const detailsOf = ({ quantity, note, unit }: Purchase): Purchase => ({ quantity, note, ...(unit === 'kg' ? { unit } : {}) });
 export const validQuantity = (quantity: number, unit: Unit) => Number.isFinite(quantity) && quantity <= MAX_QUANTITY && (
