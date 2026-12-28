@@ -481,6 +481,7 @@ body:has(.compact-shell){--shopping-page:#f5f7f3;background:var(--shopping-page)
 /* One row of controls, all the same height: the share dialog reads as a list,
    not a pile of buttons in different sizes. */
 .share-dialog .share-row{display:flex;align-items:center;gap:8px;margin-block-end:10px}
+.share-dialog :is(.share-row select,.share-list select.share-role):focus{outline:2px solid var(--green);outline-offset:1px;border-color:var(--green)}
 .share-dialog .share-row select{flex:0 0 auto;inline-size:7.5em;block-size:40px;padding-inline:10px;border:1px solid #cbdacb;
   border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
 .share-dialog .share-row .primary{flex:1;min-block-size:40px;block-size:40px;margin:0}
