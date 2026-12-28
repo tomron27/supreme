@@ -23,20 +23,30 @@
     return fail('חסרים פרמטרים או שהבקשה לא נתמכת. אפשר לסגור את החלון ולנסות שוב מהסוכן.');
   }
 
+  // Set only after the server confirms this client registered this redirect URI.
+  // Until then no button may navigate anywhere, or a crafted link could use the
+  // cancel button as an open redirect.
+  let approvedRedirect = false;
   function redirect(extra) {
+    if (!approvedRedirect) return;
     const url = new URL(redirectUri);
     for (const [key, value] of Object.entries(extra)) if (value !== undefined && value !== null) url.searchParams.set(key, value);
     location.replace(url.href);
   }
   $('deny').addEventListener('click', event => {
     event.preventDefault();
+    if (!approvedRedirect) { status('הבקשה עדיין נבדקת. אפשר לסגור את החלון.', true); return; }
     redirect({ error: 'access_denied', state });
   });
 
-  function session() {
+  function session(configUrl) {
+    // Only this project's session counts: the browser may hold sessions for
+    // other Supabase projects, and approving with one of those would be wrong.
+    const ref = (() => { try { return new URL(configUrl).hostname.split('.')[0]; } catch { return ''; } })();
+    const expected = ref ? `sb-${ref}-auth-token` : '';
     try {
       for (const key of Object.keys(localStorage)) {
-        if (!/^sb-.*-auth-token$/.test(key)) continue;
+        if (!/^sb-.*-auth-token$/.test(key) || (expected && key !== expected)) continue;
         const value = JSON.parse(localStorage.getItem(key) || 'null');
         if (value && typeof value.access_token === 'string' && (!value.expires_at || value.expires_at * 1000 > Date.now() + 30000)) return value;
       }
@@ -60,6 +70,7 @@
       if (!response.ok) throw new Error('client');
       info = await response.json();
     } catch { return fail('לא הצלחתי לבדוק מי מבקש גישה. נסו שוב בעוד רגע.'); }
+    approvedRedirect = true;
     const name = typeof info.client_name === 'string' && info.client_name ? info.client_name : 'סוכן';
     $('intro').innerHTML = '';
     const lead = document.createElement('span');
@@ -68,8 +79,17 @@
     strong.textContent = name;
     lead.append(strong, document.createTextNode(' מבקש גישה לרשימת קניות שלך בסוּפְּרִים.'));
     $('intro').append(lead);
+    // A client names itself at registration, so the name alone proves nothing.
+    // The host the answer goes back to is the part a person can actually check.
+    try {
+      const host = document.createElement('p');
+      host.className = 'hint';
+      host.dir = 'ltr';
+      host.textContent = '\u21a9 ' + new URL(redirectUri).host;
+      $('intro').after(host);
+    } catch { /* The address was validated already; nothing to show otherwise. */ }
 
-    const current = session();
+    const current = session(config.url);
     if (!current) {
       $('back-link').href = location.href;
       $('signin').hidden = false;
