@@ -1,0 +1,129 @@
+'use strict';
+(function () {
+  const params = new URLSearchParams(location.search);
+  const clientId = params.get('client_id') || '';
+  const redirectUri = params.get('redirect_uri') || '';
+  const state = params.get('state');
+  const challenge = params.get('code_challenge') || '';
+  const method = params.get('code_challenge_method') || '';
+  const resource = params.get('resource');
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const $ = id => document.getElementById(id);
+  const status = (text, bad) => { const el = $('status'); el.textContent = text; el.className = bad ? 'status error' : 'status'; };
+
+  // Nothing is redirected until the client and its redirect URI are both valid,
+  // so a malformed link can never send the browser somewhere unexpected.
+  function fail(text) {
+    $('consent').hidden = true;
+    $('signin').hidden = true;
+    $('intro').textContent = 'הבקשה לא תקינה.';
+    status(text, true);
+  }
+  if (!uuid.test(clientId) || !redirectUri || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge) || method !== 'S256' || params.get('response_type') !== 'code') {
+    return fail('חסרים פרמטרים או שהבקשה לא נתמכת. אפשר לסגור את החלון ולנסות שוב מהסוכן.');
+  }
+
+  function redirect(extra) {
+    const url = new URL(redirectUri);
+    for (const [key, value] of Object.entries(extra)) if (value !== undefined && value !== null) url.searchParams.set(key, value);
+    location.replace(url.href);
+  }
+  $('deny').addEventListener('click', event => {
+    event.preventDefault();
+    redirect({ error: 'access_denied', state });
+  });
+
+  function session() {
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (!/^sb-.*-auth-token$/.test(key)) continue;
+        const value = JSON.parse(localStorage.getItem(key) || 'null');
+        if (value && typeof value.access_token === 'string' && (!value.expires_at || value.expires_at * 1000 > Date.now() + 30000)) return value;
+      }
+    } catch { /* Treat unreadable storage as signed out. */ }
+    return null;
+  }
+
+  (async () => {
+    let config;
+    try {
+      const response = await fetch('/api/oauth/config', { headers: { accept: 'application/json' } });
+      if (!response.ok) throw new Error('config');
+      config = await response.json();
+    } catch { return fail('החיבור לשרת לא זמין כרגע. נסו שוב בעוד רגע.'); }
+
+    let info;
+    try {
+      const query = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri });
+      const response = await fetch('/api/oauth/client?' + query, { headers: { accept: 'application/json' } });
+      if (response.status === 404) return fail('האפליקציה שמבקשת גישה אינה מוכרת. אפשר לסגור את החלון.');
+      if (!response.ok) throw new Error('client');
+      info = await response.json();
+    } catch { return fail('לא הצלחתי לבדוק מי מבקש גישה. נסו שוב בעוד רגע.'); }
+    const name = typeof info.client_name === 'string' && info.client_name ? info.client_name : 'סוכן';
+    $('intro').innerHTML = '';
+    const lead = document.createElement('span');
+    lead.append(document.createTextNode('‏'));
+    const strong = document.createElement('strong');
+    strong.textContent = name;
+    lead.append(strong, document.createTextNode(' מבקש גישה לרשימת קניות שלך בסוּפְּרִים.'));
+    $('intro').append(lead);
+
+    const current = session();
+    if (!current) {
+      $('back-link').href = location.href;
+      $('signin').hidden = false;
+      status('');
+      return;
+    }
+
+    async function rpc(fn, body) {
+      const response = await fetch(config.url + '/rest/v1/rpc/' + fn, {
+        method: 'POST',
+        headers: { apikey: config.key, authorization: 'Bearer ' + current.access_token, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const text = await response.text();
+      if (!response.ok) throw new Error(text || response.statusText);
+      return text ? JSON.parse(text) : null;
+    }
+
+    let lists = [];
+    try { lists = await rpc('grocery_list_directory', {}); } catch { lists = []; }
+    if (!Array.isArray(lists)) lists = [];
+    const usable = lists.filter(list => list && typeof list.id === 'string' && (list.role === 'owner' || list.role === 'editor'));
+    const select = $('list');
+    select.innerHTML = '';
+    for (const list of usable) {
+      const option = document.createElement('option');
+      option.value = list.id;
+      option.textContent = typeof list.name === 'string' && list.name ? list.name : 'רשימה';
+      select.append(option);
+    }
+    if (!usable.length) {
+      $('consent').hidden = true;
+      return status('אין רשימה שאת/ה יכול/ה לשתף עם סוכן. צריך להיות בעלים או עורך של הרשימה.', true);
+    }
+
+    $('consent').hidden = false;
+    $('consent').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = $('approve');
+      button.disabled = true;
+      status('מאשר…');
+      try {
+        const role = document.querySelector('input[name="role"]:checked');
+        const code = await rpc('supreme_mcp_approve', {
+          p_client: clientId, p_redirect: redirectUri, p_list: select.value,
+          p_role: role ? role.value : 'editor', p_challenge: challenge, p_resource: resource || null,
+        });
+        if (typeof code !== 'string' || !/^[0-9a-f]{64}$/.test(code)) throw new Error('code');
+        redirect({ code, state });
+      } catch {
+        button.disabled = false;
+        status('האישור לא עבר. נסו שוב, ואם זה חוזר כדאי לפתוח את הרשימה ולבדוק את ההרשאה.', true);
+      }
+    });
+    status('');
+  })();
+})();

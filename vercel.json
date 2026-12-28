@@ -7,26 +7,81 @@
   "headers": [
     {
       "source": "/agent.html",
-      "headers": [{ "key": "Link", "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc" }]
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc"
+        }
+      ]
     },
     {
       "source": "/",
-      "headers": [{ "key": "Link", "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc" }]
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</agent-api.json>; rel=service-desc; type=application/json, </agent-api.md>; rel=service-doc"
+        }
+      ]
     },
     {
       "source": "/sw.js",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
     },
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Content-Security-Policy", "value": "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://accounts.google.com/gsi/ https://mibyasftncfndtdybapf.supabase.co wss://mibyasftncfndtdybapf.supabase.co" },
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "X-Frame-Options", "value": "DENY" }
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://accounts.google.com/gsi/ https://mibyasftncfndtdybapf.supabase.co wss://mibyasftncfndtdybapf.supabase.co"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        }
       ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/oauth/protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/:path*",
+      "destination": "/api/oauth/protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/oauth/authorization-server"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server/:path*",
+      "destination": "/api/oauth/authorization-server"
+    },
+    {
+      "source": "/api/oauth/authorize",
+      "destination": "/oauth.html"
     }
   ]
 }

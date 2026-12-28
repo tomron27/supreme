@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>חיבור סוכן לסוּפְּרִים</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="stylesheet" href="/oauth.css">
+</head>
+<body>
+<main>
+<a class="brand" href="/"><img src="/icon.svg" width="32" height="32" alt="">סוּפְּרִים</a>
+<h1>חיבור סוכן</h1>
+<p id="intro" class="intro">טוען…</p>
+<div id="signin" hidden>
+  <p>צריך להיות מחובר/ת לחשבון סוּפְּרִים בדפדפן הזה.</p>
+  <p><a id="signin-link" href="/">פתיחת סוּפְּרִים והתחברות</a>, ואז <a id="back-link" href="#">חזרה לדף הזה</a>.</p>
+</div>
+<form id="consent" hidden>
+  <fieldset>
+    <legend>לאיזו רשימה</legend>
+    <select id="list" required></select>
+  </fieldset>
+  <fieldset>
+    <legend>מה הסוכן יוכל לעשות</legend>
+    <label><input type="radio" name="role" value="editor" checked> עריכה: להוסיף, לשנות ולסמן נקנה</label>
+    <label><input type="radio" name="role" value="reader"> צפייה בלבד</label>
+  </fieldset>
+  <p class="hint">אפשר לנתק את הסוכן בכל רגע מחלון השיתוף של הרשימה.</p>
+  <div class="actions">
+    <button type="submit" id="approve">אישור החיבור</button>
+    <a id="deny" href="#">ביטול</a>
+  </div>
+</form>
+<p id="status" class="status" role="status"></p>
+</main>
+<script src="/oauth.js"></script>
+</body>
+</html>

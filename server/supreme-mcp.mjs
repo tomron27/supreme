@@ -189,7 +189,13 @@ function outcome(result, action) {
   return { ok: false, code, status: result?.status ?? 503, error: result?.error ?? 'unavailable' };
 }
 
-export function makeMcpHandler({ dispatch = run, origin = () => process.env.SUPREME_MCP_ORIGIN } = {}) {
+function headerOrigin(req) {
+  const proto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'].split(',')[0].trim() : 'https';
+  const host = typeof req.headers.host === 'string' ? req.headers.host : '';
+  return host ? `${proto}://${host}` : '';
+}
+
+export function makeMcpHandler({ dispatch = run, origin = (req) => process.env.SUPREME_MCP_ORIGIN || headerOrigin(req) } = {}) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -210,7 +216,12 @@ export function makeMcpHandler({ dispatch = run, origin = () => process.env.SUPR
     }
     const match = typeof req.headers.authorization === 'string' && token.exec(req.headers.authorization);
     if (!match) {
-      res.setHeader('WWW-Authenticate', 'Bearer realm="supreme"');
+      // Advertising the protected-resource metadata is what tells an MCP client
+      // that it can sign in with OAuth instead of asking for a pasted key.
+      const base = origin(req);
+      res.setHeader('WWW-Authenticate', base
+        ? `Bearer realm="supreme", resource_metadata="${base}/.well-known/oauth-protected-resource"`
+        : 'Bearer realm="supreme"');
       return send(401, rpcError(null, -32001, 'Authentication required.'));
     }
     const verifier = createHash('sha256').update(match[1]).digest();

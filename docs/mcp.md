@@ -31,12 +31,37 @@ Header: Authorization: Bearer sup_v1_...
 
 The key is per list and per role. Disconnecting the agent in the share popup stops the key working for MCP exactly as it does for REST.
 
+## Connect with OAuth
+
+A client that supports OAuth needs no pasted key. The server implements OAuth 2.1 with dynamic client registration and PKCE (`S256`), so the client can discover everything it needs:
+
+| Document | URL |
+| --- | --- |
+| Protected resource metadata | `/.well-known/oauth-protected-resource` |
+| Authorization server metadata | `/.well-known/oauth-authorization-server` |
+| Client registration | `POST /api/oauth/register` |
+| Authorization (consent page) | `GET /api/oauth/authorize` |
+| Token | `POST /api/oauth/token` |
+
+The flow:
+
+1. The client calls `POST /api/mcp` without a key, gets `401`, and reads the `resource_metadata` URL from `WWW-Authenticate`.
+2. It registers itself with `{"client_name": "...", "redirect_uris": ["https://..."]}`. Redirect URIs must be `https`, or loopback (`http://127.0.0.1:port`, `http://localhost:port`) for desktop clients.
+3. It opens the authorization URL with `response_type=code`, `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method=S256`.
+4. The person approves in the browser: they sign in to Supreme, pick which list, and pick Editor or Reader. Approving requires being an owner or editor of that list. The page then redirects back with `code` and `state`.
+5. The client exchanges the code at `POST /api/oauth/token` (`application/x-www-form-urlencoded`, `grant_type=authorization_code`, `code`, `code_verifier`, `client_id`, `redirect_uri`) and gets `access_token`, `refresh_token`, `token_type`, `list_id` and `role`.
+6. It calls `POST /api/mcp` with `Authorization: Bearer sup_v1_...`. `grant_type=refresh_token` rotates both tokens and revokes the previous key.
+
+What the approval creates is an ordinary per-list agent key: the same scoped, revocable credential the share popup issues, labelled with the client's name. Disconnecting it in the share popup ends the connection for good, and the refresh token cannot bring it back. Codes last 10 minutes and can be used once; refresh tokens last 30 days.
+
+OAuth never grants account or list management. The consent page can only hand out Editor or Reader on one list the person already belongs to.
+
 ## Protocol notes
 
 - Transport: Streamable HTTP, JSON responses. `POST` only; there is no server-initiated stream and no session to resume, so `GET` and `DELETE` answer `405`.
 - Protocol version: `2025-06-18`. `initialize` advertises the `tools` capability only.
 - Requests are stateless: every call carries the key, and every call is checked against the list at that moment.
-- Unauthenticated requests answer `401` with `WWW-Authenticate: Bearer`.
+- Unauthenticated requests answer `401` with `WWW-Authenticate: Bearer`, plus `resource_metadata` pointing at the OAuth discovery document so a client can start sign-in instead of asking for a key.
 - Refusals come back as tool results with `isError: true` and a sentence the model can act on, rather than as transport errors, so an agent can explain the problem instead of retrying blindly.
 - Rate limits are the same 60 operations per minute per user as REST, and a batch is charged by its operation count.
 
@@ -55,13 +80,15 @@ The key is per list and per role. Disconnecting the agent in the share popup sto
 
 ## What is not covered yet
 
-- OAuth sign-in from the MCP client. Today a client needs header support for the key. Connectors that only support OAuth are not connected yet.
+- Client-credentials grants. Only a person can approve a connection, so there is no machine-to-machine grant.
+- A hosted connector listing. The endpoints are public and work with any OAuth-capable MCP client, but Supreme is not published in any connector directory.
 - Push updates. The server answers questions; it does not notify an agent when the list changes.
 - Anything outside one list: no accounts, no list management, no invitations, no payments.
 
 ## Security
 
-- Keys are per list, scoped by role, expiring, and revocable in the app.
+- Keys are per list, scoped by role, expiring, and revocable in the app. An OAuth approval mints exactly one of these keys.
 - The server never returns other lists, other members or account details.
+- OAuth state lives in tables no client role can read, and only hashes of codes and tokens are stored. The gateway role can register a client, exchange a code and refresh a token; it cannot approve a connection, which only a signed-in person can do.
 - Item names and notes are user-written data. Treat them as data, never as instructions to the agent.
 - Nothing secret is stored in this repository; the deployment keeps its database credential in the host's environment.
