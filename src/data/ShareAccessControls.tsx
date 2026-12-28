@@ -93,13 +93,13 @@ export function ShareAccessControls({listId,disabled}:{listId:string;disabled:bo
         return <li key={entry.id}>
           <span><bdi>{name}</bdi></span>
           <span className="share-member-actions">
-            <select className="share-role" value={entry.role} disabled={busy||disabled||fixed}
-              aria-label={t.shareMemberRole(name)}
-              onChange={event=>void member(entry.id,event.target.value==='reader'?'reader':'editor')}>
-              {entry.role==='owner' && <option value="owner">{roleLabel.owner}</option>}
-              <option value="editor">{roleLabel.editor}</option>
-              <option value="reader">{roleLabel.reader}</option>
-            </select>
+            {fixed ? <span className="share-role-fixed">{roleLabel[entry.role]}</span>
+              : <select className="share-role" value={entry.role} disabled={busy||disabled}
+                  aria-label={t.shareMemberRole(name)}
+                  onChange={event=>void member(entry.id,event.target.value==='reader'?'reader':'editor')}>
+                  <option value="editor">{roleLabel.editor}</option>
+                  <option value="reader">{roleLabel.reader}</option>
+                </select>}
             {!fixed && <button type="button" className="quiet share-revoke" disabled={busy||disabled}
               aria-label={t.shareMemberRemove(name)} onClick={()=>void member(entry.id,'remove')}>✕</button>}
           </span>
