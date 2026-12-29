@@ -5,14 +5,15 @@ const buildDir = process.argv[2] ?? 'dist';
 const root = new URL(`../${buildDir}/`, import.meta.url);
 if (buildDir === 'dist-staging' && process.env.VITE_SUPREME_AGENT_API === 'enabled') {
   await copyFile(new URL('../docs/mcp.md', import.meta.url), new URL('mcp.md', root));
+  await copyFile(new URL('../docs/agent-api.md', import.meta.url), new URL('agent-api.md', root));
   for (const file of ['agent.html','agent-setup.css','oauth.html','oauth.css','oauth.js','oauth-code.html','oauth-code.js']) await copyFile(new URL(`../docs/agent/${file}`,import.meta.url),new URL(file,root));
   const app=new URL('index.html',root);
   const source=await readFile(app,'utf8');
   if (!source.includes('</head>')) throw Error('Missing discovery link target');
-  await writeFile(app,source.replace('</head>','<link rel="service-doc" href="/mcp.md"><link rel="service-doc" href="/agent.html"></head>'));
+  await writeFile(app,source.replace('</head>','<link rel="service-doc" href="/agent.html"></head>'));
 }
 const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
-  .filter(file => file.isFile() && file.name !== 'sw.js' && !['agent.html','agent-setup.css','oauth.html','oauth.css','oauth.js','oauth-code.html','oauth-code.js','mcp.md'].includes(file.name))
+  .filter(file => file.isFile() && file.name !== 'sw.js' && !['agent.html','agent-setup.css','oauth.html','oauth.css','oauth.js','oauth-code.html','oauth-code.js','mcp.md','agent-api.md'].includes(file.name))
   .map(file => (file.parentPath + '/' + file.name).slice(root.pathname.length).replace(/^\//, ''))
   .sort();
 const hash = createHash('sha256');

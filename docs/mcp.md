@@ -28,6 +28,20 @@ There is deliberately no tool for accounts, lists, invitations or keys. Those st
 
 A key is per list and per role, so no tool takes a list identifier. Disconnecting the agent in the share popup stops it working immediately, and the connection's refresh token cannot bring it back.
 
+## Call it with a key
+
+The server is stateless: no handshake is needed, and every call carries the key.
+
+```bash
+KEY=sup_v1_…   # app → the list's share popup → Connected agents
+curl -sS https://<deployment>/api/mcp \
+  -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' \
+  --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_item","arguments":{"name":"Cottage cheese","note":"5% fat, 500 g","quantity":2,"unit":"each"}}}'
+```
+
+`initialize` and `tools/list` answer on the same address for clients that insist on them. The old REST paths (`/api/v1/...`) answer `410 Gone` and point here; `/agent-api.md` says the same thing for anything that lands on the old doc.
+
 ## Connect with OAuth
 
 A client that supports OAuth needs no pasted key. The server implements OAuth 2.1 with dynamic client registration and PKCE (`S256`), so the client can discover everything it needs:
@@ -60,7 +74,7 @@ OAuth never grants account or list management. The consent page can only hand ou
 - Requests are stateless: every call carries the key, and every call is checked against the list at that moment.
 - Unauthenticated requests answer `401` with `WWW-Authenticate: Bearer`, plus `resource_metadata` pointing at the OAuth discovery document so a client can start sign-in instead of asking for a key.
 - Refusals come back as tool results with `isError: true` and a sentence the model can act on, rather than as transport errors, so an agent can explain the problem instead of retrying blindly.
-- Rate limits are the same 60 operations per minute per user as REST, and a batch is charged by its operation count.
+- Rate limits are 120 calls per minute per caller on `/api/mcp`, and a batch is charged by its operation count.
 
 ## Example exchange
 
