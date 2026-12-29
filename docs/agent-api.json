@@ -1,0 +1,8 @@
+{
+  "moved": true,
+  "status": 410,
+  "message": "The agent REST API is closed. Agents work over the Model Context Protocol at POST /api/mcp.",
+  "mcp": "/api/mcp",
+  "documentation": "/mcp.md",
+  "connect": "/agent.html"
+}
