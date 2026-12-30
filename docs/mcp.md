@@ -9,11 +9,13 @@ One key reaches one list, so no tool takes a list identifier. The key decides wh
 | Tool | What it does | Needs |
 | --- | --- | --- |
 | `read_shopping_list` | Returns what to buy with quantity, unit and note, plus recent purchases. Marked read-only. | Any key |
-| `add_item` | Adds an item, with an optional note, quantity and unit in the same call. | Editor |
+| `add_item` | Adds an item, with an optional note, quantity and unit in the same call. An item bought or removed earlier comes back to the list. | Editor |
 | `edit_item` | Changes quantity, unit, note or name. Send only the fields that change. | Editor |
 | `mark_bought` | Moves a purchased item to the bought history with its quantity and note. | Editor |
 | `remove_item` | Takes an item off the list, for one added by mistake or no longer needed. Not for something that was bought. | Editor |
 | `import_items` | Adds several items at once, with a preview when `dry_run` is true. | Editor |
+
+Adding a name that is already on the list is refused, because the item is there to edit. Adding one that was bought before brings it back, keeping what was bought last time.
 
 Before adding an item, the agent checks the active list and the bought history for a similar name and decides whether to skip it, edit the existing item, or add it as a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.
 

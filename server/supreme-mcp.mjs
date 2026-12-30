@@ -54,7 +54,7 @@ const tools = [
   {
     name: 'add_item',
     title: 'Add an item',
-    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call. Before adding, look for a similar name in the active list and in the bought history, and decide: skip it, edit the existing item with edit_item, or add it only if it is genuinely a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.',
+    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call. An item that was bought or removed before comes back to the list, keeping what was bought last time. Before adding, look for a similar name in the active list and in the bought history, and decide: skip it, edit the existing item with edit_item, or add it only if it is genuinely a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -70,9 +70,18 @@ const tools = [
     call: async (ctx, args) => {
       // One call, one transaction: the add and the details that follow it land
       // together or not at all. A new item's generation is its add operation id,
-      // so the edit can be built before the add runs.
+      // so the edit can be built before the add runs. An item bought or removed
+      // earlier still has a row, and bringing it back is an add carrying that
+      // row's generation, which the list read already holds.
       const addId = randomUUID();
-      const operations = [{ kind: 'add', name: args.name, operationId: addId, ...(args.note === undefined ? {} : { note: args.note }) }];
+      const snapshot = await ctx.read();
+      const existing = snapshot.items.find(item => item.name === args.name);
+      if (existing?.active) {
+        return { applied: false, reason: 'The item is already on the list. Read the list and edit it instead.' };
+      }
+      const operations = [{ kind: 'add', name: args.name, operationId: addId,
+        ...(existing ? { generation: existing.generation } : {}),
+        ...(args.note === undefined ? {} : { note: args.note }) }];
       const detailed = args.quantity !== undefined || args.note !== undefined;
       if (detailed) {
         operations.push({ kind: 'edit', name: args.name, generation: addId, operationId: randomUUID(),
@@ -80,7 +89,7 @@ const tools = [
       }
       const result = await ctx.operations(operations);
       if (result.results?.[0]?.applied !== true) {
-        return { applied: false, reason: 'The item is already on the list. Read the list and edit it instead.' };
+        return { applied: false, reason: 'The item was not added: the list changed while it was being written. Read the list again and retry.' };
       }
       if (detailed && result.results?.[1]?.applied !== true) {
         return { applied: true, name: args.name, revision: result.revision,

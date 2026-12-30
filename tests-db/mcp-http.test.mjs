@@ -103,11 +103,11 @@ test('add_item writes the note and the amount in the same tool call', async () =
   const read = { ...snapshot, items: [{ name: 'Tomatoes', active: true, generation: randomUUID(), quantity: 1, unit: 'each', note: '', rank: 1, lastBought: null, purchases: [] }] };
   const result = await call(gateway({ read, onCall: (route, value) => { if (route.action === 'operations') operations.push(...value.operations); } }), {
     headers: { authorization },
-    body: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Tomatoes', note: 'Cherry, 250 g', quantity: 2, unit: 'each' } } },
+    body: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Cucumbers', note: 'Cherry, 250 g', quantity: 2, unit: 'each' } } },
   });
   assert.equal(result.status, 200);
   assert.equal(operations.length, 2);
-  assert.deepEqual(operations[0], { kind: 'add', name: 'Tomatoes', operationId: operations[0].operationId, note: 'Cherry, 250 g' });
+  assert.deepEqual(operations[0], { kind: 'add', name: 'Cucumbers', operationId: operations[0].operationId, note: 'Cherry, 250 g' });
   assert.equal(operations[1].kind, 'edit');
   assert.equal(operations[1].quantity, 2);
   assert.equal(operations[1].unit, 'each');
@@ -223,6 +223,19 @@ test('remove_item removes an active item and refuses one that is not there', asy
   assert.equal(seen[0][0].generation, snapshot.items[0].generation);
   const missing = await call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'remove_item', arguments: { name: 'Nothing here' } } } });
   assert.equal(JSON.parse(missing.body.result.content[0].text).applied, false);
+});
+
+test('add_item brings a bought item back with its own generation', async () => {
+  const seen = [];
+  const dispatch = gateway({ onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } });
+  const back = await call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Milk' } } } });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].length, 1);
+  assert.deepEqual(seen[0][0], { kind: 'add', name: 'Milk', operationId: seen[0][0].operationId, generation: snapshot.items[1].generation });
+  assert.equal(JSON.parse(back.body.result.content[0].text).applied, true);
+  const present = await call(gateway(), { headers: { authorization }, body: { jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Cottage cheese' } } } });
+  assert.equal(JSON.parse(present.body.result.content[0].text).applied, false);
+  assert.match(JSON.parse(present.body.result.content[0].text).reason, /already on the list/);
 });
 
 test('add_item sends the add and its details as one batch', async () => {

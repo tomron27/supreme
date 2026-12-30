@@ -39,7 +39,7 @@ The result carries a JSON payload in `content[0].text`:
 | `remove_item` | Takes an item off the list | Editor |
 | `import_items` | Adds several items, with a `dry_run` preview | Editor |
 
-`unit` is `each` or `kg`. Anything a shopper needs to read exactly — a weight in grams, a brand, a variety — goes in `note`.
+`unit` is `each` or `kg`. An item bought earlier comes back to the list when it is added again; one that is already on the list is refused, because it is there to edit. Anything a shopper needs to read exactly — a weight in grams, a brand, a variety — goes in `note`.
 
 Before adding, read the list and the bought history and check for a similar name, so the same product does not appear twice.
 
