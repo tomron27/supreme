@@ -95,6 +95,7 @@ function server() {
   let googleAccount = relative;
   let googleFull=false,googlePause=false;
   const friendByIssuer=new Map<string,string>();
+  const friendUsed=new Map<string,number>();
   const uploadedDiagnostics: { user: string | undefined; eventIds: string[] }[] = [];
   const traffic: { user: string | undefined; rpc: string; requestBytes: number; responseBytes: number }[] = [];
   const roleOf = (list: string, id: string | undefined) => !id ? null : lists.get(list)?.owner === id ? 'owner' :
@@ -286,13 +287,19 @@ function server() {
           appInvites.set(code,{email:null,used:false});
           return reply({code,expiresAt:new Date(Date.now()+7*86400_000).toISOString()});
         }
+        case 'supreme_friend_invite_state': {
+          if (!user) return reply({code:'42501'},403);
+          return reply({used:friendUsed.get(user)??0,limit:user===buyer?null:10});
+        }
         case 'supreme_copy_friend_invite': {
           if (!user) return reply({code:'42501'},403);
           if (googleFull) return reply({state:'full'});
+          const used=friendUsed.get(user)??0, limit=user===buyer?null:10;
+          if(limit!==null&&used>=limit)return reply({state:'capped',used,limit});
           let code=friendByIssuer.get(user);
-          if(code&&appInvites.get(code)?.used)return reply({state:'spent'});
+          if(code&&appInvites.get(code)?.used)code=undefined;
           if(!code){code=crypto.randomUUID();friendByIssuer.set(user,code);appInvites.set(code,{email:null,used:false});}
-          return reply({state:'ready',code,expiresAt:new Date(Date.now()+7*86400_000).toISOString()});
+          return reply({state:'ready',code,expiresAt:new Date(Date.now()+365*86400_000).toISOString(),used,limit});
         }
         case 'supreme_invitation_open': {
           const {p_code,p_app_only}=req.postDataJSON();
@@ -417,7 +424,7 @@ function server() {
   return { connect, existingAppInvitation(){
     const code=crypto.randomUUID();appInvites.set(code,{email:null,used:false});
     return `${site}/#appInvite=${code}`;
-  }, setGoogleFull(value:boolean){googleFull=value;},setGooglePause(value:boolean){googlePause=value;}, seedLegacyAgent() {
+  }, setGoogleFull(value:boolean){googleFull=value;},setGooglePause(value:boolean){googlePause=value;},setFriendUsed(user:string,used:number){friendUsed.set(user,used);}, seedLegacyAgent() {
     const id=crypto.randomUUID(),token=legacyToken();
     apiTokens.set(id,{owner:buyer,id,listId:legacy,label:'Earlier helper',role:'editor',createdAt:new Date().toISOString(),fromShare:false,limited:true,token});
     return token;
@@ -1185,13 +1192,27 @@ test('a previously issued app-only Google link still admits one account and shar
 });
 
 
+test('a member who already brought ten friends sees the cap instead of a link', async ({page,context})=>{
+  const backend=server(); await backend.connect(context); await login(page,partner);
+  await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
+  backend.setFriendUsed(partner,10);
+  await openSettings(page);
+  await page.getByRole('button',{name:'הזמנת חבר',exact:true}).click();
+  const capped=page.getByRole('dialog',{name:'הגעת ל-10 חברים',exact:true});
+  await expect(capped).toBeVisible();
+  await expect(capped).toContainText('זו המכסה לכל משתמש');
+  await expect(capped.getByRole('button',{name:'העתקת קישור',exact:true})).toHaveCount(0);
+});
+
 test('friend referral screens: copy, capacity, friendly pause, welcome, used link and no OTP', async ({page,context,browser,isMobile},testInfo)=>{
   const backend=server();await backend.connect(context);await login(page,partner);
   await expect(page.getByRole('heading',{name:'רשימת הקניות',exact:true})).toBeVisible();
   await openSettings(page);
-  await page.getByRole('button',{name:'להזמין חבר',exact:true}).click();
-  const sender=page.getByRole('dialog',{name:'להזמין חבר',exact:true});
+  await page.getByRole('button',{name:'הזמנת חבר',exact:true}).click();
+  const sender=page.getByRole('dialog',{name:'הזמנת חבר',exact:true});
   await expect(sender).toContainText('היא לא משתפת את הרשימות שלך');
+  await expect(sender).toContainText('הקישור בתוקף לשנה');
+  await expect(sender).toContainText('הצטרפו 0 מתוך 10.');
   await expect(sender.getByRole('button',{name:'שיתוף רשימה בנפרד',exact:true})).toBeVisible();
   await sender.screenshot({path:testInfo.outputPath('friend-invite-compose.png')});
   await sender.getByRole('button',{name:'העתקת קישור',exact:true}).click();
@@ -1766,7 +1787,7 @@ test('About is a main-menu action with GitHub artwork; settings keeps one invite
   await openSettings(page);
   const settings=page.getByRole('dialog',{name:'הגדרות חשבון',exact:true});
   await expect(settings.getByText('אודות',{exact:true})).toHaveCount(0);
-  await expect(settings.getByRole('button',{name:'להזמין חבר',exact:true})).toHaveCount(1);
+  await expect(settings.getByRole('button',{name:'הזמנת חבר',exact:true})).toHaveCount(1);
   await expect(settings.getByRole('button',{name:'הזמנה לאפליקציה',exact:true})).toHaveCount(0);
   await settings.screenshot({path:testInfo.outputPath('one-invitation-he.png')});
   await expect(settings.getByText('יומן תקלות',{exact:true})).toHaveCount(0);
@@ -1817,8 +1838,8 @@ test('New List opens in a popup without About or a user-facing error log', async
 
 for(const locale of ['he','en'] as const) test(`dropdowns stay flat and popup actions align in ${locale}`, async ({page,context,isMobile},testInfo)=>{
   const en=locale==='en';
-  const labels=en?{close:'Close',name:'Item name',delete:'Delete list',invite:'Invite a friend',out:'Sign out',share:'Copy share link',shareDialog:'Share',copy:'Copy link',sort:'Sort',byCategory:'By category'}:
-    {close:'סגירה',name:'שם פריט',delete:'מחיקת רשימה',invite:'להזמין חבר',out:'יציאה',share:'העתקת קישור לשיתוף',shareDialog:'שיתוף',copy:'העתקת קישור',sort:'מיון',byCategory:'לפי קטגוריות'};
+  const labels=en?{close:'Close',name:'Item name',delete:'Delete list',invite:'Friend invite',out:'Sign out',share:'Copy share link',shareDialog:'Share',copy:'Copy link',sort:'Sort',byCategory:'By category'}:
+    {close:'סגירה',name:'שם פריט',delete:'מחיקת רשימה',invite:'הזמנת חבר',out:'יציאה',share:'העתקת קישור לשיתוף',shareDialog:'שיתוף',copy:'העתקת קישור',sort:'מיון',byCategory:'לפי קטגוריות'};
   const gone='Button sample';
   await server().connect(context);
   if(isMobile)await page.setViewportSize({width:320,height:790});

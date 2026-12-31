@@ -10,7 +10,7 @@ import { clearCloudCache, clearCloudListCache, useCloudList } from './cloud';
 import { clearDiagnostics, diag, diagnosticCode } from './diagnostics';
 import { useLocalList } from './local';
 import { client, cloudMode, finishEmailLink, googleEnabled, rememberGoogleAttempt, type SignInCallback } from './supabase';
-import { canCreateList, canExportList, displayListName, captureInvitation, AppInviteAction, FriendInviteAction, clearListDirectory, CreateListDialog, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
+import { canCreateList, canExportList, displayListName, captureInvitation, FriendInviteAction, clearListDirectory, CreateListDialog, forgetInvitation, joinList, listDirectory, ListsPanel, readRememberedLists, readSelectedList, rememberLists, rememberSelectedList } from './lists';
 import { consumeAutoJoin, consumeInviteWelcome, GoogleInvite, googleInviteEnabled } from './GoogleInvite';
 import type { Invitation, ListSummary } from './lists';
 import { canShareList } from './roles';
@@ -265,7 +265,6 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     } finally { setJoining(false); }
   }
   useEffect(() => { if (invitation?.appOnly) clearInvitation(); }, [invitation]);
-  const appInvite = <AppInviteAction/>;
   useEffect(() => {
     if (invitation && lists && !blocked.current && consumeAutoJoin(invitation)) void accept();
   }, [invitation, lists]);
@@ -319,7 +318,6 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
     {welcome&&<p role="status" className="empty-directory-status"><Icon name="check" size={17}/>{t.inviteWelcomeHint}</p>}
     <button type="button" className="primary empty-directory-create" aria-haspopup="dialog" onClick={event => openCreate(event.currentTarget)}><Icon name="plus" size={19}/>{t.createList}</button>
     <FriendInviteAction/>
-    <AppInviteAction/>
     {deleted && <p className="empty-directory-status" role="status"><Icon name="check" size={17}/>{t.listDeleted}</p>}
     <div className="empty-directory-account">
       <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>
@@ -329,7 +327,6 @@ function Workspace({ userId, invitation, clearInvitation, identity }: { userId: 
   const title = invitation && !invitation.appOnly ? t.inviteTitle : directoryFailed ? t.loadFailed : lists ? (canStart ? t.emptyDirectoryTitle : t.noAccess) : t.connecting;
   return withCreateDialog(<Gate title={title} greeting={greeting}>{pendingInvite(false) || <p role="status">{directoryFailed ? t.listsCannotUpdate : lists ? (canStart ? t.emptyDirectoryHint : t.notAuthorized) : t.loadingList}</p>}
     <FriendInviteAction/>
-    {appInvite}
     {canStart && lists && <button type="button" className="primary" aria-haspopup="dialog" onClick={event => openCreate(event.currentTarget)}>{t.createList}</button>}
     {deleted && <p role="status">{t.listDeleted}</p>}
     <button type="button" className="quiet" onClick={() => void signOutDevice(userId).catch(() => setLeaveError(true))}>{t.signOut}</button>

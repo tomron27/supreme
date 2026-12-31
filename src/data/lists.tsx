@@ -147,9 +147,21 @@ export function FriendInviteAction({shareList=false}:{shareList?:boolean}) {
   const launcher=useRef<HTMLButtonElement>(null), dialog=useRef<HTMLDialogElement>(null), manual=useRef<HTMLInputElement>(null);
   const pending=useRef(false), closingForShare=useRef(false);
   const [busy,setBusy]=useState(false);
-  const [view,setView]=useState<'start'|'copied'|'manual'|'full'|'spent'|'error'|'offline'>('start');
+  const [view,setView]=useState<'start'|'copied'|'manual'|'full'|'capped'|'error'|'offline'>('start');
   const [link,setLink]=useState('');
+  const [count,setCount]=useState<{used:number;limit:number|null}|null>(null);
   useEffect(()=>{if(view==='manual'){manual.current?.focus();manual.current?.select();}},[view]);
+  async function open() {
+    setView('start');setLink('');setCount(null);dialog.current?.showModal();
+    try {
+      // The screen states the member's own tally before anything is copied.
+      const {data,error}=await client!.rpc('supreme_friend_invite_state').abortSignal(AbortSignal.timeout(8000));
+      if(error||!Number.isFinite(data?.used))return;
+      const limit=typeof data.limit==='number'?data.limit:null;
+      setCount({used:data.used,limit});
+      if(limit!==null&&data.used>=limit)setView('capped');
+    } catch { /* The copy call still decides. */ }
+  }
   async function copy() {
     if(pending.current)return;
     if(!navigator.onLine){setView('offline');return;}
@@ -158,19 +170,23 @@ export function FriendInviteAction({shareList=false}:{shareList?:boolean}) {
       // Start copying within the user gesture when the browser supports it.
       const lookup=Promise.resolve(client!.rpc('supreme_copy_friend_invite').abortSignal(AbortSignal.timeout(8000))).then(({data,error})=>{
         if(error)throw error;
-        if(data?.state==='full'||data?.state==='spent')return {state:data.state as 'full'|'spent'};
+        if(data?.state==='full'||data?.state==='capped')return {state:data.state as 'full'|'capped',used:data.used,limit:data.limit};
         if(data?.state!=='ready'||!uuid.test(data?.code??''))throw Error('No referral');
-        return {state:'ready' as const,url:linkFor(data.code,true)};
+        return {state:'ready' as const,url:linkFor(data.code,true),used:data.used,limit:typeof data.limit==='number'?data.limit:null};
       });
       let clipboard:Promise<boolean>|undefined;
       if(typeof ClipboardItem!=='undefined'&&navigator.clipboard?.write){
-        const text=lookup.then(value=>{if(!value.url)throw Error('No link');return new Blob([value.url],{type:'text/plain'});});
+        const text=lookup.then(value=>{if(!('url' in value)||!value.url)throw Error('No link');return new Blob([value.url],{type:'text/plain'});});
         void text.catch(()=>{});
         try {clipboard=navigator.clipboard.write([new ClipboardItem({'text/plain':text})]).then(()=>true,()=>false);} catch { /* Manual fallback. */ }
       }
       const value=await lookup;
-      if(value.state==='full'||value.state==='spent'){setView(value.state);return;}
+      if(value.state==='full'||value.state==='capped'){
+        if(Number.isFinite(value.used)&&typeof value.limit==='number')setCount({used:value.used as number,limit:value.limit});
+        setView(value.state);return;
+      }
       if(!value.url)throw Error('No referral');
+      if(Number.isFinite(value.used))setCount({used:value.used as number,limit:value.limit as number|null});
       try { if(!(clipboard&&await clipboard)) await navigator.clipboard.writeText(value.url); setView('copied'); }
       catch {setLink(value.url);setView('manual');}
     } catch {setView('error');}
@@ -180,88 +196,24 @@ export function FriendInviteAction({shareList=false}:{shareList?:boolean}) {
     const share=document.querySelector<HTMLButtonElement>('[data-share-current-list]:not(:disabled)');
     if(share){closingForShare.current=true;dialog.current?.close();launcher.current?.closest<HTMLDialogElement>('dialog.compact-settings')?.close();share.click();}
   }
-  const title={start:t.friendInvite,copied:t.friendInviteCopied,manual:t.inviteCopyManually,full:t.inviteFullTitle,spent:t.friendInviteSpent,error:t.inviteCopyFailed,offline:t.listsOffline}[view];
+  const title={start:t.friendInvite,copied:t.friendInviteCopied,manual:t.inviteCopyManually,full:t.inviteFullTitle,capped:t.friendInviteCapped,error:t.inviteCopyFailed,offline:t.listsOffline}[view];
   return <div className="app-invite-action friend-invite">
-    <button ref={launcher} className="quiet" type="button" aria-haspopup="dialog" onClick={()=>{setView('start');setLink('');dialog.current?.showModal();}}>{t.friendInvite}</button>
+    <button ref={launcher} className="quiet" type="button" aria-haspopup="dialog" onClick={()=>void open()}>{t.friendInvite}</button>
     <dialog className="decision-dialog friend-invite-dialog" ref={dialog} aria-labelledby="friend-invite-title"
       onCancel={event=>{if(pending.current)event.preventDefault();}}
       onClose={()=>{if(!closingForShare.current)launcher.current?.focus();closingForShare.current=false;}}>
       <PopupHeader id="friend-invite-title" disabled={busy} onDismiss={()=>{if(!pending.current)dialog.current?.close();}}>{title}</PopupHeader>
       {(view==='copied'||view==='full')&&<span className="empty-directory-icon"><Icon name={view==='copied'?'check':'basket'} size={27}/></span>}
       {(view==='start'||view==='error'||view==='offline')&&<><p>{t.friendInviteExplain}</p><p>{t.friendInviteLimit}</p></>}
+      {(view==='start'||view==='error'||view==='offline')&&count&&count.limit!==null&&<p>{t.friendInviteUsed(count.used,count.limit)}</p>}
       {view==='copied'&&<p role="status">{t.friendInviteSentHint}</p>}
       {view==='full'&&<p>{t.inviteFullHint}</p>}
-      {view==='spent'&&<p>{t.friendInviteSpentHint}</p>}
+      {view==='capped'&&<p>{t.friendInviteCappedHint}</p>}
       {view==='manual'&&<label>{t.inviteLink}<input ref={manual} dir="ltr" readOnly value={link} onFocus={event=>event.currentTarget.select()}/></label>}
       {(view==='start'||view==='error'||view==='offline')&&<div className="decision-actions">
         <button className="primary" type="button" disabled={busy} onClick={()=>void copy()}>{t.copyRoleLink}</button>
         {view==='start'&&shareList&&<button className="quiet" type="button" disabled={busy} onClick={openListSharing}>{t.friendInviteShare}</button>}
       </div>}
-    </dialog>
-  </div>;
-}
-
-export function AppInviteAction() {
-  const { messages: t } = useLocale();
-  const [allowed, setAllowed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    async function check() {
-      if (!navigator.onLine) return;
-      try {
-        const result = await client!.rpc('supreme_can_invite_users').abortSignal(AbortSignal.timeout(8000));
-        if (active && !result.error) setAllowed(result.data === true);
-      } catch { /* Permission must be confirmed by the server. */ }
-    }
-    void check();
-    window.addEventListener('online', check);
-    return () => { active = false; window.removeEventListener('online', check); };
-  }, []);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const manual = useRef<HTMLInputElement>(null);
-  const busy = useRef(false);
-  const [loading, setLoading] = useState(false);
-  const [state, setState] = useState<{ kind: 'copied' | 'manual' | 'error' | 'offline'; url?: string } | null>(null);
-  useEffect(() => {
-    if (state && dialog.current && !dialog.current.open) dialog.current.showModal();
-    if (state?.kind === 'manual') { manual.current?.focus(); manual.current?.select(); }
-  }, [state]);
-  if (!allowed) return null;
-  async function copyAppInvite() {
-    if (busy.current) return;
-    if (!navigator.onLine) { setState({kind:'offline'}); return; }
-    busy.current = true; setLoading(true);
-    try {
-      const pending = (async () => {
-        const result = await client!.rpc('supreme_create_app_invitation').abortSignal(AbortSignal.timeout(10000));
-        if (result.error || !uuid.test(result.data?.code ?? '')) throw result.error ?? Error('Missing invitation');
-        return linkFor(result.data.code, true);
-      })();
-      let copy: Promise<boolean> | undefined;
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        const text = pending.then(url => new Blob([url], {type:'text/plain'}));
-        void text.catch(() => {});
-        try { copy = navigator.clipboard.write([new ClipboardItem({'text/plain':text})]).then(() => true, () => false); }
-        catch { /* Use the text or manual fallback. */ }
-      }
-      const url = await pending;
-      try {
-        if (!(copy && await copy)) await navigator.clipboard.writeText(url);
-        setState({kind:'copied'});
-      } catch { setState({kind:'manual',url}); }
-    } catch { setState({kind:'error'}); }
-    finally { busy.current = false; setLoading(false); }
-  }
-  return <div className="app-invite-action">
-    <button ref={button} type="button" className="quiet" disabled={loading} onClick={() => void copyAppInvite()}>{t.appInviteAction}</button>
-    <dialog className="decision-dialog share-dialog" ref={dialog} aria-labelledby="app-invite-dialog-title"
-      aria-describedby={state?.kind === 'copied' || state?.kind === 'manual' ? 'app-invite-dialog-copy' : undefined}
-      onClose={() => { setState(null); button.current?.focus(); }}>
-      <PopupHeader id="app-invite-dialog-title" autoFocus>{state ? {copied:t.appInviteCopied,manual:t.inviteCopyManually,error:t.inviteCopyFailed,offline:t.listsOffline}[state.kind] : ''}</PopupHeader>
-      {(state?.kind === 'copied' || state?.kind === 'manual') && <p id="app-invite-dialog-copy">{t.appInviteValidity}</p>}
-      {state?.kind === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="app-invite-url">{t.inviteLink}</label>
-        <input ref={manual} id="app-invite-url" dir="ltr" readOnly value={state.url} onFocus={event => event.currentTarget.select()}/></div>}
     </dialog>
   </div>;
 }
@@ -298,7 +250,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
     try { await navigator.clipboard.writeText(mcpAddress); setAddressCopied(true); setTimeout(()=>setAddressCopied(false),2000); }
     catch { setAddressCopied(false); }
   }
-  const [share, setShare] = useState<{ result: 'choose' | 'error' | 'offline' | 'copied' | 'manual'; url?: string } | null>(null);
+  const [share, setShare] = useState<{ result: 'choose' | 'error' | 'offline' | 'copied' | 'manual'; url?: string; mayOnboard?: boolean } | null>(null);
   useEffect(() => {
     if (!share) return;
     const dialog = shareDialog.current;
@@ -340,8 +292,8 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
       const url = linkFor(value.code);
       try {
         if (!(copy && await copy)) await navigator.clipboard.writeText(url);
-        setShare({result:'copied'});
-      } catch { setShare({result:'manual',url}); }
+        setShare({result:'copied',mayOnboard:value.mayOnboard});
+      } catch { setShare({result:'manual',url,mayOnboard:value.mayOnboard}); }
     } catch { setShare({result:'error'}); }
     finally { inShareAction.current = false; setBusy(false); }
   }
@@ -450,6 +402,7 @@ export function ListsPanel({ lists, current, actions, exportAction, blocked, onS
         </div>}
         {apiEnabled && <ShareAccessControls listId={current.id} disabled={blocked || busy}/>}
       </>}
+      {(share?.result === 'copied' || share?.result === 'manual') && share.mayOnboard && <p>{t.shareLinkOnboards}</p>}
       {share?.result === 'manual' && <div className="share-manual"><label className="sr-only" htmlFor="list-invite-url">{t.inviteLink}</label>
         <input ref={manual} id="list-invite-url" dir="ltr" readOnly value={share.url} onFocus={event => event.currentTarget.select()}/></div>}
     </dialog>}

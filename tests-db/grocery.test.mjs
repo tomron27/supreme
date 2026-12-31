@@ -1198,9 +1198,11 @@ test('unified invitations keep reserved, canceled, expired, permission and quota
   assert.equal((await redeem(randomUUID())).status,401);
 });
 
-test('friend referrals are single-use and app-only; existing accounts and seat overflow stay distinct', async () => {
+test('friend referrals are app-only links that last a year and are capped by joined friends', async () => {
   await db.exec(await readFile(new URL('../supabase/migrations/20261226000600_friend_invitation_pilot.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261231000100_friend_invite_year_links.sql',import.meta.url),'utf8'));
   const issue=actor=>as(actor,()=>scalar('select public.supreme_copy_friend_invite() data'));
+  const tally=actor=>as(actor,()=>scalar('select public.supreme_friend_invite_state() data'));
   const open=code=>as(null,()=>scalar('select public.supreme_invitation_open($1,true) data',[code]));
   const prepare=async(code,email)=>{try{await db.exec('set role supreme_api_gateway');return await scalar("select supreme_gateway.prepare_google_invite('app',$1,$2) data",[code,email]);}finally{await db.exec('reset role');}};
   await db.exec('update supreme_private.account_capacity set account_limit=registered+1 where singleton');
@@ -1208,7 +1210,12 @@ test('friend referrals are single-use and app-only; existing accounts and seat o
   await assert.rejects(()=>issue(unconfirmed),{code:'42501'});
   assert.equal(await scalar("select has_function_privilege('anon','supreme_gateway.prepare_google_invite(text,uuid,text)','EXECUTE') data"),false);
   const one=await issue(otherMember), two=await issue(owner);
-  assert.equal(one.state,'ready'); assert.equal((await issue(otherMember)).code,one.code); assert.notEqual(two.code,one.code);
+  assert.equal(one.state,'ready'); assert.equal(one.used,0); assert.equal(one.limit,10);
+  assert.equal(two.state,'ready'); assert.equal(two.limit,null);
+  assert.ok(Date.parse(one.expiresAt)-Date.now()>300*86400_000,'a member link lasts a year');
+  assert.notEqual((await issue(otherMember)).code,one.code,'each copy is a different link');
+  assert.notEqual(two.code,one.code);
+  assert.deepEqual(await tally(otherMember),{used:0,limit:10});
   assert.equal(await open(one.code),true);
   assert.equal(await open(randomUUID()),false);
   const first='friend-first@example.invalid', second='friend-second@example.invalid';
@@ -1229,10 +1236,24 @@ test('friend referrals are single-use and app-only; existing accounts and seat o
   assert.equal(await prepare(two.code,first),'existing');
   assert.equal(await open(one.code),false);
   assert.equal(await open(two.code),true);
-  assert.deepEqual(await issue(otherMember),{state:'spent'});
   await as(id,async()=>{
     assert.deepEqual(await scalar('select public.grocery_list_directory() data'),[]);
     assert.equal(await scalar('select public.grocery_can_create_list() data'),true);
     assert.deepEqual(await scalar('select public.supreme_copy_friend_invite() data'),{state:'full'});
   });
+  // A used link is replaced by a fresh one; the tally counts joined friends only.
+  await db.exec('update supreme_private.account_capacity set account_limit=1000 where singleton');
+  const next=await issue(otherMember);
+  assert.equal(next.state,'ready'); assert.notEqual(next.code,one.code); assert.equal(next.used,1);
+  // Ten joined friends is the cap for a member; an admin keeps inviting.
+  await db.query("insert into supreme_private.friend_invites(issuer,used_at) select $1, now() from generate_series(1,9)",[otherMember]);
+  assert.deepEqual(await tally(otherMember),{used:10,limit:10});
+  assert.deepEqual(await issue(otherMember),{state:'capped',used:10,limit:10});
+  assert.equal(await prepare(next.code,'third-friend@example.invalid'),'unavailable');
+  assert.equal((await hook('third-friend@example.invalid','google')).error.http_code,403);
+  const adminNext=await issue(owner);
+  assert.equal(adminNext.state,'ready'); assert.equal(adminNext.limit,null);
+  assert.notEqual(adminNext.code,two.code);
+  assert.equal(await prepare(adminNext.code,'fourth-friend@example.invalid'),'new');
+  assert.deepEqual(await hook('fourth-friend@example.invalid','google'),{});
 });
