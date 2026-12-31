@@ -1259,3 +1259,30 @@ test('friend referrals are app-only links that last a year and are capped by joi
   assert.equal(await prepare(adminNext.code,'fourth-friend@example.invalid'),'new');
   assert.deepEqual(await hook('fourth-friend@example.invalid','google'),{});
 });
+
+test('any member share link can onboard, and that join counts toward the same cap', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261231000200_share_links_onboard_any_member.sql',import.meta.url),'utf8'));
+  const member=randomUUID();
+  await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[member,'share-member@example.invalid']);
+  const list=await as(owner,()=>create('Onboarding share fixture'));
+  await db.query("insert into public.grocery_members(list_id,user_id,role) values($1,$2,'editor') on conflict do nothing",[list,member]);
+  const share=role=>as(member,()=>scalar('select public.grocery_unified_share_link($1,$2) data',[list,role]));
+  const tally=actor=>as(actor,()=>scalar('select public.supreme_friend_invite_state() data'));
+  const prep=(code,address)=>scalar('select public.grocery_prepare_share_signup($1,$2) data',[code,address]);
+  const link=await share('editor');
+  assert.equal(link.mayOnboard,true,'a plain member can onboard through a list link');
+  assert.deepEqual(await tally(member),{used:0,limit:10});
+  const guest='shared-guest@example.invalid';
+  assert.equal(await prep(link.code,guest),true);
+  assert.deepEqual(await hook(guest,'google'),{});
+  const id=randomUUID();
+  await db.query('insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),$3)',[id,guest,{provider:'google'}]);
+  assert.equal(await scalar('select count(*)::int data from supreme_private.list_invites where code=$1 and signup_at is not null',[link.code]),1);
+  assert.deepEqual(await tally(member),{used:1,limit:10},'the join counts toward the ten');
+  await db.query("insert into supreme_private.friend_invites(issuer,used_at) select $1, now() from generate_series(1,9)",[member]);
+  assert.deepEqual(await tally(member),{used:10,limit:10});
+  const capped=await share('reader');
+  assert.equal(capped.mayOnboard,false);
+  assert.equal(await prep(capped.code,'capped-guest@example.invalid'),false);
+  assert.equal((await hook('capped-guest@example.invalid','google')).error.http_code,403);
+});
