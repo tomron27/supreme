@@ -1201,6 +1201,8 @@ test('unified invitations keep reserved, canceled, expired, permission and quota
 test('friend referrals are app-only links that last a year and are capped by joined friends', async () => {
   await db.exec(await readFile(new URL('../supabase/migrations/20261226000600_friend_invitation_pilot.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261231000100_friend_invite_year_links.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261231000200_share_links_onboard_any_member.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261231000300_invite_review_fixes.sql',import.meta.url),'utf8'));
   const issue=actor=>as(actor,()=>scalar('select public.supreme_copy_friend_invite() data'));
   const tally=actor=>as(actor,()=>scalar('select public.supreme_friend_invite_state() data'));
   const open=code=>as(null,()=>scalar('select public.supreme_invitation_open($1,true) data',[code]));
@@ -1262,6 +1264,7 @@ test('friend referrals are app-only links that last a year and are capped by joi
 
 test('any member share link can onboard, and that join counts toward the same cap', async () => {
   await db.exec(await readFile(new URL('../supabase/migrations/20261231000200_share_links_onboard_any_member.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261231000300_invite_review_fixes.sql',import.meta.url),'utf8'));
   const member=randomUUID();
   await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[member,'share-member@example.invalid']);
   const list=await as(owner,()=>create('Onboarding share fixture'));
@@ -1279,10 +1282,20 @@ test('any member share link can onboard, and that join counts toward the same ca
   await db.query('insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),$3)',[id,guest,{provider:'google'}]);
   assert.equal(await scalar('select count(*)::int data from supreme_private.list_invites where code=$1 and signup_at is not null',[link.code]),1);
   assert.deepEqual(await tally(member),{used:1,limit:10},'the join counts toward the ten');
+  const spare=await share('reader');
   await db.query("insert into supreme_private.friend_invites(issuer,used_at) select $1, now() from generate_series(1,9)",[member]);
   assert.deepEqual(await tally(member),{used:10,limit:10});
   const capped=await share('reader');
   assert.equal(capped.mayOnboard,false);
   assert.equal(await prep(capped.code,'capped-guest@example.invalid'),false);
   assert.equal((await hook('capped-guest@example.invalid','google')).error.http_code,403);
+  // Even a reservation that slipped in is refused at insert time, so the cap holds under a race.
+  assert.equal(spare.mayOnboard,true);
+  await db.query("update supreme_private.list_invites set email='eleventh@example.invalid' where code=$1",[spare.code]);
+  await db.exec('begin');
+  await assert.rejects(()=>db.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),$3)",
+    [randomUUID(),'eleventh@example.invalid',{provider:'google'}]),{code:'P0001'});
+  await db.exec('rollback');
+  assert.equal(await scalar("select count(*)::int data from auth.users where email='eleventh@example.invalid'"),0);
+  assert.deepEqual(await tally(member),{used:10,limit:10},'a refused join is rolled back, not counted');
 });
