@@ -11,7 +11,7 @@ let listId;
 before(async () => {
   // Supabase-managed roles, claims, and publication, recreated for local PostgreSQL.
   await db.exec(`create role authenticated; create role anon; create role supabase_auth_admin; create schema auth;
-    create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
+    create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, raw_app_meta_data jsonb not null default '{}'::jsonb);
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to anon, authenticated;
@@ -518,37 +518,6 @@ test('agent credential access is per-list, permission-checked, bounded and revoc
   });
 });
 
-test('app-only invitations bind to Google, consume once and grant list creation without sharing a list', async () => {
-  await db.exec("alter table auth.users add column raw_app_meta_data jsonb not null default '{}'::jsonb");
-  await db.exec(await readFile(new URL('../supabase/migrations/20261224000900_app_invitations.sql',import.meta.url),'utf8'));
-  const role = await as(owner, () => scalar('select public.supreme_can_invite_users() data'));
-  assert.equal(role,true);
-  await as(otherMember,()=>assert.rejects(()=>scalar('select public.supreme_create_app_invitation() data'),{code:'42501'}));
-  await as(null,()=>assert.rejects(()=>scalar('select public.supreme_create_app_invitation() data'),{code:'42501'}));
-  const {code, expiresAt}=await as(owner,()=>scalar('select public.supreme_create_app_invitation() data'));
-  assert.ok(Date.parse(expiresAt)-Date.now()>6.99*86400_000);
-  const status = () => as(null,()=>scalar('select public.supreme_invite_signup_available($1,true) data',[code]));
-  const prepare = email => as(null,()=>scalar('select public.supreme_prepare_app_signup($1,$2) data',[code,email]));
-  const email='app-invite-fixture@example.invalid', newUser=randomUUID();
-  assert.equal(await status(),true);
-  assert.ok((await hook(email,'google')).error);
-  assert.equal(await prepare(email),true);
-  assert.equal(await prepare('other@example.invalid'),false);
-  assert.ok((await hook(email,'email')).error);
-  assert.deepEqual(await hook(email,'google'),{});
-  await db.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values ($1,$2,now(),$3)",[newUser,email,{provider:'google'}]);
-  assert.equal(await status(),false);
-  assert.equal(await prepare(email),false);
-  assert.ok((await hook(email,'google')).error);
-  await as(newUser, async()=>{
-    assert.deepEqual(await scalar('select public.grocery_list_directory() data'),[]);
-    assert.equal(await scalar('select public.grocery_can_create_list() data'),true);
-    assert.equal(await scalar('select public.supreme_can_invite_users() data'),false);
-  });
-  await db.query('delete from auth.users where id=$1',[newUser]);
-  assert.equal(await status(),false);
-});
-
 test('new item scopes preserve old keys and execute ordered bulk through shared UI writes',async()=>{
   await db.exec(await readFile(new URL('../supabase/migrations/20261224001100_agent_item_operations.sql',import.meta.url),'utf8'));
   const list=await as(owner,()=>create('Batch owner list'));
@@ -903,22 +872,19 @@ test('guarded item patches merge separate fields, reject conflicting fields atom
 });
 
 test('invitation binding is available only through the restricted server gateway after rollout', async () => {
-  for (const migration of ['20261224002100_verified_invite_gateway.sql', '20261224002200_close_anonymous_invite_binding.sql']) {
+  for (const migration of ['20261224000900_app_invitations.sql', '20261224002100_verified_invite_gateway.sql', '20261224002200_close_anonymous_invite_binding.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
   }
   await as(null, async () => {
-    const permissions = await scalar(`select not has_function_privilege('anon','public.grocery_prepare_share_signup(uuid,text)','EXECUTE')
-      and not has_function_privilege('anon','public.supreme_prepare_app_signup(uuid,text)','EXECUTE') data`);
+    const permissions = await scalar(`select not has_function_privilege('anon','public.grocery_prepare_share_signup(uuid,text)','EXECUTE') data`);
     assert.equal(permissions, true);
   });
   assert.equal(await scalar(`select not has_function_privilege('authenticated','supreme_gateway.bind_verified_google_invite(text,uuid,text)','EXECUTE')
     and not has_schema_privilege('anon','supreme_gateway','USAGE')
-    and not has_table_privilege('supreme_api_gateway','supreme_private.app_invites','UPDATE')
     and not has_table_privilege('supreme_api_gateway','supreme_private.list_invites','SELECT') data`), true);
   await db.exec('update supreme_private.account_capacity set account_limit=registered+2 where singleton');
   const list = await as(owner, () => create('Verified gateway fixture'));
   const share = await as(owner, () => scalar('select public.grocery_direct_share_link($1,true) data',[list]));
-  const app = await as(owner, () => scalar('select public.supreme_create_app_invitation() data'));
   const appEmail = 'gateway-app@example.invalid', listEmail = 'gateway-list@example.invalid';
   async function bind(kind, code, email) {
     try {
@@ -926,10 +892,8 @@ test('invitation binding is available only through the restricted server gateway
       return await scalar('select supreme_gateway.bind_verified_google_invite($1,$2,$3) data',[kind,code,email]);
     } finally { await db.exec('reset role'); }
   }
-  assert.equal(await bind('app', app.code, appEmail), true);
   assert.equal(await bind('list', share.code, listEmail), true);
-  assert.equal(await bind('app', randomUUID(), appEmail), false);
-  assert.deepEqual(await hook(appEmail,'google'), {});
+  assert.equal(await bind('app', randomUUID(), appEmail), false, 'the app path now binds through the gateway prepare, not this fallback');
   assert.deepEqual(await hook(listEmail,'google'), {});
 });
 
@@ -1199,6 +1163,8 @@ test('unified invitations keep reserved, canceled, expired, permission and quota
 });
 
 test('friend referrals are app-only links that last a year and are capped by joined friends', async () => {
+  if (!(await scalar("select to_regclass('supreme_private.app_invites') is not null data")))
+    await db.exec(await readFile(new URL('../supabase/migrations/20261224000900_app_invitations.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261226000600_friend_invitation_pilot.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261231000100_friend_invite_year_links.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20261231000200_share_links_onboard_any_member.sql',import.meta.url),'utf8'));
@@ -1298,4 +1264,11 @@ test('any member share link can onboard, and that join counts toward the same ca
   await db.exec('rollback');
   assert.equal(await scalar("select count(*)::int data from auth.users where email='eleventh@example.invalid'"),0);
   assert.deepEqual(await tally(member),{used:10,limit:10},'a refused join is rolled back, not counted');
+});
+
+test('the legacy email-bound app-invite path is gone', async () => {
+  await db.exec(await readFile(new URL('../supabase/migrations/20261231000400_remove_legacy_app_invites.sql',import.meta.url),'utf8'));
+  assert.equal(await scalar("select count(*)::int data from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('supreme_create_app_invitation','supreme_prepare_app_signup')"),0);
+  assert.equal(await scalar("select count(*)::int data from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='supreme_private' and c.relname='app_invites'"),0);
+  assert.equal((await hook('after-removal@example.invalid','google')).error.http_code,403);
 });
