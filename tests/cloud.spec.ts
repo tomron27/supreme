@@ -695,16 +695,16 @@ test('Hebrew singular and plural trigger a warning; extending a name stays separ
   await expect(decision).toContainText('כבר יש ברשימה פריט בשם בננה');
   await decision.screenshot({ path: testInfo.outputPath(isMobile?'duplicate-android.png':'duplicate-desktop.png') });
   await decision.getByRole('button', { name: 'מעבר לפריט' }).click();
-  await expect(row(page, 'בננה, כמות 1')).toBeFocused();
-  await expect(row(page, 'בננות, כמות 1')).toHaveCount(0);
+  await expect(row(page, 'בננה, כמות 1 ק״ג')).toBeFocused();
+  await expect(row(page, 'בננות, כמות 1 ק״ג')).toHaveCount(0);
   await add(page, 'בננות');
   await decision.getByRole('button', { name: 'הוספה בנפרד' }).click();
-  await expect(row(page, 'בננות, כמות 1')).toBeVisible();
+  await expect(row(page, 'בננות, כמות 1 ק״ג')).toBeVisible();
   await add(page, 'עגבניות');
   await add(page, 'עגבניות שרי');
   await expect(decision).not.toBeVisible();
-  await expect(row(page, 'עגבניות שרי, כמות 1')).toBeVisible();
-  await expect(row(page, 'עגבניות, כמות 1')).toBeVisible();
+  await expect(row(page, 'עגבניות שרי, כמות 1 ק״ג')).toBeVisible();
+  await expect(row(page, 'עגבניות, כמות 1 ק״ג')).toBeVisible();
 });
 
 
@@ -961,7 +961,7 @@ test('purchase uses the app logo check without changing the unchecked or bought 
   expect(geometry).toBeTruthy();
   await expect(check.locator('path')).toHaveAttribute('d',geometry!);
   await expect(check).toHaveCSS('opacity','0');
-  const item = row(page,'אפרסק לבדיקה, כמות 1');
+  const item = row(page,'אפרסק לבדיקה, כמות 1 ק״ג');
   await item.screenshot({path:testInfo.outputPath('purchase-unchecked.png')});
   if (!isMobile) {
     await button.hover();
@@ -1522,7 +1522,7 @@ test('offline reopen keeps explicit Uncategorized per account, then refreshes th
   await editTarget(page, name).click();
   await expect(category()).toHaveValue('unknown');
   await expect(category()).toBeDisabled();
-  await expect(page.locator('.editor')).toContainText('אפשר לשנות קטגוריה אישית כשיש חיבור');
+  await expect(page.locator('.editor')).toContainText('צריך אינטרנט לשינוי קטגוריה.');
   await page.screenshot({ path: testInfo.outputPath('offline-personal-category.png') });
   backend.setCategoryFor(buyer, name, 'snacks');
   await context.setOffline(false);
@@ -2148,7 +2148,7 @@ test('autocomplete ranks Bought above catalog and keeps typed text as an explici
   const tomato = page.getByRole('option', { name: /עגבניות שרי .*מהקטלוג/ });
   await expect(tomato).toBeVisible();
   if (isMobile) await tomato.tap(); else await tomato.click();
-  await expect(row(page, 'עגבניות שרי, כמות 1')).toBeVisible();
+  await expect(row(page, 'עגבניות שרי, כמות 1 ק״ג')).toBeVisible();
   await entry(page).fill('קינ');
   await expect(options.first()).toContainText('קינואה');
   await entry(page).press('Enter');

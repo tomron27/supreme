@@ -115,6 +115,19 @@ test('add_item writes the note and the amount in the same tool call', async () =
   assert.equal(JSON.parse(result.body.result.content[0].text).applied, true);
 });
 
+test('add_item starts fruit and vegetables at one kilo unless the caller says otherwise', async () => {
+  const seen = [];
+  const dispatch = gateway({ onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } });
+  const call2 = (id, args) => call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'add_item', arguments: args } } });
+  await call2(20, { name: 'עגבניות' });
+  assert.equal(seen[0][0].kind, 'add');
+  assert.deepEqual({ quantity: seen[0][1].quantity, unit: seen[0][1].unit }, { quantity: 1, unit: 'kg' });
+  await call2(21, { name: 'עגבניות שרי', quantity: 2, unit: 'each' });
+  assert.deepEqual({ quantity: seen[1][1].quantity, unit: seen[1][1].unit }, { quantity: 2, unit: 'each' });
+  await call2(22, { name: 'נייר טואלט' });
+  assert.equal(seen[2].length, 1, 'a packaged item still arrives without a measure');
+});
+
 test('edit_item sends only what changed and keeps the stored unit', async () => {
   const operations = [];
   const result = await call(gateway({ onCall: (route, value) => { if (route.action === 'operations') operations.push(...value.operations); } }), {

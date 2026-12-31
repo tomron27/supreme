@@ -6,12 +6,12 @@ import type { Department } from './categoryDictionary';
 import type { useCategories } from './data/categories';
 import { useLocale } from './i18n/locale';
 import { MAX_NAME } from './model';
+import { categoriesTitle } from './categoryTitle';
 
 const text = {
   he: { title:'קטגוריות', hint:'השינויים כאן רק אצלך.', name:'שם הפריט', placeholder:'למשל: טחינה', field:'קטגוריה אישית', choose:'בחרו קטגוריה', save:'שמירת שיוך אישי', reset:'הסרת שיוך אישי', current:'עכשיו', personal:'שיוך אישי', base:'אוטומטי', flexible:'התאמה גמישה', unknown:'ללא שיוך', defaults:'ההתאמות שלי', empty:'עוד אין התאמות אישיות.', saved:'נשמר.', removed:'הוסר.', failed:'הקטגוריה לא נשמרה.', loadFailed:'ההתאמות לא נטענו.', retry:'טעינה מחדש', loading:'טוען התאמות…', offline:'אין חיבור. אי אפשר לעדכן התאמות.' },
   en: { title:'Categories', hint:'Changes here are just for you.', name:'Item name', placeholder:'For example, tahini', field:'Personal category', choose:'Choose a category', save:'Save personal category', reset:'Remove personal category', current:'Current', personal:'Personal match', base:'Automatic', flexible:'Flexible match', unknown:'No match', defaults:'My changes', empty:'No personal changes yet.', saved:'Saved.', removed:'Removed.', failed:'Couldn’t save the category.', loadFailed:'Could not load your changes.', retry:'Reload', loading:'Loading your changes…', offline:'Connect to change categories.' },
 };
-export const categoriesTitle = (language: 'he' | 'en') => text[language].title;
 
 export function CategoryDictionaryPanel({ open, onClose, dictionary, startingName = '' }: {
   open: boolean; onClose: () => void; dictionary: ReturnType<typeof useCategories>; startingName?: string;

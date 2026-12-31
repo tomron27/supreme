@@ -82,10 +82,11 @@ const tools = [
       const operations = [{ kind: 'add', name: args.name, operationId: addId,
         ...(existing ? { generation: existing.generation } : {}),
         ...(args.note === undefined ? {} : { note: args.note }) }];
-      const detailed = args.quantity !== undefined || args.note !== undefined;
+      const weighed = args.quantity === undefined && args.unit === undefined && looksProduce(args.name);
+      const detailed = args.quantity !== undefined || args.note !== undefined || weighed;
       if (detailed) {
         operations.push({ kind: 'edit', name: args.name, generation: addId, operationId: randomUUID(),
-          quantity: args.quantity ?? 1, unit: args.unit ?? 'each', note: args.note ?? '' });
+          quantity: args.quantity ?? 1, unit: args.unit ?? (weighed ? 'kg' : 'each'), note: args.note ?? '' });
       }
       const result = await ctx.operations(operations);
       if (result.results?.[0]?.applied !== true) {
@@ -191,6 +192,14 @@ const tools = [
     },
   },
 ];
+
+// Fruit and vegetables are bought by weight, so an agent add without an amount
+// starts at one kilo. This mirrors the app's produce category for the default only.
+const produceWords = new Set(['עגבניה','עגבניות','עגבנייה','מלפפון','מלפפונים','בצל','בצלים','שום','גזר','גזרים','פלפל','פלפלים','גמבה','חסה','כרוב','כרובית','ברוקולי','תרד','חציל','חצילים','קישוא','קישואים','סלק','תפוח אדמה','תפוחי אדמה','בטטה','בטטות','אבוקדו','לימון','לימונים','תפוח','תפוחים','בננה','בננות','תפוז','תפוזים','קלמנטינה','קלמנטינות','ענבים','תות','תותים','אבטיח','מלון','מנגו','אגס','אגסים','אפרסק','אפרסקים','שזיף','שזיפים','רימון','רימונים','קיווי','פומלה','פטרוזיליה','כוסברה','שמיר','נענע','פטריות','פטריה','בזיליקום','רוקט','צנונית','כרישה','סלרי','אספרגוס','תירס','דלורית','דלעת','פירות','ירקות']);
+function looksProduce(name) {
+  const words = name.normalize('NFC').replace(/[׳’'״"]/gu, '').replace(/[\u05BE–-]/gu, ' ').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+  return words.some(word => produceWords.has(word));
+}
 
 const byName = new Map(tools.map(tool => [tool.name, tool]));
 

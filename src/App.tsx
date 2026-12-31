@@ -1,7 +1,7 @@
 import { CategoryIcon } from './CategoryIcon';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
-import { CategoryDictionaryPanel, categoriesTitle } from './CategoryDictionaryPanel';
+import { categoriesTitle } from './categoryTitle';
 import { categorize, categoryKey, categoryLabel, departmentOrder, isDepartment } from './categoryDictionary';
 import type { Department } from './categoryDictionary';
 import { useCategories } from './data/categories';
@@ -10,7 +10,9 @@ import type { ListRole } from './data/roles';
 import { itemPatch } from './data/itemEdit';
 import { AboutDialog } from './About';
 import type { ItemPatch } from './data/itemEdit';
-import { ListExport } from './ListExport';
+// The export sheet and the category editor are opened rarely, so they load on first use.
+const ListExport = lazy(() => import('./ListExport').then(module => ({ default: module.ListExport })));
+const CategoryDictionaryPanel = lazy(() => import('./CategoryDictionaryPanel').then(module => ({ default: module.CategoryDictionaryPanel })));
 import { PopupHeader } from './PopupHeader';
 import { Icon } from './art';
 import { ListMenu } from './ListMenu';
@@ -356,6 +358,8 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     }
     if (fromHistory && !andEdit) revealRow.current = { name, block: 'nearest' };
     if (andEdit) setPendingEdit(name);
+    // Vegetables and fruit are bought by weight, so they start as one kilo.
+    if (categorize(name).category === 'produce') kgDefault.current.add(name);
     dispatch({ kind: 'add', name });
     setAnnouncement(() => (messages: Messages) => choice.type === 'history' ? messages.itemRestored(name) : messages.itemAdded(name));
     if (fromHistory) {
@@ -479,6 +483,16 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
       aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/></button>;
   }
 
+  const kgDefault = useRef(new Set<string>());
+  useEffect(() => {
+    for (const name of [...kgDefault.current]) {
+      const item = list.active.find(candidate => candidate.name === name);
+      if (!item) continue;
+      kgDefault.current.delete(name);
+      if (unitOf(item) === 'each' && item.quantity === 1)
+        dispatch({ kind: 'edit', name, expected: item.generation, scope: 'active', patch: { measure: { before: { quantity: 1, unit: 'each' }, after: { quantity: 1, unit: 'kg' } } } });
+    }
+  }, [list.active]);
   const [buying, setBuying] = useState<string[]>([]);
   const buyTimers = useRef(new Map<string, number>());
   useEffect(() => () => { for (const timer of buyTimers.current.values()) window.clearTimeout(timer); }, []);
@@ -647,7 +661,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
     </div>
 
     {reorder.ghost && <div className="drag-ghost" style={{left:reorder.ghost.x,top:reorder.ghost.y}} aria-hidden="true"><CategoryIcon category={categoryOf(reorder.ghost.name)}/><bdi dir="auto">{reorder.ghost.name}</bdi></div>}
-    <CategoryDictionaryPanel open={categoryOpen} onClose={() => {setCategoryOpen(false);focusListMenu();}} dictionary={dictionary}/>
+    {categoryOpen && <Suspense fallback={null}><CategoryDictionaryPanel open onClose={() => {setCategoryOpen(false);focusListMenu();}} dictionary={dictionary}/></Suspense>}
 
     <dialog className="decision-dialog" ref={dialogElement} aria-labelledby="decision-title" aria-describedby="decision-text" onCancel={event => { event.preventDefault(); closeDialog(); }}>
       {dialog?.kind === 'near' && <>
@@ -680,7 +694,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
         </div>
       </>}
     </dialog>
-    {exportOpen && canExport && <ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); if (controls) exportTrigger.current?.focus({ preventScroll: true }); else focusListMenu(); }}/>}
+    {exportOpen && canExport && <Suspense fallback={null}><ListExport title={title} active={sortedItems} bought={reusable.map(record => restoreItem(record.name, record))} onClose={() => { setExportOpen(false); if (controls) exportTrigger.current?.focus({ preventScroll: true }); else focusListMenu(); }}/></Suspense>}
     {account ? <dialog ref={settings} className="decision-dialog compact-settings" aria-labelledby="compact-settings-title" onClose={focusListMenu}>
       <PopupHeader id="compact-settings-title">{t.accountSettings}</PopupHeader>
       {account}
