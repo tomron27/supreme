@@ -1209,13 +1209,13 @@ test('friend referrals are app-only links that last a year and are capped by joi
   await assert.rejects(()=>issue(null),{code:'42501'});
   await assert.rejects(()=>issue(unconfirmed),{code:'42501'});
   assert.equal(await scalar("select has_function_privilege('anon','supreme_gateway.prepare_google_invite(text,uuid,text)','EXECUTE') data"),false);
-  const one=await issue(otherMember), two=await issue(owner);
+  const one=await issue(outsider), two=await issue(owner);
   assert.equal(one.state,'ready'); assert.equal(one.used,0); assert.equal(one.limit,10);
   assert.equal(two.state,'ready'); assert.equal(two.limit,null);
   assert.ok(Date.parse(one.expiresAt)-Date.now()>300*86400_000,'a member link lasts a year');
-  assert.notEqual((await issue(otherMember)).code,one.code,'each copy is a different link');
+  assert.notEqual((await issue(outsider)).code,one.code,'each copy is a different link');
   assert.notEqual(two.code,one.code);
-  assert.deepEqual(await tally(otherMember),{used:0,limit:10});
+  assert.deepEqual(await tally(outsider),{used:0,limit:10});
   assert.equal(await open(one.code),true);
   assert.equal(await open(randomUUID()),false);
   const first='friend-first@example.invalid', second='friend-second@example.invalid';
@@ -1243,12 +1243,14 @@ test('friend referrals are app-only links that last a year and are capped by joi
   });
   // A used link is replaced by a fresh one; the tally counts joined friends only.
   await db.exec('update supreme_private.account_capacity set account_limit=1000 where singleton');
-  const next=await issue(otherMember);
+  const next=await issue(outsider);
   assert.equal(next.state,'ready'); assert.notEqual(next.code,one.code); assert.equal(next.used,1);
   // Ten joined friends is the cap for a member; an admin keeps inviting.
-  await db.query("insert into supreme_private.friend_invites(issuer,used_at) select $1, now() from generate_series(1,9)",[otherMember]);
-  assert.deepEqual(await tally(otherMember),{used:10,limit:10});
-  assert.deepEqual(await issue(otherMember),{state:'capped',used:10,limit:10});
+  await db.query("insert into supreme_private.friend_invites(issuer,used_at) select $1, now() from generate_series(1,9)",[outsider]);
+  assert.deepEqual(await tally(outsider),{used:10,limit:10});
+  assert.deepEqual(await issue(outsider),{state:'capped',used:10,limit:10});
+  // Both app admins stay uncapped: an admin is anyone on the admin list.
+  assert.equal((await tally(otherMember)).limit,null);
   assert.equal(await prepare(next.code,'third-friend@example.invalid'),'unavailable');
   assert.equal((await hook('third-friend@example.invalid','google')).error.http_code,403);
   const adminNext=await issue(owner);

@@ -3,7 +3,7 @@ begin;
 -- Tom's rule, 31 Dec 2026: the invite in account settings is an app invite.
 -- A link lasts a year, a member may make as many links as they like, and what
 -- is capped is how many invited people actually join: ten per member, none for
--- an admin. A list invite is only the share link from the list's share popup.
+-- an app admin (Tom and Sapir; the admin list is what has_app_role(x,false) reads). A list invite is only the share link from the list's share popup.
 alter table supreme_private.friend_invites drop constraint if exists friend_invites_issuer_key;
 alter table supreme_private.friend_invites add column if not exists created_at timestamptz not null default now();
 alter table supreme_private.friend_invites alter column expires_at set default (now() + interval '1 year');
@@ -17,7 +17,7 @@ begin
     raise insufficient_privilege;
   end if;
   perform pg_advisory_xact_lock(hashtextextended(actor::text,27026));
-  admin:=supreme_private.has_app_role(actor,true);
+  admin:=supreme_private.has_app_role(actor,false);
   delete from supreme_private.friend_invites i
     where i.issuer=actor and i.used_at is null and i.expires_at<=now()-interval '7 days';
   select count(*) into used from supreme_private.friend_invites i where i.issuer=actor and i.used_at is not null;
@@ -44,7 +44,7 @@ returns jsonb language plpgsql stable security definer set search_path=pg_catalo
 declare actor uuid:=auth.uid(); admin boolean; used integer;
 begin
   if actor is null then raise insufficient_privilege; end if;
-  admin:=supreme_private.has_app_role(actor,true);
+  admin:=supreme_private.has_app_role(actor,false);
   select count(*) into used from supreme_private.friend_invites i where i.issuer=actor and i.used_at is not null;
   return jsonb_build_object('used',used,'limit',case when admin then null else 10 end);
 end $$;
@@ -72,7 +72,7 @@ begin
     select * into invite from supreme_private.friend_invites i where i.code=p_code for update;
     if found then
       if invite.used_at is not null or invite.expires_at<=now() then return 'unavailable'; end if;
-      if not supreme_private.has_app_role(invite.issuer,true) and exists (
+      if not supreme_private.has_app_role(invite.issuer,false) and exists (
         select 1 from supreme_private.friend_invites f where f.issuer=invite.issuer and f.used_at is not null
         group by f.issuer having count(*)>=10) then return 'unavailable'; end if;
       address_key:=sha256(convert_to(invite.code::text||':'||address,'UTF8'));
@@ -103,7 +103,7 @@ returns jsonb language sql stable security definer set search_path=pg_catalog as
       and a.expires_at>now() and a.consumed_at is null and supreme_private.has_app_role(a.issued_by,true))
     or exists (select 1 from supreme_private.friend_invites f where f.used_at is null and f.expires_at>now()
       and f.verified_address_key=sha256(convert_to(f.code::text||':'||lower(btrim(event #>> '{user,email}')),'UTF8'))
-      and (supreme_private.has_app_role(f.issuer,true) or
+      and (supreme_private.has_app_role(f.issuer,false) or
         (select count(*) from supreme_private.friend_invites g where g.issuer=f.issuer and g.used_at is not null)<10)))
   then '{}'::jsonb
   else '{"error":{"http_code":403,"message":"This app requires an invitation and an available account slot."}}'::jsonb end;
