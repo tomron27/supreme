@@ -164,6 +164,9 @@ function ItemRow({ scope, drag, onEdit, children, readOnly }: {
   }}>{children}</div>;
 }
 
+// One short beat: long enough to notice a mistaken tick, short enough to feel instant.
+const buyFeedbackMs = 180;
+
 export default function App({ list, dispatch: sendAction, storageProblem, shared = false, userId, message, account, preserveDemo, title, controls, role = 'owner', authorizeExport }: {
   list: VisibleList; dispatch: (action: Action) => void; storageProblem: boolean; shared?: boolean; userId?: string; message?: ReactNode; account?: ReactNode; preserveDemo?: () => void;
   title?: string; controls?: (actions: ReactNode, exportAction: ReactNode) => ReactNode;
@@ -476,13 +479,25 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
       aria-label={t.removeItem(item.name)} onClick={() => remove(item, scope)}><Icon name="close" size={17}/></button>;
   }
 
+  const [buying, setBuying] = useState<string[]>([]);
+  const buyTimers = useRef(new Map<string, number>());
+  useEffect(() => () => { for (const timer of buyTimers.current.values()) window.clearTimeout(timer); }, []);
+
   function buy(item: VisibleItem) {
     if (categoryCommit.current && isEditing(item, 'active')) return;
     if (editing?.name === item.name) setEditing(null);
-    listHeading.current?.focus({ preventScroll: true });
-    dispatch({ kind: 'buy', name: item.name, expected: item.generation });
-    setUndo(null);
     setAnnouncement(() => (messages: Messages) => messages.itemBought(item.name));
+    if (buyTimers.current.has(item.name)) return;
+    // A tick leaves the row on screen for one short breath, so a mistaken mark is
+    // seen before the item drops to the bought list.
+    setBuying(names => [...names, item.name]);
+    buyTimers.current.set(item.name, window.setTimeout(() => {
+      buyTimers.current.delete(item.name);
+      setBuying(names => names.filter(name => name !== item.name));
+      listHeading.current?.focus({ preventScroll: true });
+      dispatch({ kind: 'buy', name: item.name, expected: item.generation });
+      setUndo(null);
+    }, buyFeedbackMs));
   }
 
   function remove(item: VisibleItem, scope: Scope) {
@@ -586,7 +601,7 @@ export default function App({ list, dispatch: sendAction, storageProblem, shared
         {filter && displayedItems.length === 0 ? <div className="empty"><Icon name="filter" size={24}/><strong>{t.filterEmpty}</strong></div> : list.active.length === 0 ? <div className="empty"><Icon name="basket" size={28}/><strong>{t.empty}</strong></div> :
           <ul ref={activeList} className={`active-list${reorder.ghost ? ' direct-dragging' : ''}${reorder.preview?.before === null && !reorder.preview.after ? ' drop-end' : ''}`} aria-label={t.activeItems}>
             {displayedItems.map(item => <li key={item.name} ref={node => { if (node) rows.current.set(`active:${item.name}`, node); else rows.current.delete(`active:${item.name}`); }}
-              tabIndex={-1} data-sort-item={item.name} className={`item ${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name || reorder.ghost?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}${reorder.preview?.after === item.name ? ' drop-after' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
+              tabIndex={-1} data-sort-item={item.name} className={`item ${buying.includes(item.name) ? 'buying' : ''}${highlight === item.name ? 'highlight' : ''}${reorder.preview?.name === item.name || reorder.ghost?.name === item.name ? ' moving-item' : ''}${reorder.preview?.before === item.name ? ' drop-before' : ''}${reorder.preview?.after === item.name ? ' drop-after' : ''}`} aria-label={`${item.name}, ${t.quantityLabel(item.quantity, unitOf(item) === 'kg')}`}>
               <ItemRow readOnly={!canEdit} scope="active" onEdit={() => openEditor(item, 'active')}
                 drag={canMove(item) ? reorder.direct(item) : undefined}>
                 {canEdit && <button className="purchase-button check-button" type="button" data-row-control aria-label={t.markBought(item.name)} disabled={savingCategory && isEditing(item, 'active')} onClick={() => buy(item)}>

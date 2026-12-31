@@ -981,6 +981,21 @@ test('purchase uses the app logo check without changing the unchecked or bought 
   await expect(page.getByRole('button',{name:'החזרת אפרסק לבדיקה לרשימה',exact:true})).toBeVisible();
 });
 
+test('a tick fades the row for one short beat before it drops to bought', async ({context,page},testInfo) => {
+  const backend = server();
+  await backend.connect(context);
+  await login(page,buyer);
+  await add(page,'אגס לבדיקה');
+  const button = buy(page,'אגס לבדיקה');
+  await button.click();
+  const fading = page.locator('.active-list .item.buying');
+  await expect(fading).toHaveCount(1);
+  await expect.poll(()=>fading.evaluate(el=>Number(getComputedStyle(el).opacity))).toBeLessThan(1);
+  await page.screenshot({path:testInfo.outputPath('buy-fade.png')});
+  await expect(button).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'החזרת אגס לבדיקה לרשימה',exact:true})).toBeVisible();
+});
+
 test('only the owner can confirm list deletion, and members can create after the last list goes', async ({ browser, context, page, isMobile }, testInfo) => {
   const backend = server();
   await backend.connect(context);

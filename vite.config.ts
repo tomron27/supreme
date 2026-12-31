@@ -13,5 +13,21 @@ export default defineConfig(({ mode }) => {
   }
   const env = loadEnv(mode, '.', '');
   const sha = env.VERCEL_GIT_COMMIT_SHA || env.SUPREME_BUILD_SHA;
-  return { base: './', define: { __SUPREME_VERSION__: JSON.stringify(version), __SUPREME_BUILD__: JSON.stringify(sha && /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 12) : 'local') } };
+  return {
+    base: './',
+    define: { __SUPREME_VERSION__: JSON.stringify(version), __SUPREME_BUILD__: JSON.stringify(sha && /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 12) : 'local') },
+    build: {
+      rollupOptions: {
+        output: {
+          // React and the Supabase client rarely change, so a returning visitor
+          // keeps them cached across releases instead of re-downloading them.
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('@supabase')) return 'supabase';
+            if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
+          },
+        },
+      },
+    },
+  };
 });
