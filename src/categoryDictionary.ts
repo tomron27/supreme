@@ -78,6 +78,7 @@ const packageSize = /(?:[,，] ?| )\d+(?:[.,]\d+)? ?(?:קג|קילו(?:גרם)?|
 const packageCount = /^(?:[1-9]\d{0,2}) (?:יח(?:ידה|ידות)?|חביל(?:ה|ות)|אריז(?:ה|ות)|בקבו(?:ק|קים)|קופס(?:ה|אות)|שק(?:ית|יות))(?: של)? /u;
 // These words describe packaging, unlike preparations such as frozen or canned.
 const packageWord = / ארוז(?:ה|ים|ות)?$/u;
+const wipeException = /^מגבונים (?:לחצר|לאוטו|לרכב|למחסן|לעבודה|לבית הספר)$/u;
 const modifiers: [RegExp, Department][] = [
   [/^(?:חלב|יוגורט(?: יווני)?|קוטג|גבינה לבנה|שמנת(?: לבישול)?) \d{1,2}(?:[.,]\d+)?%$/u,'dairy'],
   [/^ביצים (?:s|m|l|xl|קטנות|בינוניות|גדולות|אורגניות|חופש)$/u,'dairy'],
@@ -97,6 +98,8 @@ export function categorize(name: string, personal?: ReadonlyMap<string,Override>
   // Strip one word only, and only accept an exact built-in name, never a guess.
   const packaged = withoutPackageWord !== unpacked ? base.get(withoutPackageWord) : undefined;
   if (packaged) return { category: packaged, source: 'base' };
+  // A wipe named for the yard, the car or a pet is not a baby wipe.
+  if (wipeException.test(unpacked)) return { category: 'unknown', source: 'unknown' };
   const variant = modifiers.find(([pattern]) => pattern.test(unpacked));
   if (variant) return { category: variant[1], source: 'base' };
   const flexible = matchKeyword(unpacked) ?? matchNaturalShoppingPhrase(unpacked) ?? matchTypo(unpacked);
