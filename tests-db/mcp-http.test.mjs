@@ -251,6 +251,21 @@ test('add_item brings a bought item back with its own generation', async () => {
   assert.match(JSON.parse(present.body.result.content[0].text).reason, /already on the list/);
 });
 
+test('add_item keeps a bought item\'s note when the call only sends an amount', async () => {
+  const seen = [];
+  const read = { ...snapshot, items: [{ name: 'Yellow cheese', active: false, generation: randomUUID(), quantity: 0.5, unit: 'kg', note: 'Emek, sliced at the counter', rank: 1, lastBought: 359, purchases: [{ quantity: 0.5, note: 'Emek, sliced at the counter', unit: 'kg' }] }] };
+  const dispatch = gateway({ read, onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } });
+  const back = await call(dispatch, { headers: { authorization }, body: { jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Yellow cheese', quantity: 1, unit: 'kg' } } } });
+  assert.equal(seen[0][0].kind, 'add');
+  assert.equal(seen[0][1].kind, 'edit');
+  assert.equal(seen[0][1].note, 'Emek, sliced at the counter', 'the stored note must survive an amount-only add');
+  assert.equal(seen[0][1].quantity, 1);
+  assert.equal(JSON.parse(back.body.result.content[0].text).applied, true);
+  const fresh = await call(gateway({ onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } }), { headers: { authorization }, body: { jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'add_item', arguments: { name: 'Paper towels', quantity: 2, unit: 'each' } } } });
+  assert.equal(seen[1][1].note, '', 'a new item still starts with no note');
+  assert.equal(JSON.parse(fresh.body.result.content[0].text).applied, true);
+});
+
 test('add_item sends the add and its details as one batch', async () => {
   const seen = [];
   const dispatch = gateway({ onCall: (route, value) => { if (route.action === 'operations') seen.push(value.operations); } });

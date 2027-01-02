@@ -54,7 +54,7 @@ const tools = [
   {
     name: 'add_item',
     title: 'Add an item',
-    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call. An item that was bought or removed before comes back to the list, keeping what was bought last time. Before adding, look for a similar name in the active list and in the bought history, and decide: skip it, edit the existing item with edit_item, or add it only if it is genuinely a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.',
+    description: 'Use this when the user wants something added to the shopping list. It adds the item and, when given, stores the note, quantity and unit in the same call. An item that was bought or removed before comes back to the list, keeping what was bought last time, including its note: a call that sends no note leaves the stored note as it is. Before adding, look for a similar name in the active list and in the bought history, and decide: skip it, edit the existing item with edit_item, or add it only if it is genuinely a separate product. Hebrew names differ by small things: "חלב" and "חלב 3%" are different products, "עגבניות" and "עגבניה" are the same item, and a leading ה does not make a new item.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -85,8 +85,11 @@ const tools = [
       const weighed = args.quantity === undefined && args.unit === undefined && looksProduce(args.name);
       const detailed = args.quantity !== undefined || args.note !== undefined || weighed;
       if (detailed) {
+        // A note already on the item survives a call that only sets an amount.
+        // Writing '' here wiped a bought item's note when it came back to the list.
         operations.push({ kind: 'edit', name: args.name, generation: addId, operationId: randomUUID(),
-          quantity: args.quantity ?? 1, unit: args.unit ?? (weighed ? 'kg' : 'each'), note: args.note ?? '' });
+          quantity: args.quantity ?? 1, unit: args.unit ?? (weighed ? 'kg' : 'each'),
+          note: args.note ?? existing?.note ?? '' });
       }
       const result = await ctx.operations(operations);
       if (result.results?.[0]?.applied !== true) {
